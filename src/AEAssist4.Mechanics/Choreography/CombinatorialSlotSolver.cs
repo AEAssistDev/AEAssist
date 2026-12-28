@@ -45,6 +45,7 @@ public sealed class CombinatorialSlotSolver
         public bool Initialized;
         public float RuleStartSec;
         public float LastUpdateSec;
+        public float TowerResolveAtSec;
         public int StandardSelfSlot = -1;
         public int CommittedSelfSlot = -1;
         public int TotalSelfRebinds;
@@ -61,6 +62,7 @@ public sealed class CombinatorialSlotSolver
             Initialized = false;
             RuleStartSec = 0f;
             LastUpdateSec = 0f;
+            TowerResolveAtSec = 0f;
             StandardSelfSlot = -1;
             CommittedSelfSlot = -1;
             TotalSelfRebinds = 0;
@@ -153,12 +155,17 @@ public sealed class CombinatorialSlotSolver
         if (n <= 0)
             return EmptyResult(stageIdx);
 
+        // An authored strategy, including a profile named "default", keeps its original commitments.
+        var singleSoakers = rule.IsSingleSoakerTowerSet && ReferenceEquals(strategy, DutyStrategyRuntime.Default);
+        var towerResolveAt = singleSoakers ? rule.ResolveAtSec : 0f;
         // 规则切换、时间回退或承诺槽超出当前分配范围时，只重置本阶段。
         if (!state.Initialized || state.ActiveRuleId != rule.RuleId || nowSec < state.LastUpdateSec - 0.5f
-            || state.CommittedSelfSlot >= n)
+            || state.CommittedSelfSlot >= (singleSoakers ? slotCount : n)
+            || MathF.Abs(state.TowerResolveAtSec - towerResolveAt) > 0.15f)
         {
             state.Reset();
             state.ActiveRuleId = rule.RuleId;
+            state.TowerResolveAtSec = towerResolveAt;
             state.Initialized = true;
             state.RuleStartSec = nowSec;
             state.LastUpdateSec = nowSec;
@@ -169,6 +176,13 @@ public sealed class CombinatorialSlotSolver
 
         var elapsed = MathF.Max(0f, nowSec - state.RuleStartSec);
         var remaining = MathF.Max(0f, rule.ResolveAtSec - nowSec);
+        var gatePhase = elapsed < StartupProtectionDurationSec && remaining > StartupMinRemainingSec
+            ? RebindGatePhase.StartupProtection
+            : (remaining <= MathF.Max(1.0f, exitMarginSec + 0.5f) ? RebindGatePhase.CommitLocked : RebindGatePhase.PassiveFillWindow);
+
+        if (singleSoakers)
+            return SolveSingleSoakerTowers(state, in rule, strategy, members[..memberCount], slotCount,
+                gatePhase, nowSec, dt, remaining, exitMarginSec);
 
         // MECH-004：先按 AllowedPartyMask + 存活/可行动筛选出最多 n 个候选成员，避免 slotCount < memberCount 时误截断。
         Span<int> selectedIdx = stackalloc int[MaxSize];
@@ -245,10 +259,6 @@ public sealed class CombinatorialSlotSolver
         var totalCost = SlotSolverAlgorithms.SolveHungarian(costs, n, assign);
         if (!float.IsFinite(totalCost))
             return EmptyResult(stageIdx);
-
-        var gatePhase = elapsed < StartupProtectionDurationSec && remaining > StartupMinRemainingSec
-            ? RebindGatePhase.StartupProtection
-            : (remaining <= MathF.Max(1.0f, exitMarginSec + 0.5f) ? RebindGatePhase.CommitLocked : RebindGatePhase.PassiveFillWindow);
 
         var reason = SlotRebindReason.None;
         var didRebind = false;
@@ -362,6 +372,136 @@ public sealed class CombinatorialSlotSolver
             state.TotalSelfRebinds, totalCost, (byte)stageIdx);
     }
 
+    private static SlotSolveResult SolveSingleSoakerTowers(
+        StageState state, in SlotAssignmentSpec rule, DutyStrategyRuntime strategy, ReadOnlySpan<SlotMemberState> members,
+        int slotCount, RebindGatePhase phase, float nowSec, float dt, float remaining, float exitMarginSec)
+    {
+        // Pad the smaller side so an eight-player party can compete for two towers.
+        const float unavailable = 10_000f;
+        const float covered = 1_000f;
+        var size = Math.Max(members.Length, slotCount);
+        Span<float> costs = stackalloc float[size * size];
+        costs.Fill(unavailable);
+        Span<int> rows = stackalloc int[members.Length];
+        Span<int> columns = stackalloc int[slotCount];
+        OrderTowerInputs(in rule, members, rows, columns);
+        UpdateAllyDwell(state, members, in rule, -1, slotCount, dt);
+
+        for (var row = 0; row < rows.Length; row++)
+        {
+            var m = rows[row];
+            ref readonly var member = ref members[m];
+            var partySlot = member.PartySlotIndex >= 0 ? member.PartySlotIndex : m;
+            if (member.PositionUnavailable || !member.IsAlive || member.IsIncapacitated || !rule.AllowedPartyMask.Has(partySlot))
+            {
+                state.TrackedAllyIds[m] = 0;
+                continue;
+            }
+
+            var reach = MathF.Max(0f, remaining - exitMarginSec - MinEmptySlotReachMarginSec) * member.EffectiveMoveSpeed;
+            var passing = member.VelocityXZ.LengthSquared() > PassThroughSpeedThresholdYps * PassThroughSpeedThresholdYps;
+            var assigned = member.EntityId != 0 && state.LastAssignedMemberIdBySlot.AsSpan(0, slotCount).Contains(member.EntityId);
+            for (var col = 0; col < columns.Length; col++)
+            {
+                var s = columns[col];
+                var slot = rule.Slots[s];
+                var dist = Vector2.Distance(member.PositionXZ, slot.AnchorXZ);
+                if (slot.ForbiddenPartyMask.Has(partySlot) || !float.IsFinite(dist) || dist > slot.CoreRadiusYalms + reach)
+                    continue;
+
+                var previous = state.LastAssignedMemberIdBySlot[s];
+                var incumbent = previous != 0 && previous == member.EntityId;
+                var cost = dist + strategy.GetRoleRank(member.PartyPosition) * 0.01f;
+                var cell = m * MaxSize + s;
+                // Keep the same occupant through small corrections, but never extend the reach deadline.
+                if (incumbent && state.AllyOccupyingSlot[cell] && dist <= slot.CoreRadiusYalms + 0.4f)
+                    cost -= covered + slot.CoreRadiusYalms + 0.4f;
+                else if (dist <= slot.CoreRadiusYalms)
+                {
+                    // A fast crossing or one late position sample must not displace an approaching soaker.
+                    var settled = incumbent || (!passing && (previous == 0 || assigned
+                        || state.AllySlotDwellSec[cell] >= strategy.GetAsymmetricYieldDwellSec(member.PartyPosition)));
+                    cost += settled ? -covered : 100f;
+                }
+                if (incumbent)
+                    cost -= phase == RebindGatePhase.PassiveFillWindow ? 1.5f : 100f;
+                costs[row * size + col] = cost;
+            }
+        }
+
+        Span<int> assignment = stackalloc int[size];
+        if (!float.IsFinite(SlotSolverAlgorithms.SolveHungarian(costs, size, assignment)))
+            return EmptyResult(rule.StageIndex);
+
+        var entries = default(SlotAssignmentEntryBuffer8);
+        var count = 0;
+        var selfSlot = -1;
+        var total = 0f;
+        Array.Clear(state.LastAssignedMemberIdBySlot);
+        for (var row = 0; row < rows.Length; row++)
+        {
+            var col = assignment[row];
+            if ((uint)col >= slotCount || costs[row * size + col] >= unavailable)
+                continue;
+            var s = columns[col];
+            ref readonly var member = ref members[rows[row]];
+            if (member.IsSelf)
+                selfSlot = s;
+            state.LastAssignedMemberIdBySlot[s] = member.EntityId;
+            total += costs[row * size + col];
+            entries[count++] = new SlotAssignmentEntry
+            {
+                EntityId = member.EntityId, SlotIndex = s, AnchorXZ = rule.Slots[s].AnchorXZ,
+                StageIndex = rule.StageIndex, IsLocked = member.IsSelf && phase == RebindGatePhase.CommitLocked
+            };
+        }
+
+        var initial = state.StandardSelfSlot < 0 && selfSlot >= 0;
+        if (initial)
+            state.StandardSelfSlot = selfSlot;
+        var changed = !initial && selfSlot != state.CommittedSelfSlot;
+        if (changed)
+            CommitRebind(state, state.CommittedSelfSlot, selfSlot, nowSec);
+        else
+            state.CommittedSelfSlot = selfSlot;
+        state.SelfLocked = selfSlot >= 0 && phase == RebindGatePhase.CommitLocked;
+        var reason = initial ? SlotRebindReason.InitialAssignment
+            : changed ? SlotRebindReason.TowerOccupancyChanged : SlotRebindReason.None;
+        return new SlotSolveResult(entries, count, SlotSolveMode.HungarianIndependent, phase, reason,
+            changed, state.SelfLocked, selfSlot, state.StandardSelfSlot,
+            selfSlot >= 0 ? rule.Slots[selfSlot].AnchorXZ : Vector2.Zero, state.TotalSelfRebinds, total, rule.StageIndex);
+    }
+
+    // Hungarian tie breaking depends on input order. Neither the local player's row nor cast arrival order is shared.
+    private static void OrderTowerInputs(in SlotAssignmentSpec rule, ReadOnlySpan<SlotMemberState> members,
+        Span<int> rows, Span<int> columns)
+    {
+        for (var m = 0; m < rows.Length; m++)
+        {
+            var i = m;
+            while (i > 0 && members[rows[i - 1]].EntityId > members[m].EntityId)
+            {
+                rows[i] = rows[i - 1];
+                i--;
+            }
+            rows[i] = m;
+        }
+        for (var s = 0; s < columns.Length; s++)
+        {
+            var pos = rule.Slots[s].AnchorXZ;
+            var i = s;
+            while (i > 0)
+            {
+                var prev = rule.Slots[columns[i - 1]].AnchorXZ;
+                if (prev.X < pos.X || (prev.X == pos.X && prev.Y <= pos.Y))
+                    break;
+                columns[i] = columns[i - 1];
+                i--;
+            }
+            columns[i] = s;
+        }
+    }
+
     private static bool IsSlotVacatedByDeadAlly(StageState state, ReadOnlySpan<SlotMemberState> allMembers, int slotIndex)
     {
         if ((uint)slotIndex >= MaxSize)
@@ -392,7 +532,7 @@ public sealed class CombinatorialSlotSolver
 
     private static void UpdateAllyDwell(StageState state, ReadOnlySpan<SlotMemberState> members, in SlotAssignmentSpec rule, int selfIdx, int n, float dt)
     {
-        for (var m = 0; m < n; m++)
+        for (var m = 0; m < members.Length; m++)
         {
             if (m == selfIdx) continue;
             var id = members[m].EntityId;
