@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
 
-/// <summary>M3 normal tower positioning, lariats, rotating cones and explosive rain.</summary>
+/// <summary>轻量级 3（M3N）击退塔、碎颈臂连击与野蛮旋火回归测试。</summary>
 public sealed class M3nBruteBomberTests : IDisposable
 {
     private static readonly EncounterActor Boss = new()
@@ -30,7 +30,7 @@ public sealed class M3nBruteBomberTests : IDisposable
 
     public M3nBruteBomberTests()
     {
-        var path = Path.Combine(RepoPaths.FindRepoRoot(), "data", "duties", "scripts", "m03nbrutebomber", "M03nbrutebomberEncounterScript.cs");
+        var path = Path.Combine(RepoPaths.FindRepoRoot(), "data", "packs", "_official", "duties", "scripts", "m03nbrutebomber", "M03nbrutebomberEncounterScript.cs");
         _loaded = new EncounterScriptCompiler().CompileFromFile(path, _cache.Path);
         Assert.True(_loaded.Succeeded, _loaded.ErrorSummary);
         _module = Assert.IsAssignableFrom<EncounterModule>(_loaded.Script);
