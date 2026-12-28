@@ -10,6 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 直接用发布帧的候选事实验证通用排序、准入和副本优先级。
+[Collection(RuntimePerfCollection.Name)]
 public sealed class EnemyTargetRankerTests
 {
     private static readonly IMemApiTarget Targets =

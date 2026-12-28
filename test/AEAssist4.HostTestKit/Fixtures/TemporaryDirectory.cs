@@ -11,14 +11,20 @@ public sealed class TemporaryDirectory : IDisposable
 
     public string Path { get; }
 
-    public void Dispose()
+    public void Dispose() => DeleteWithRetry(Path);
+
+    /// <summary>递归删除目录，并在 Windows 遇到短暂文件句柄占用（HResult 32/33/145）时按指数退避重试。</summary>
+    public static void DeleteWithRetry(string path, int timeoutMs = 10_000)
     {
-        var deadline = Environment.TickCount64 + 10_000;
-        for (var delayMs = 10; Directory.Exists(Path); delayMs = Math.Min(250, delayMs * 2))
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+        for (var delayMs = 10; Directory.Exists(path); delayMs = Math.Min(250, delayMs * 2))
         {
             try
             {
-                Directory.Delete(Path, recursive: true);
+                Directory.Delete(path, recursive: true);
                 return;
             }
             catch (IOException ex) when (OperatingSystem.IsWindows()
