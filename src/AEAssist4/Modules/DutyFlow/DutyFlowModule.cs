@@ -452,7 +452,7 @@ internal sealed class DutyFlowModule : IModule
             StatusBadge.Info(GetCachedDutyPreview(runPlan, lang));
 
             SettingSearch.Mark("dutyflow.entry_mode");
-            using (UiLayout.WithItemWidth(FormComboWidth))
+            using (UiLayout.WithLabeledItemWidth(FormComboWidth, _cachedEntryModeLabel))
                 UiSelect.Combo(_cachedEntryModeLabel, EntryModeLabel(runPlan.EntryMode), _drawEntryModeOptions); // 入口方式
 
             // 常驻「自动按等级匹配」快捷行
@@ -512,17 +512,19 @@ internal sealed class DutyFlowModule : IModule
                 UiText.Label(App.Loc("dutyflow.section_prep")); // 轮次与补给
 
             var runCount = runPlan.TargetRunCount;
-            using (UiLayout.WithItemWidth(RunCountInputWidth))
+            var runCountLabel = SettingSearch.Label("dutyflow.run_count"); // 运行次数（0 = 无限）
+            using (UiLayout.WithLabeledItemWidth(RunCountInputWidth, runCountLabel))
             {
-                if (UiInput.DigitsInt(SettingSearch.Label("dutyflow.run_count"), ref runCount, 0, DutyRunPlan.MaxTargetRunCount)) // 运行次数（0 = 无限）
+                if (UiInput.DigitsInt(runCountLabel, ref runCount, 0, DutyRunPlan.MaxTargetRunCount))
                 {
                     runPlan.TargetRunCount = runCount;
                     _changed = true;
                 }
             }
 
-            using (UiLayout.WithItemWidth(FormComboWidth))
-                UiSelect.Combo(SettingSearch.Label("dutyflow.food"), FoodPreview(runPlan.FoodItemId), _drawFoodOptions); // 排本前自动吃食物
+            var foodLabel = SettingSearch.Label("dutyflow.food"); // 排本前自动吃食物
+            using (UiLayout.WithLabeledItemWidth(FormComboWidth, foodLabel))
+                UiSelect.Combo(foodLabel, FoodPreview(runPlan.FoodItemId), _drawFoodOptions);
             UiTooltip.ForLast(App.Loc("dutyflow.food_hint")); // 进食增益剩余不足 5 分钟时，在排本前吃所选食物（只列出背包里有的，优先 HQ）。
         }
 
@@ -658,8 +660,9 @@ internal sealed class DutyFlowModule : IModule
         UiText.Label(App.Loc("dutyflow.card_manual_control")); // 热重载与节点跳转
         UiLayout.Divider();
 
-        using (UiLayout.WithItemWidth(ResumeComboWidth))
-            UiSelect.Combo(SettingSearch.Label("dutyflow.debug.resume_mode"), ResumeModeLabel(_selectedResumeMode), _drawResumeModeOptions); // 续接模式
+        var resumeModeLabel = SettingSearch.Label("dutyflow.debug.resume_mode"); // 续接模式
+        using (UiLayout.WithLabeledItemWidth(ResumeComboWidth, resumeModeLabel))
+            UiSelect.Combo(resumeModeLabel, ResumeModeLabel(_selectedResumeMode), _drawResumeModeOptions);
 
         var nodes = _service.GetActiveOrTargetNodes();
         if (nodes.Count > 0)
@@ -667,8 +670,9 @@ internal sealed class DutyFlowModule : IModule
             _selectedManualNodeIndex = Math.Clamp(_selectedManualNodeIndex, 0, nodes.Count - 1);
             var previewNode = nodes[_selectedManualNodeIndex];
             var previewText = $"[{_selectedManualNodeIndex}] {previewNode.Id} ({previewNode.Kind})";
-            using (UiLayout.WithItemWidth(ManualNodeComboWidth))
-                UiSelect.Combo(SettingSearch.Label("dutyflow.debug.manual_node"), previewText, _drawManualNodeOptions); // 指定恢复节点
+            var manualNodeLabel = SettingSearch.Label("dutyflow.debug.manual_node"); // 指定恢复节点
+            using (UiLayout.WithLabeledItemWidth(ManualNodeComboWidth, manualNodeLabel))
+                UiSelect.Combo(manualNodeLabel, previewText, _drawManualNodeOptions);
 
             var jumpLabel = App.Loc("dutyflow.debug.jump_node"); // 跳转执行
             var jumpW = IslandButton.Measure(jumpLabel, IslandButtonKind.Bordered).X + ImGui.GetStyle().ItemSpacing.X;
