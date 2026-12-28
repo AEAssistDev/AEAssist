@@ -6,6 +6,8 @@ namespace AEAssist4.ContentPacks;
 /// <summary>
 /// 官方内容包定位辅助：从显式包目录、<c>Packs</c> 根、运行时根或包内 <c>duties</c>/<c>timeline</c> 目录解析
 /// 官方包 <c>Packs/_official</c>（或仓库源码 <c>data/packs/_official</c>）并构造 bundle-only 解析器。
+/// 运行期以 <see cref="ContentPackValidationMode.IndexOnly"/> 加载 <c>pack.json</c>（跳过启动期全量扫盘哈希，查询命中时再复核目标文件）；
+/// 离线工具、安装生命周期与直接调用 <c>ContentPackResolver.Load</c> 默认仍保持 <see cref="ContentPackValidationMode.Full"/>。
 /// 内置轻量快照缓存（按规范包目录路径 + <c>pack.json</c> 修改时间与长度），避免框架线程/加载边界重复整包校验。
 /// 旧 <c>Duties/</c>、<c>Timelines/_baseline/</c> 根已退役，不参与定位/回退；也不从仓库祖先自动发现（仓库内 <c>.tmp</c> 等临时根不会被误判）。
 /// </summary>
@@ -104,7 +106,7 @@ public static class ContentPackLocator
             }
         }
 
-        var loaded = ContentPackResolver.Load([new ContentPackSource(fullDir)]);
+        var loaded = ContentPackResolver.Load([new ContentPackSource(fullDir)], ContentPackValidationMode.IndexOnly);
         string? warningSummary = null;
 
         lock (CacheLock)

@@ -385,20 +385,24 @@ public sealed class PlatformSystemicFixesTests
             packDir,
             ContentPackTestFixtures.PackDocument("alpha", "managed", "alpha", [entry], "1.0.0"));
 
-        // 删除被引用的资产文件（不改 pack.json），首次加载应失败。
+        // 删除被引用的资产文件（不改 pack.json）：运行期 ContentPackLocator 使用 IndexOnly，索引加载零错误，
+        // 仅在真正解析缺失条目时按需校验磁盘并报 pack-entry-invalid:FILE_NOT_FOUND。
         var stratFull = Path.Combine(packDir, "duties", "strategies", "demo.strategies.json");
         File.Delete(stratFull);
         ContentPackLocator.InvalidateCache();
 
-        Assert.True(ContentPackLocator.TryCreate(packDir, out var failedResolver));
-        Assert.True(failedResolver.IsEmpty);
-        Assert.NotEmpty(failedResolver.LoadIssues);
+        Assert.True(ContentPackLocator.TryCreate(packDir, out var resolver));
+        Assert.False(resolver.IsEmpty);
+        Assert.Empty(resolver.LoadIssues);
+        Assert.Equal(ContentPackValidationMode.IndexOnly, resolver.ValidationMode);
+        Assert.False(resolver.TryResolve("demo", ContentPackRoles.Strategy, "default", out var missing));
+        Assert.Equal(ContentPackResolutionKind.NotFound, missing.Kind);
+        Assert.Equal("pack-entry-invalid:FILE_NOT_FOUND", missing.Reason);
 
-        // 仅恢复被引用资产文件（pack.json 时间戳与长度完全未变），下次加载必须立即恢复成功。
+        // 仅恢复被引用资产文件（pack.json 时间戳与长度完全未变，且无需清缓存），下次解析必须立即恢复成功。
         ContentPackTestFixtures.WriteFile(Path.Combine(packDir, "duties"), stratRel, stratContent);
         Assert.True(ContentPackLocator.TryCreate(packDir, out var recoveredResolver));
-        Assert.False(recoveredResolver.IsEmpty);
-        Assert.Empty(recoveredResolver.LoadIssues);
+        Assert.Same(resolver, recoveredResolver);
         Assert.True(recoveredResolver.TryResolve("demo", ContentPackRoles.Strategy, "default", out var resolution));
         Assert.Equal(ContentPackResolutionKind.Pack, resolution.Kind);
     }

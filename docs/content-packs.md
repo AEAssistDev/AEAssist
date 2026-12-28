@@ -99,10 +99,10 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | 文件/类型 | 职责 |
 |---|---|
 | `ContentPackRoots` | 唯一根别名 `bundle` → `BundleRoot`（包目录）；`ContentPackRoots.FromRepository(repoRoot)`=`data/packs/_official`；`DutiesRoot`/`TimelineRoot` 仅为包内物理子目录；`ContentPackSource` 每来源即一个包目录 + `Priority` |
-| `ContentPackModels` / `ContentPackPathPolicy` | 条目/来源/校验/解析/`ContentPackResolutionKind`（仅 `Pack`/`NotFound`）模型与包内路径安全规则（单 `bundle` 根；`bundle` 下路径以 `duties/` 或 `timeline/` 开头；覆盖 overworld 逻辑路径；`_official` 仅官方保留） |
-| `ContentPackValidator` | 与工具侧同口径的整包校验（角色键、路径、存在性/哈希、重复/同源冲突、交叉引用、overworld 拒绝） |
-| `ContentPackResolver` | `LoadOfficial(repositoryRoot, packDirectory?)`/`Load(sources)`、`TryResolve*`/`ResolveAll`、`TryResolveEncounterAxis`/`TryResolveJobAxis`/`TryResolveFlowScript`/`TryResolveEntryFiles`；整包原子、多来源 `ambiguous-sources`、查询时复核 `bundle` 路径/哈希；**无旧根回退**；`NotFound` 原因为 `not-found`/`pack-entry-invalid:*`/`ambiguous-sources`/`overworld-legacy-only` |
-| `ContentPackLocator` | `TryCreateForDuties`/`TryCreateForTimeline`（显式包目录/Packs 根/运行时根/包内目录）、`TryResolvePackDirectory`、`TryResolveDutiesRootFromPack`（static `duties/manifest`+`duties/metadata` 同根 → `<packDir>/duties`）；仅按 `pack.json` 实际存在解析，不扫描旧根、不从仓库祖先自动探测、失败返回 false（无旧根回退） |
+| `ContentPackModels` / `ContentPackPathPolicy` | 条目/来源/校验/校验模式（`ContentPackValidationMode.Full`/`IndexOnly`）/解析/`ContentPackResolutionKind`（仅 `Pack`/`NotFound`）模型与包内路径安全规则（含纯词法 `TryResolveWithinRootLexical`；单 `bundle` 根；`bundle` 下路径以 `duties/` 或 `timeline/` 开头；覆盖 overworld 逻辑路径；`_official` 仅官方保留） |
+| `ContentPackValidator` | 与工具侧同口径的整包校验：`Full`（默认）覆盖角色键、路径、存在性/哈希、重复/同源冲突、交叉引用、overworld 拒绝；`IndexOnly` 跳过启动期全量磁盘文件扫盘与哈希，保留词法边界、声明聚合哈希与交叉引用校验 |
+| `ContentPackResolver` | `LoadOfficial(repositoryRoot, packDirectory?, validationMode?)`/`Load(sources, validationMode?)`（默认 `Full`）、O(1) 内存索引查询（`GetEntriesByRole`/`GetEntriesByDutyAndRole`/`GetEncounterAxes`/`GetJobAxes`/`TryResolveJobScriptByRelativePath`）及 `TryResolve*`/`ResolveAll`/`TryResolveEncounterAxis`/`TryResolveJobAxis`/`TryResolveFlowScript`/`TryResolveEntryFiles`；整包原子、多来源 `ambiguous-sources`、查询时复核 `bundle` 路径/哈希；**无旧根回退**；`NotFound` 原因为 `not-found`/`pack-entry-invalid:*`/`ambiguous-sources`/`overworld-legacy-only` |
+| `ContentPackLocator` | 运行期以 `ContentPackValidationMode.IndexOnly` 加载并缓存 `pack.json`（命中条目时按需校验磁盘文件与哈希，离线工具/安装生命周期仍走 `Full`）；提供 `TryCreate`、`TryResolvePackDirectory`、`TryResolveDutiesRootFromPack`（static `duties/manifest`+`duties/metadata` 同根 → `<packDir>/duties`）；仅按 `pack.json` 实际存在解析，不扫描旧根、不从仓库祖先自动探测、失败返回 false（无旧根回退） |
 | `ContentPackLifecycleModels` / `ContentPackLifecycleService` | 受管包安装/更新/卸载原子替换与回滚、显式角色授权（版本+`pack.json` 哈希）、本地稿（独立写/基包变更禁用保稿/禁止静默 rebase）、会话级临时回放覆写；package/bundle 根=受管包目录；**可测试核心，尚未接入运行时加载、UI 或远端安装器** |
 
 `ContentPackResolver` 语义：

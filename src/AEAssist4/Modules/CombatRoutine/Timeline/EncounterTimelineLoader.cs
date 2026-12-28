@@ -187,10 +187,7 @@ public sealed class EncounterTimelineLoader
             : null;
         var jobCandidates = new List<TimelineCandidate>();
         var coveredEncounters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in resolver.Entries
-                     .Where(e => e.Role == ContentPackRoles.JobAxis
-                         && string.Equals(e.AcrId, rotationId, StringComparison.OrdinalIgnoreCase)
-                         && (territoryId == 0u || e.TerritoryId is null or 0u || e.TerritoryId == territoryId)))
+        foreach (var entry in resolver.GetJobAxes(rotationId, territoryId))
         {
             if (string.IsNullOrWhiteSpace(entry.EncounterId)
                 || !resolver.TryResolveJobAxis(entry.EncounterId, entry.AcrId!, out var resolution)
@@ -223,9 +220,7 @@ public sealed class EncounterTimelineLoader
 
         // 独立副本轴（无对应职业轴）：按 territory 匹配 encounterAxis 条目；已被职业轴覆盖的 encounterId 不重复列出。
         var encounterCandidates = new List<TimelineCandidate>();
-        foreach (var entry in resolver.Entries
-                     .Where(e => e.Role == ContentPackRoles.EncounterAxis
-                         && (territoryId == 0u || e.TerritoryId is null or 0u || e.TerritoryId == territoryId)))
+        foreach (var entry in resolver.GetEncounterAxes(territoryId))
         {
             var encounterId = entry.EncounterId ?? entry.Variant;
             if (string.IsNullOrWhiteSpace(encounterId) || coveredEncounters.Contains(encounterId))
@@ -852,17 +847,7 @@ public sealed class EncounterTimelineLoader
         if (index < 0)
             return false;
         var rootRelative = combined[(index + 1)..];
-        var matches = resolver.Entries
-            .Where(e => e.Role == ContentPackRoles.JobScript
-                && (string.Equals(e.Path, rootRelative, StringComparison.OrdinalIgnoreCase)
-                    || e.Path.EndsWith("/" + rootRelative, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(e => e.SourceId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.PackId, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (matches.Count != 1)
-            return false;
-        var entry = matches[0];
-        if (!resolver.TryResolve(entry.DutyKey, ContentPackRoles.JobScript, entry.Variant, sourceId: entry.SourceId, out var resolution)
+        if (!resolver.TryResolveJobScriptByRelativePath(rootRelative, out var resolution)
             || resolution.Kind != ContentPackResolutionKind.Pack
             || string.IsNullOrWhiteSpace(resolution.AbsolutePath))
             return false;

@@ -5,11 +5,11 @@
 ## 本目录顶层类型
 
 - `ContentPackRoots.cs` — `ContentPackRoots(BundleRoot)`；`AllowedAliases = ["bundle"]`；`DutiesRoot`/`TimelineRoot` 为物理子目录；`FromRepository` → `data/packs/_official`。
-- `ContentPackModels.cs` — 条目、来源、校验问题、解析结果与 `ContentPackResolutionKind`（仅 `Pack`/`NotFound`）。
-- `ContentPackPathPolicy.cs` — 根内路径与 packId 规则：拒绝 `..`/绝对/盘符/ADS/反斜杠/设备名/尾点空格/控制字符与逐段重解析点；`bundle` 根下路径须以 `duties/` 或 `timeline/` 开头；`duties/overworld/` 逻辑路径拒绝；`_official` 仅官方保留，`local` 等保留给用户包。
-- `ContentPackValidator.cs` — 与工具侧同口径的整包校验：角色键、路径、存在性/逐文件与聚合哈希、重复键/同源冲突、交叉引用、overworld 拒绝；未显式给 `BundleRoot` 时用包目录。
-- `ContentPackResolver.cs` — `LoadOfficial`/`Load`/`IsEmpty`、`TryResolve*`/`ResolveAll`、`TryResolveEncounterAxis`/`TryResolveJobAxis`/`TryResolveFlowScript`/`TryResolveEntryFiles`；整包原子、多来源未指定 `sourceId` 返回 `ambiguous-sources`、overworld 恒 `NotFound("overworld-legacy-only")`。`root=bundle` 解析到 `<packDir>/<duties|timeline>/...` 并在查询时复核路径/哈希；`NotFound` 原因：`not-found`、`pack-entry-invalid:*`、`ambiguous-sources`、`overworld-legacy-only`。**无旧根回退**：条目失效或整包校验失败即无可用内容。
-- `ContentPackLocator.cs` — 接受显式包目录、其子目录（如 `.../duties`、`.../timeline/jobs/...`）、`<root>/Packs/_official`、`<root>/Packs` 或 `<root>`，只按 `pack.json` 实际存在判定；不从仓库祖先自动探测、不扫描旧根。`TryResolveDutiesRootFromPack` 要求 static `duties/manifest` 与 `duties/metadata` 同根有效才返回 `<packDir>/duties`（官方 `Packs/_official/duties`），失败返回 false。
+- `ContentPackModels.cs` — 条目、来源、校验问题、校验模式 `ContentPackValidationMode`（`Full`/`IndexOnly`）、解析结果与 `ContentPackResolutionKind`（仅 `Pack`/`NotFound`）。
+- `ContentPackPathPolicy.cs` — 根内路径与 packId 规则：拒绝 `..`/绝对/盘符/ADS/反斜杠/设备名/尾点空格/控制字符与逐段重解析点（`TryResolveWithinRootLexical` 供运行期零 IO 词法校验）；`bundle` 根下路径须以 `duties/` 或 `timeline/` 开头；`duties/overworld/` 逻辑路径拒绝；`_official` 仅官方保留，`local` 等保留给用户包。
+- `ContentPackValidator.cs` — 与工具侧同口径的整包校验：`Full`（默认）校验角色键、路径、存在性/逐文件与聚合哈希、重复键/同源冲突、交叉引用、overworld 拒绝；`IndexOnly` 跳过启动期全量磁盘文件扫盘与哈希（仍保留词法边界、聚合声明哈希与交叉引用校验）；未显式给 `BundleRoot` 时用包目录。
+- `ContentPackResolver.cs` — `LoadOfficial`/`Load`/`IsEmpty`（默认 `Full`，支持 `IndexOnly`）、O(1) 内存索引查询（`GetEntriesByRole`/`GetEntriesByDutyAndRole`/`GetEncounterAxes`/`GetJobAxes`/`TryResolveJobScriptByRelativePath`）与 `TryResolve*`/`ResolveAll`/`TryResolveEncounterAxis`/`TryResolveJobAxis`/`TryResolveFlowScript`/`TryResolveEntryFiles`；整包原子、多来源未指定 `sourceId` 返回 `ambiguous-sources`、overworld 恒 `NotFound("overworld-legacy-only")`。`root=bundle` 解析到 `<packDir>/<duties|timeline>/...` 并在查询时复核路径/哈希；`NotFound` 原因：`not-found`、`pack-entry-invalid:*`、`ambiguous-sources`、`overworld-legacy-only`。**无旧根回退**：条目失效或整包校验失败即无可用内容。
+- `ContentPackLocator.cs` — 以 `ContentPackValidationMode.IndexOnly` 加载并缓存 `pack.json`（查询命中时按需校验磁盘文件与哈希，避免启动期全量扫盘）；接受显式包目录、其子目录（如 `.../duties`、`.../timeline/jobs/...`）、`<root>/Packs/_official`、`<root>/Packs` 或 `<root>`，只按 `pack.json` 实际存在判定；不从仓库祖先自动探测、不扫描旧根。`TryResolveDutiesRootFromPack` 要求 static `duties/manifest` 与 `duties/metadata` 同根有效才返回 `<packDir>/duties`（官方 `Packs/_official/duties`），失败返回 false。
 - `ContentPackLifecycleModels.cs` — 安装结果、授权记录、草稿记录/状态/解析结果模型。
 - `ContentPackLifecycleService.cs` — 受管包安装/更新/卸载（`.staging`/`.backups`/`.trash`、失败回滚、`_official` 只读）、显式角色授权（版本+内容哈希绑定，升级失效）、本地稿（独立目录、基包变更禁用保稿、禁止静默 rebase）、会话临时回放覆写；用户包布局 `<packsRoot>/<packId>/{pack.json,duties,timeline}`（bundle 根=包目录）。**仅可测试核心，生产无调用方**（运行时只加载 `_official`）。
 

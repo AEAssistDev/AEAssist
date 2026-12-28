@@ -1558,31 +1558,20 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             return catalog.Documents.Count;
         }
 
-        var hasFlowEntries = false;
-        for (var i = 0; i < resolver.Entries.Count; i++)
-        {
-            if (resolver.Entries[i].Role == ContentPackRoles.Flow)
-            {
-                hasFlowEntries = true;
-                break;
-            }
-        }
-
-        if (!hasFlowEntries)
+        var flowEntries = resolver.GetEntriesByRole(ContentPackRoles.Flow);
+        if (flowEntries.Count == 0)
         {
             catalog.TrySyncSourcesAtomic(null, bundledFlowsDir, userFlowsDir, out reloadResult, keepLastValidOnError);
             return catalog.Documents.Count;
         }
 
         var seenFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var bundledFiles = new List<string>();
+        var bundledFiles = new List<string>(flowEntries.Count);
         try
         {
-            for (var i = 0; i < resolver.Entries.Count; i++)
+            for (var i = 0; i < flowEntries.Count; i++)
             {
-                var entry = resolver.Entries[i];
-                if (entry.Role != ContentPackRoles.Flow)
-                    continue;
+                var entry = flowEntries[i];
                 if (!resolver.TryResolve(entry.DutyKey, ContentPackRoles.Flow, entry.Variant, sourceId: entry.SourceId, out var resolution)
                     || resolution.Kind != ContentPackResolutionKind.Pack
                     || string.IsNullOrWhiteSpace(resolution.AbsolutePath))

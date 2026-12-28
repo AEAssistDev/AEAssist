@@ -16,8 +16,21 @@ public static class ContentPackValidator
     public const int ExpectedSchemaVersion = 1;
 
     /// <summary>校验包目录下的 <c>pack.json</c>。</summary>
-    public static ContentPackValidationResult Validate(string packDirectory, ContentPackRoots roots, string? expectedSourceId = null)
+    public static ContentPackValidationResult Validate(
+        string packDirectory,
+        ContentPackRoots roots,
+        string? expectedSourceId = null,
+        ContentPackValidationMode mode = ContentPackValidationMode.Full)
+        => ValidateCore(packDirectory, roots, expectedSourceId, mode, preloadedOverworldKeys: null);
+
+    internal static ContentPackValidationResult ValidateCore(
+        string packDirectory,
+        ContentPackRoots roots,
+        string? expectedSourceId,
+        ContentPackValidationMode mode,
+        HashSet<string>? preloadedOverworldKeys)
     {
+        var verifyFiles = mode == ContentPackValidationMode.Full;
         var issues = new List<ContentPackValidationIssue>();
         var entries = new List<ContentPackEntry>();
         var packPath = Path.Combine(packDirectory, "pack.json");
@@ -91,11 +104,11 @@ public static class ContentPackValidator
             var effectiveRoots = string.IsNullOrWhiteSpace(roots.BundleRoot)
                 ? roots with { BundleRoot = Path.GetFullPath(packDirectory) }
                 : roots;
-            var overworldKeys = LoadOverworldKeys(roots.DutiesRoot);
+            var overworldKeys = preloadedOverworldKeys ?? LoadOverworldKeys(roots.DutiesRoot);
             var index = 0;
             foreach (var element in entriesElement.EnumerateArray())
             {
-                var parsed = ParseEntry(element, index, packId ?? string.Empty, sourceId ?? string.Empty, effectiveRoots, overworldKeys, issues);
+                var parsed = ParseEntry(element, index, packId ?? string.Empty, sourceId ?? string.Empty, effectiveRoots, overworldKeys, verifyFiles, issues);
                 if (parsed is not null)
                     entries.Add(parsed);
                 index++;
@@ -113,6 +126,7 @@ public static class ContentPackValidator
         string packSourceId,
         ContentPackRoots roots,
         HashSet<string> overworldKeys,
+        bool verifyFiles,
         List<ContentPackValidationIssue> issues)
     {
         if (element.ValueKind != JsonValueKind.Object)
@@ -154,7 +168,10 @@ public static class ContentPackValidator
         string? fullPath = null;
         if (rootValid && pathOk && roots.TryGetRoot(rootAlias, out var rootDirectory))
         {
-            if (!ContentPackPathPolicy.TryResolveWithinRoot(rootDirectory, path, out var resolved, out var resolveCode, out var resolveMessage))
+            var resolvedOk = verifyFiles
+                ? ContentPackPathPolicy.TryResolveWithinRoot(rootDirectory, path, out var resolved, out var resolveCode, out var resolveMessage)
+                : ContentPackPathPolicy.TryResolveWithinRootLexical(rootDirectory, path, out resolved, out resolveCode, out resolveMessage);
+            if (!resolvedOk)
             {
                 Issue(resolveCode, resolveMessage);
             }
@@ -211,7 +228,7 @@ public static class ContentPackValidator
         if (rootValid)
             roots.TryGetRoot(rootAlias, out resolvedRootDirectory);
         if (ContentPackRoles.IsKnown(role))
-            ValidateRole(role, variant, path, sha256, fullPath, rootValid, resolvedRootDirectory, files, scriptSteps, scriptNodes, axisScripts, territoryId, cfcId, encounterId, acrId, encounterHash, scriptKey, scriptStep, strategyId, scriptDirectory, tableId, mapId, Issue);
+            ValidateRole(role, variant, path, sha256, fullPath, rootValid, resolvedRootDirectory, verifyFiles, files, scriptSteps, scriptNodes, axisScripts, territoryId, cfcId, encounterId, acrId, encounterHash, scriptKey, scriptStep, strategyId, scriptDirectory, tableId, mapId, Issue);
 
         return new ContentPackEntry
         {
@@ -253,6 +270,7 @@ public static class ContentPackValidator
         string? fullPath,
         bool rootValid,
         string? rootDirectory,
+        bool verifyFiles,
         IReadOnlyList<ContentPackFile> files,
         IReadOnlyList<string> scriptSteps,
         IReadOnlyList<ContentPackFlowScriptNode> scriptNodes,
@@ -294,15 +312,21 @@ public static class ContentPackValidator
 
                 if (rootValid && rootDirectory is not null && ContentPackPathPolicy.TryValidateRelativePath(path, out _, out _))
                 {
-                    if (!Directory.Exists(fullPath))
+                    if (verifyFiles && !Directory.Exists(fullPath))
                         issue("FILE_NOT_FOUND", $"script directory not found: {path}");
                     foreach (var file in files)
                     {
-                        if (!ContentPackPathPolicy.TryResolveWithinRoot(rootDirectory, file.Path, out var fileFull, out var fileCode, out var fileMessage))
+                        var fileOk = verifyFiles
+                            ? ContentPackPathPolicy.TryResolveWithinRoot(rootDirectory, file.Path, out var fileFull, out var fileCode, out var fileMessage)
+                            : ContentPackPathPolicy.TryResolveWithinRootLexical(rootDirectory, file.Path, out fileFull, out fileCode, out fileMessage);
+                        if (!fileOk)
                         {
                             issue(fileCode, $"files[] '{file.Path}': {fileMessage}");
                             continue;
                         }
+
+                        if (!verifyFiles)
+                            continue;
 
                         if (!File.Exists(fileFull))
                         {
@@ -331,7 +355,7 @@ public static class ContentPackValidator
                     issue("ROLE_KEY_MISMATCH", "encounterAxis requires territoryId.");
                 if (cfcId is null or 0)
                     issue("ROLE_KEY_MISMATCH", "encounterAxis requires cfcId.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "encounter axis");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "encounter axis");
                 break;
 
             case ContentPackRoles.JobAxis:
@@ -349,7 +373,7 @@ public static class ContentPackValidator
                         issue(code, $"scripts[] '{script}': {msg}");
                 }
 
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "job axis");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "job axis");
                 break;
 
             case ContentPackRoles.JobScript:
@@ -357,7 +381,7 @@ public static class ContentPackValidator
                     issue("ROLE_KEY_MISMATCH", "jobScript requires acrId and encounterId.");
                 if (!string.IsNullOrWhiteSpace(acrId) && !variant.StartsWith(acrId + "/", StringComparison.OrdinalIgnoreCase))
                     issue("ROLE_KEY_MISMATCH", "jobScript variant must be '<acrId>/<scriptGroup>'.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "job script");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "job script");
                 break;
 
             case ContentPackRoles.Forecast:
@@ -365,7 +389,7 @@ public static class ContentPackValidator
                     issue("ROLE_KEY_MISMATCH", "forecast requires encounterId == variant.");
                 if (!IsFullHash(encounterHash))
                     issue("ROLE_KEY_MISMATCH", "forecast requires a 16-hex encounterHash.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "forecast");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "forecast");
                 break;
 
             case ContentPackRoles.Flow:
@@ -381,7 +405,7 @@ public static class ContentPackValidator
                         issue("ROLE_KEY_MISMATCH", $"flow script node '{node.Id}' requires scriptTimeoutSec > 0 (timeout branch).");
                 }
 
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "flow");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "flow");
                 break;
 
             case ContentPackRoles.FlowScript:
@@ -391,13 +415,13 @@ public static class ContentPackValidator
                     issue("ROLE_KEY_MISMATCH", "flowScript requires non-empty scriptSteps[].");
                 if (scriptSteps.Count > 0 && scriptStep is not null && !string.Equals(scriptStep, scriptSteps[0], StringComparison.Ordinal))
                     issue("ROLE_KEY_MISMATCH", "single scriptStep shorthand must equal scriptSteps[0].");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "flow script");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "flow script");
                 break;
 
             case ContentPackRoles.Strategy:
                 if (string.IsNullOrWhiteSpace(strategyId) || !string.Equals(variant, strategyId, StringComparison.OrdinalIgnoreCase))
                     issue("ROLE_KEY_MISMATCH", "strategy requires strategyId == variant.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "strategy preset");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "strategy preset");
                 break;
 
             case ContentPackRoles.Waymark:
@@ -405,13 +429,13 @@ public static class ContentPackValidator
                     issue("ROLE_KEY_MISMATCH", "waymark requires strategyId == variant.");
                 if (mapId is null)
                     issue("ROLE_KEY_MISMATCH", "waymark requires mapId.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "waymark preset");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "waymark preset");
                 break;
 
             case ContentPackRoles.Static:
                 if (string.IsNullOrWhiteSpace(tableId))
                     issue("ROLE_KEY_MISMATCH", "static requires tableId.");
-                ValidateSingleFile(fullPath, sha256, rootValid, issue, "static table");
+                ValidateSingleFile(fullPath, sha256, rootValid, verifyFiles, issue, "static table");
                 break;
         }
     }
@@ -420,10 +444,11 @@ public static class ContentPackValidator
         string? fullPath,
         string sha256,
         bool rootValid,
+        bool verifyFiles,
         Action<string, string> issue,
         string label)
     {
-        if (!rootValid || fullPath is null)
+        if (!verifyFiles || !rootValid || fullPath is null)
             return;
 
         if (!File.Exists(fullPath))
@@ -713,7 +738,7 @@ public static class ContentPackValidator
         || dutyKey.StartsWith("removed_", StringComparison.OrdinalIgnoreCase)
         || dutyKey.StartsWith("quest_", StringComparison.OrdinalIgnoreCase);
 
-    private static HashSet<string> LoadOverworldKeys(string dutiesRoot)
+    internal static HashSet<string> LoadOverworldKeys(string dutiesRoot)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try

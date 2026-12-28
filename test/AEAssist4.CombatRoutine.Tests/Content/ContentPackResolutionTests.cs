@@ -1146,4 +1146,105 @@ public sealed class ContentPackResolutionTests
         Assert.True(resolver.TryResolve("@global", ContentPackRoles.Static, "duties/manifest", "alpha", out var alphaOnly));
         Assert.Equal(Path.Combine(packA, "duties", "manifest.json"), alphaOnly.AbsolutePath);
     }
+
+    // 18. IndexOnly 模式：跳过启动期全量扫盘哈希，查询命中时复核缺失/篡改，且仍原子拒绝词法越界与聚合哈希错误。
+    [Fact]
+    public void IndexOnlyModeDefersFileHashingToResolveWhileKeepingStructuralRejection()
+    {
+        using var temp = new ContentPackTestFixtures.TempDirectory("indexonly");
+        var roots = ContentPackTestFixtures.CreateRoots(temp);
+        var packDir = roots.BundleRoot;
+        const string stratAContent = "{\"strategies\":[{\"strategyId\":\"default\"}]}\n";
+        const string stratBContent = "{\"strategies\":[{\"strategyId\":\"alt\"}]}\n";
+        var shaA = ContentPackTestFixtures.WriteFile(packDir, "duties/strategies/a.strategies.json", stratAContent);
+        var shaB = ContentPackTestFixtures.WriteFile(packDir, "duties/strategies/b.strategies.json", stratBContent);
+
+        var entryA = ContentPackTestFixtures.Entry("demoa", ContentPackRoles.Strategy, "default", "bundle", "duties/strategies/a.strategies.json", shaA, e => e["strategyId"] = "default");
+        var entryB = ContentPackTestFixtures.Entry("demob", ContentPackRoles.Strategy, "alt", "bundle", "duties/strategies/b.strategies.json", shaB, e => e["strategyId"] = "alt");
+        ContentPackTestFixtures.WritePackFile(packDir, ContentPackTestFixtures.PackDocument("idxonly", "managed", "idxonly", [entryA, entryB]));
+
+        // 1) 删除 demoA：Full 整包拒绝；IndexOnly 加载成功但 TryResolve(demoA) 返回 FILE_NOT_FOUND，demoB 正常命中。
+        var pathA = Path.Combine(packDir, "duties", "strategies", "a.strategies.json");
+        File.Delete(pathA);
+        var fullMissing = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.Full);
+        Assert.True(fullMissing.IsEmpty);
+        Assert.Contains(fullMissing.LoadIssues, i => i.Code == "FILE_NOT_FOUND" && i.DutyKey == "demoa");
+
+        var indexOnlyMissing = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.IndexOnly);
+        Assert.False(indexOnlyMissing.IsEmpty);
+        Assert.Empty(indexOnlyMissing.LoadIssues);
+        Assert.Equal(ContentPackValidationMode.IndexOnly, indexOnlyMissing.ValidationMode);
+        Assert.True(indexOnlyMissing.TryResolve("demob", ContentPackRoles.Strategy, "alt", out var okB));
+        Assert.Equal(ContentPackResolutionKind.Pack, okB.Kind);
+        Assert.False(indexOnlyMissing.TryResolve("demoa", ContentPackRoles.Strategy, "default", out var missingA));
+        Assert.Equal("pack-entry-invalid:FILE_NOT_FOUND", missingA.Reason);
+
+        // 2) 篡改 demoA 内容：Full 整包拒绝；IndexOnly 在 TryResolve(demoA) 时报 HASH_MISMATCH。
+        ContentPackTestFixtures.WriteFile(packDir, "duties/strategies/a.strategies.json", "{\"tampered\":true}\n");
+        var fullTampered = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.Full);
+        Assert.True(fullTampered.IsEmpty);
+        Assert.Contains(fullTampered.LoadIssues, i => i.Code == "HASH_MISMATCH" && i.DutyKey == "demoa");
+
+        var indexOnlyTampered = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.IndexOnly);
+        Assert.Empty(indexOnlyTampered.LoadIssues);
+        Assert.False(indexOnlyTampered.TryResolve("demoa", ContentPackRoles.Strategy, "default", out var tamperedA));
+        Assert.Equal("pack-entry-invalid:HASH_MISMATCH", tamperedA.Reason);
+
+        // 3) 恢复 demoA：无需重新加载，TryResolve(demoA) 立即成功。
+        ContentPackTestFixtures.WriteFile(packDir, "duties/strategies/a.strategies.json", stratAContent);
+        Assert.True(indexOnlyTampered.TryResolve("demoa", ContentPackRoles.Strategy, "default", out var restoredA));
+        Assert.Equal(ContentPackResolutionKind.Pack, restoredA.Kind);
+
+        // 4) 词法越界与编译组聚合哈希错误仍须在 IndexOnly 加载期整包拒绝。
+        var badTraversal = ContentPackTestFixtures.StaticEntry("duties/escape", "bundle", "duties/../escape.json", Sha256Zeros());
+        var badGroup = ContentPackTestFixtures.Entry(
+            "badgroup",
+            ContentPackRoles.EncounterScript,
+            "main",
+            "bundle",
+            "duties/scripts/badgroup",
+            Sha256Zeros(),
+            e =>
+            {
+                e["scriptDirectory"] = "duties/scripts/badgroup";
+                e["files"] = new System.Text.Json.Nodes.JsonArray
+                {
+                    new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["path"] = "duties/scripts/badgroup/Bad.cs",
+                        ["sha256"] = shaA,
+                    },
+                };
+            });
+        ContentPackTestFixtures.WritePackFile(packDir, ContentPackTestFixtures.PackDocument("badidx", "managed", "badidx", [badTraversal, badGroup]));
+        var badIndex = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.IndexOnly);
+        Assert.True(badIndex.IsEmpty);
+        Assert.Contains(badIndex.LoadIssues, i => i.EntryIndex == 0 && i.Code is "PATH_INVALID" or "PATH_TRAVERSAL");
+        Assert.Contains(badIndex.LoadIssues, i => i.EntryIndex == 1 && i.Code == "GROUP_HASH_MISMATCH");
+    }
+
+    // 19. 官方包 O(1) 索引查询：按角色、(dutyKey, role)、territoryId、(acrId, territoryId) 与相对路径命中准确。
+    [Fact]
+    public void IndexedQueriesMatchOfficialPackByRoleTerritoryAndRelativePath()
+    {
+        var packDir = Path.Combine(RepoRoot(), "data", "packs", "_official");
+        Assert.True(ContentPackLocator.TryCreate(packDir, out var resolver));
+        Assert.Equal(ContentPackValidationMode.IndexOnly, resolver.ValidationMode);
+
+        var uwuBard = Assert.Single(resolver.GetJobAxes("ai.bard", 777u));
+        Assert.Equal("uwu", uwuBard.DutyKey);
+        Assert.Equal(13, resolver.GetJobAxes("ai.bard", 0u).Count);
+
+        var uwuEnc = Assert.Single(resolver.GetEncounterAxes(777u));
+        Assert.Equal("uwu", uwuEnc.DutyKey);
+        Assert.Equal(13, resolver.GetEncounterAxes(0u).Count);
+
+        Assert.Equal(76, resolver.GetEntriesByRole(ContentPackRoles.Flow).Count);
+        Assert.Equal(3, resolver.GetEntriesByDutyAndRole("m10s", ContentPackRoles.Strategy).Count);
+        Assert.Empty(resolver.GetEntriesByDutyAndRole("nonexistent_duty", ContentPackRoles.Strategy));
+
+        Assert.True(resolver.TryResolveJobScriptByRelativePath("jobs/ultimate/ai.bard/scripts/uwu/P3_Titan.cs", out var script));
+        Assert.Equal(ContentPackResolutionKind.Pack, script.Kind);
+        Assert.Equal(Path.Combine(packDir, "timeline", "jobs", "ultimate", "ai.bard", "scripts", "uwu", "P3_Titan.cs"), script.AbsolutePath);
+    }
 }

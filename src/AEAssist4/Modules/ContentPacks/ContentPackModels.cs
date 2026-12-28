@@ -177,6 +177,16 @@ public sealed class ContentPackValidationResult
     public bool IsValid => Issues.Count == 0;
 }
 
+/// <summary>内容包加载校验模式：全量物理文件校验或运行期仅校验索引结构（命中条目时按需校验磁盘文件与哈希）。</summary>
+public enum ContentPackValidationMode : byte
+{
+    /// <summary>全量严格校验：校验 pack.json 结构、交叉引用及全部磁盘文件存在性、重解析点与 SHA-256（安装、工具与离线自检默认模式）。</summary>
+    Full = 0,
+
+    /// <summary>运行期索引校验：校验 pack.json 结构、词法路径越界、野外拒绝、声明聚合哈希与交叉引用；跳过启动期全量磁盘文件扫盘，在查询命中时再复核目标文件。</summary>
+    IndexOnly = 1,
+}
+
     /// <summary>解析结果类别：包内命中或未解析（无旧根回退）。</summary>
 public enum ContentPackResolutionKind : byte
 {

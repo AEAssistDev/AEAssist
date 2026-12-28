@@ -650,8 +650,7 @@ public sealed class EncounterHost : IDisposable
 
         if (!strategies.HasStrategies)
         {
-            foreach (var entry in resolver.Entries
-                         .Where(e => e.Role == ContentPackRoles.Strategy && string.Equals(e.DutyKey, dutyKey, StringComparison.OrdinalIgnoreCase))
+            foreach (var entry in resolver.GetEntriesByDutyAndRole(dutyKey, ContentPackRoles.Strategy)
                          .OrderBy(e => e.Variant, StringComparer.OrdinalIgnoreCase))
             {
                 if (!resolver.TryResolve(entry.DutyKey, ContentPackRoles.Strategy, entry.Variant, sourceId: entry.SourceId, out var resolution)
@@ -680,8 +679,7 @@ public sealed class EncounterHost : IDisposable
 
         if (waymarks is null)
         {
-            var entry = resolver.Entries
-                .Where(e => e.Role == ContentPackRoles.Waymark && string.Equals(e.DutyKey, dutyKey, StringComparison.OrdinalIgnoreCase))
+            var entry = resolver.GetEntriesByDutyAndRole(dutyKey, ContentPackRoles.Waymark)
                 .OrderBy(e => e.Variant, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault();
             if (entry is not null
