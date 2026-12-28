@@ -632,7 +632,10 @@ public sealed partial class EncounterMechanicSink
                 NextTankBusterInSec = MinPositive(NextTankBusterInSec, triggerAtSec - _nowSec);
                 TankBusterPlayersMask |= (byte)(hint.TargetPartyMask.Bits & 0xFFu);
                 if (hint.TargetEntityId != 0UL)
+                {
                     RecordActiveTankBusterTarget(hint.TargetEntityId, MathF.Max(triggerAtSec, _nowSec) + TankBusterTargetGraceSec);
+                    RecordLiveTankBusterTarget(hint.TargetEntityId, triggerAtSec);
+                }
                 break;
             case CombatHintKind.Cleanse:
                 ShouldCleanseMask |= (byte)(hint.TargetPartyMask.Bits & 0xFFu);
@@ -666,6 +669,11 @@ public sealed partial class EncounterMechanicSink
                     var soakExpiry = MathF.Max(triggerAtSec, _nowSec) + 1.0f;
                     if (soakExpiry > _expectedSoakExpirySec)
                         _expectedSoakExpirySec = soakExpiry;
+                }
+                else if (hint.HintCode is not null
+                    && hint.HintCode.Contains("spread", StringComparison.OrdinalIgnoreCase))
+                {
+                    HasLocalSpreadMarker = true;
                 }
                 break;
             case CombatHintKind.EnemySpikes:
@@ -756,6 +764,32 @@ public sealed partial class EncounterMechanicSink
 
         _activeTankBusterTargetIds[earliestIdx] = targetEntityId;
         _activeTankBusterExpirySec[earliestIdx] = expirySec;
+    }
+
+    private void RecordLiveTankBusterTarget(ulong targetEntityId, float triggerAtSec)
+    {
+        if (float.IsFinite(triggerAtSec) && triggerAtSec < _nowSec)
+            return;
+
+        for (var i = 0; i < _liveTankBusterTargetCount; i++)
+        {
+            if (_liveTankBusterTargetIds[i] == targetEntityId)
+            {
+                if (!float.IsFinite(triggerAtSec)
+                    || (float.IsFinite(_liveTankBusterTriggerAtSec[i]) && triggerAtSec > _liveTankBusterTriggerAtSec[i]))
+                {
+                    _liveTankBusterTriggerAtSec[i] = triggerAtSec;
+                }
+                return;
+            }
+        }
+
+        if (_liveTankBusterTargetCount < MaxActiveTankBusterTargets)
+        {
+            _liveTankBusterTargetIds[_liveTankBusterTargetCount] = targetEntityId;
+            _liveTankBusterTriggerAtSec[_liveTankBusterTargetCount] = triggerAtSec;
+            _liveTankBusterTargetCount++;
+        }
     }
 
     private void RecordKnownRaidwide(uint actionId, float expirySec)

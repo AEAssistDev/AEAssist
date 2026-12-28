@@ -1342,7 +1342,7 @@ public sealed partial class CombatObjectiveBuilder
                 in frame,
                 playerXZ,
                 in domain,
-                activeHazards,
+                MobilityProbeHazards,
                 nowSec,
                 settings.Coop.SafetyMarginYalms,
                 settings.MobilityPolicy,
@@ -1350,7 +1350,12 @@ public sealed partial class CombatObjectiveBuilder
                 in mobilityLease,
                 _actions,
                 perceptionPipeline.AllyKinematics,
-                sink);
+                sink,
+                in effectiveCombatValue,
+                rawActiveHazards,
+                settings.Coop.SnapshotCushionSec,
+                goalIsMandatory || !hardConstraints.IsEmpty || hasActiveUnexemptLocalKb || facingPreLockActive || choreographyBranchMask != 0,
+                settings.Coop.ToSolverConfig().L0HorizonSafeSec);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee
