@@ -30,6 +30,7 @@ internal readonly ref struct MachinistContext
     public const long PartySupportStartMs = 5_000;
     public const long PartySupportDurationMs = 20_000;
     public const long PartySupportEndMs = PartySupportStartMs + PartySupportDurationMs;
+    private const uint MedicatedStatusId = 49;
     private const long TransitionGraceMs = 1_500;
     internal const long DefaultWeaveLockBudgetMs = 600;
     // 宿主按战技的估计动画锁划分前后半窗。执行窗口只提供当前开关和每插预算。
@@ -356,6 +357,16 @@ internal readonly ref struct MachinistContext
 
     public bool EndDumpFullMetal => UptimeRemainingMs <= DowntimeFullMetalDumpMs;
 
+    // 当前战技能吃到增伤、下一次全金属赶不上时，才保留这拍给全金属。
+    public bool InFullMetalBuffTail(long? deadlineMs = null)
+    {
+        var raidBuffMs = SupportWindow.RaidBuffRemainingMs;
+        var medicatedMs = FrameQuery.OwnedStatusRemaining(Frame, Frame.Player.ObjectId, MedicatedStatusId) ?? 0;
+        var tailWindowMs = deadlineMs ?? NextGcdMs + 2 * NormalGcdMs;
+        return (raidBuffMs > NextGcdMs && raidBuffMs <= tailWindowMs)
+            || (medicatedMs > NextGcdMs && medicatedMs <= tailWindowMs);
+    }
+
     public bool HoldFullMetalForSupport
     {
         get
@@ -659,10 +670,84 @@ internal readonly ref struct MachinistContext
 
     // 爆发药只为当前确实可安排的野火配对让出第一插。
     public bool CanSubmitWildfire =>
-        PairWithWildfire && !ComboDuringHeat
-        && !PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs)
-        && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
-        && !DrillCaps;
+        !PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs)
+        && ((PairWithWildfire && !ComboDuringHeat
+                && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
+                && !DrillCaps)
+            || (Frame.ExecutionWindow.SecondHalfOpen && !HasSecondWeave && WildfireReady
+                && !HoldWildfireForSupport && CanOpenWildfireBeforeTool(0)));
+
+    // 只剩当前战技周期时，整备会禁止超荷，清层也可能挤掉最后一插。等到野火可用且进入后半窗。
+    public bool WaitForToolWildfire
+    {
+        get
+        {
+            var gcdMs = OgcdNextGcdMs;
+            if (Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not { } endMs
+                || endMs > TimelineNowMs + NextWeaveDelayMs(forWildfire: false, afterGcd: true)
+                || WildfireState is not { CooldownRemainingMs: >= 0 and var cd } wf
+                || cd >= gcdMs || (cd == 0 && Frame.ExecutionWindow.SecondHalfOpen)
+                || !AllowWildfire || DeferWildfire || !TimelineBurstAllowed
+                || !ActionReadyQuery.TryReadyByResolved(wf, MachinistActions.Wildfire, cd, Frame.AoeDisabled,
+                    out var actual, Attack.NativeTarget) || !MachinistActions.Accepts(MachinistActions.Wildfire, actual))
+                return false;
+
+            var lateMs = Math.Max(0, gcdMs - (NormalGcdMs - EstimatedGcdLockMs) / 2);
+            var wait = AtSample(Math.Max(cd, lateMs));
+            return wait > 0 && wait < endMs - TimelineNowMs && CanOpenWildfireBeforeTool(wait);
+        }
+    }
+
+    // 只在明确的爆发窗内借用前一拍的晚插。第一发是普通战技，超荷要等它解锁，五发烈焰弹都要能落地。
+    private bool CanOpenWildfireBeforeTool(long waitMs)
+    {
+        var window = Frame.ExecutionWindow;
+        if (Coverage.IsPack || !CanHeat || WildfireUp || window.GcdRemainingMs is not > 0
+            || Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not { } endMs
+            || TargetRemainingMs < waitMs + DowntimeWildfireMinMs)
+            return false;
+
+        var gcdMs = OgcdNextGcdMs;
+        var heatAt = NextWeaveDelayMs(forWildfire: false, afterGcd: true);
+        var lastShot = AtSample(gcdMs) + NormalGcdMs + FirstToLastHeatShotMs;
+        if (gcdMs - waitMs <= (window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs) + TimingMarginMs
+            || !CanWeaveAfterNormalGcd
+            || lastShot - waitMs + TimingMarginMs + WildfireLandingMarginMs >= MachinistJobFacts.WildfireDurationMs
+            || (Gauge.Heat < MachinistJobFacts.HeatCost && FreeHeatRemainingMs <= heatAt)
+            || ComboExpiresBy(Frame, gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs))
+            return false;
+
+        if (CanLeadHeatWithDrill)
+            return true;
+
+        // 下一战技解锁时许可已结束。保留原定工具作为第一发，避免错过整轮野火。
+        if (endMs > TimelineNowMs + heatAt)
+            return false;
+        var first = NextGcd;
+        return first == MachinistActions.FullMetal || (IsTool(first) &&
+            (!OgcdFullMetal || FullMetalRemainingMs > gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs));
+    }
+
+    // 在全金属前排入一层钻头。野火提交和战技排队分别按采样时的剩余时间复核，不能挤掉固定工具。
+    public bool CanLeadHeatWithDrill
+    {
+        get
+        {
+            if (!OgcdFullMetal || Coverage.IsPack || !CanHeat || NeedsComboForWildfirePair)
+                return false;
+
+            var atMs = NextGcdMs;
+            var afterHeat = atMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs;
+            return FullMetalRemainingMs > afterHeat
+                && TargetRemainingMs > afterHeat - Math.Max(0L, StrategyLeadMs)
+                && !ComboExpiresBy(Frame, afterHeat + NormalGcdMs)
+                && !FixedToolReadyBy(Frame, Attack.NativeTarget, false, afterHeat)
+                && ReadyForGcd(Frame, MachinistActions.FullMetal, Attack.NativeTarget, atMs)
+                && ReadyForGcd(Frame, MachinistActions.Drill, Attack.NativeTarget, atMs)
+                && DrillCapsBy(Frame, Attack.NativeTarget, afterHeat)
+                && !InFullMetalBuffTail(afterHeat);
+        }
+    }
 
     // 独立超荷和提前清层共用野火保护，按超荷预计出手的时间检查。
     private bool OverlapsWildfire(long heatWaitMs)

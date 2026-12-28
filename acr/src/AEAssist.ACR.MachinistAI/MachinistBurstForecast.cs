@@ -40,7 +40,11 @@ internal static class MachinistBurstForecast
         const long recast = MachinistJobFacts.BurstRecastMs;
         var early = ctx.TimelineNowMs;
         var late = early + delayMs;
-        var remaining = ctx.TargetRemainingMs;
+        // 已知回场时，停手只切开可结算的区间。无法确定回场时刻时仍以本段可打时间为限。
+        var remaining = Math.Min(ctx.FightRemainingMs, ctx.TargetDespawnRemainingMs);
+        var downtime = ctx.NextDowntimeInMs;
+        if (downtime < remaining && (!ctx.Timeline.HasFacts || ctx.DowntimeEndInMs(downtime) is null))
+            remaining = downtime;
         var latest = remaining >= long.MaxValue - early ? long.MaxValue
             : early + remaining - MachinistPolicy.DowntimeWildfireMinMs;
         var liveEnd = ctx.Timeline.CurrentAllowedBurstEndMs(early);
@@ -48,6 +52,8 @@ internal static class MachinistBurstForecast
         {
             // 同一连续许可内只需检查窗尾。跳过两条时序都能赶上的整轮，循环次数由窗口数限制。
             var close = NextBurstClose(schedule, early, liveEnd);
+            if (ctx.Timeline.NextDowntimeStartMs(ctx.TimelineNowMs, early) is { } stop)
+                close = Math.Min(close, stop - MachinistPolicy.DowntimeWildfireMinMs + 1);
             if (close == long.MaxValue || close > latest)
                 return latest == long.MaxValue || (latest - early) % recast >= late - early;
 
@@ -60,6 +66,8 @@ internal static class MachinistBurstForecast
             // 若推迟期间存在更早的机会，晚开也必须能赶上，且目标能撑到结算。
             var through = late + Math.Min(recast, latest - late);
             var next = FirstOpportunity(in ctx, early + recast, through);
+            while (next is { } at && WaitForUptime(in ctx, at) is { } resume)
+                next = resume <= through ? FirstOpportunity(in ctx, resume, through) : null;
             if (next is null)
                 break;
             if (latest - late < recast)
@@ -67,11 +75,22 @@ internal static class MachinistBurstForecast
             late += recast;
             if (next == late)
                 break;
-            if (!Allows(in ctx, late))
+            if (!Allows(in ctx, late) || WaitForUptime(in ctx, late) is not null)
                 return false;
             early = next.Value;
         }
         return true;
+    }
+
+    // 复唱落在停手期间，或剩余可打时间不足以结算时，改从整段停手结束处找机会。
+    private static long? WaitForUptime(in MachinistContext ctx, long atMs)
+    {
+        var now = ctx.TimelineNowMs;
+        if (ctx.Timeline.DowntimeEndMs(now, atMs) is { } end)
+            return end;
+        return ctx.Timeline.NextDowntimeStartMs(now, atMs) is { } stop && stop - atMs < MachinistPolicy.DowntimeWildfireMinMs
+            ? ctx.Timeline.DowntimeEndMs(now, stop) ?? long.MaxValue
+            : null;
     }
 
     private static long NextBurstClose(TimelineSchedule? schedule, long afterMs, long? liveEnd)

@@ -71,6 +71,8 @@ internal static class MachinistOgcdRules
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-hypercharge", WildfireHyperchargeRule, CanEvaluateCombat),
         // 即使电量将溢出，也不能挤掉最后一次能完整结算的野火。
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-last-weave", LastWildfireRule, CanEvaluateCombat),
+        PriorityPhase<MachinistContext>.Rule(WildfireWaitRuleId, static (in MachinistContext ctx) =>
+            ctx.WaitForToolWildfire ? ResolverResult.StopLane : ResolverResult.NoDecision, CanEvaluateCombat),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.queen-overdrive", QueenOverdriveRule, CanEvaluateCombat),
         // 即将溢电或只剩最后一次完整收尾机会时优先召唤，避免爆发药或枪管加热占掉最后一次插入。
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.automaton-queen-priority", PriorityQueenRule, CanEvaluateQueen),
