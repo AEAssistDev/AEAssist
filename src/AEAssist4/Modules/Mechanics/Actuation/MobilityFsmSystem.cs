@@ -366,7 +366,13 @@ internal static class MobilityFsmSystem
         state.PendingDelayedMobility = PlannedMobilityAction.None;
         state.HasActiveMobilitySchedule = true;
         state.LastRequest = req;
-        actuationCoordinator?.PublishPendingMobility(in req);
+        actuationCoordinator?.PublishPendingMobility(
+            in req,
+            perception.PlayerXZ,
+            landing,
+            isBlink,
+            req.DeadlineMs,
+            unchecked((long)frame.Header.RuntimeSessionId));
         combatScheduler?.RequestMobilityActionScheduled(in req);
     }
 
@@ -512,20 +518,21 @@ internal static class MobilityFsmSystem
             return false;
         }
 
-        // 门 5：非 Blink 滑步位移全程校线段（与规划器和最终安全检查共用 MobilityTransitModel 耗时模型）。
-        if (!isBlink)
+        // 门 5：以实际起点复核瞬移屏障；非 Blink 滑步位移全程校线段（与规划器和最终安全检查共用 MobilityTransitModel 耗时模型）。
+        if (isBlink)
+            return BlinkBarrier.IsPathClear(activeHazards, futureHazards, playerXZ, landingXZ, nowSec,
+                nowSec + MobilityTransitModel.BlinkDurationSec, safetyMargin);
+
+        var dist = Vector2.Distance(playerXZ, landingXZ);
+        var dashDurationSec = MobilityTransitModel.ComputeSlideDashDurationSec(dist);
+        var endSec = nowSec + dashDurationSec;
+        if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin,
+                snapshotCushionSec, checkWalkable: true, transitDurationSec: dashDurationSec))
+            return false;
+        if (!futureHazards.IsEmpty
+            && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false, allowOccupiedStart: false))
         {
-            var dist = Vector2.Distance(playerXZ, landingXZ);
-            var dashDurationSec = MobilityTransitModel.ComputeSlideDashDurationSec(dist);
-            var endSec = nowSec + dashDurationSec;
-            if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin,
-                    snapshotCushionSec, checkWalkable: true, transitDurationSec: dashDurationSec))
-                return false;
-            if (!futureHazards.IsEmpty
-                && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false, allowOccupiedStart: false))
-            {
-                return false;
-            }
+            return false;
         }
 
         return true;

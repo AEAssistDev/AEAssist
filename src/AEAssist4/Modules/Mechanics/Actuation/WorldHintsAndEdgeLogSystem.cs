@@ -263,6 +263,17 @@ internal static partial class WorldHintsAndEdgeLogSystem
             safetyMarginYalms,
             cushionSec,
             inActiveStationAnchor: hasStationAnchor && Vector2.Distance(playerXZ, stationCenter) <= stationRadius + 0.15f);
+        // A missing floor sample can invalidate dwell even when no encounter mechanic requires movement.
+        var uncertainFloorOnly = expectedDwellCurrentMs < 0
+            && domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded
+            && domain.FloorGrid is { HasData: true } floor
+            && floor.TryWorldToCell(playerXZ, out var cellX, out var cellZ)
+            && floor.GetCellState(cellX, cellZ) == DynamicFloorCellState.Unknown
+            && (domain.CorridorPatch is null || domain.CorridorPatch.ContainsWalkable(playerXZ, nowSec))
+            && activeHazards.IsEmpty && rawActiveHazards.IsEmpty && futureHazards.IsEmpty
+            && !objective.GoalIsMandatory && objective.HardConstraints.IsEmpty
+            && sink.ActiveBranchMask == 0 && objective.ChoreographyBranchMask == 0
+            && !objective.EffectiveStillness.IsActive && !objective.HasActiveUnexemptLocalKnockback;
         var dwellTargetXZ = hasStationAnchor ? stationCenter : result.TargetPoint;
         var expectedDwellTargetMs = EvaluateExpectedSafeDwellMs(
             in domain,
@@ -482,6 +493,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
             SuppressActions = sink.SuppressActions
                 || (gate.StillnessEnforced && gate.EffectiveSpecialMode == WorldSpecialMode.Pyretic),
             SuppressTargetFacingActions = objective.FacingPreLockActive,
+            FacingGate = objective.FacingGate,
             ImminentSpecialMode = gate.EffectiveSpecialMode,
             ForbiddenDirectionsActive = objective.FacingPreLockActive || sink.ForbiddenDirectionsActive,
             HasActiveModule = perception.HasEncounterEngine || objective.MergedHazardCount > 0 || objective.EffectiveStillness.IsActive,
@@ -497,6 +509,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
             IsStationReturnPathSafe = isStationReturnPathSafe,
             StationDisplacedDurationMs = stationDisplacedDurationMs,
             ExpectedSafeDwellAtCurrentMs = expectedDwellCurrentMs,
+            IsCurrentDwellLimitedByUnknownFloor = uncertainFloorOnly,
             ExpectedSafeDwellAtTargetMs = expectedDwellTargetMs,
             NextUntargetableInMs = frame.WorldHints.NextDowntimeInMs is { } dtIn && dtIn >= 0L
                 ? (int)Math.Min(int.MaxValue, dtIn)

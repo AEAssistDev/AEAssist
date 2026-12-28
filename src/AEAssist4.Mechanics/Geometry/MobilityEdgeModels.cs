@@ -25,7 +25,7 @@ public enum MobilityEdgeKinematics : byte
 {
     /// <summary>直线滑步/冲刺（须校验整条起止线段不穿越致命威胁、空洞与死亡墙）。</summary>
     SlideDash = 0,
-    /// <summary>瞬移（仅校验落点在可行走台面内且无生效威胁覆盖）。</summary>
+    /// <summary>瞬移须安全落地，可以跨越普通地面危险和空洞，但不能穿过生效中的瞬移屏障。</summary>
     Blink = 1
 }
 

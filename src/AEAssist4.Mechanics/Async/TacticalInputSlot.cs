@@ -69,6 +69,8 @@ public sealed class TacticalInputSlot
     public float CurrentCastTotalSec;
     /// <summary>下一步计划动作的读条时长（秒，null 表示未知，0 表示瞬发）。</summary>
     public float? NextCastDurationSec;
+    /// <summary>下一步计划读条是否确认可滑步。</summary>
+    public bool NextCastSlidecastEligible;
     /// <summary>下一发硬读条前的刹停冲刷余量（秒，0 表示采用默认 0.06s）。</summary>
     public float StopFlushMarginSec;
     /// <summary>当前目标规约。</summary>
@@ -295,6 +297,8 @@ public sealed class TacticalInputSlot
             var item = basis;
             item = (item ^ hz.Id) * prime;
             item = (item ^ (((ulong)hz.Kind) | ((ulong)hz.Certainty << 8) | ((ulong)hz.KnockbackMode << 16))) * prime;
+            if (hz.BlinkBarrier.IsDefined)
+                item = (item ^ (NowSec >= hz.BlinkBarrier.StartSec && NowSec < hz.BlinkBarrier.EndSec ? 1UL : 0UL)) * prime;
             var suppressMovingAllyJitter = hz.OwnerEntityId != 0UL
                 && hz.Kind is HazardKind.Circle or HazardKind.Capsule
                 && (hz.SuppressSpatialPreemptionJitter
@@ -488,7 +492,7 @@ public sealed class TacticalInputSlot
         IsCasting = false; RemainingCastSec = 0f; SlidecastWindowActive = false;
         HasObservedAntiKnockbackImmunity = false; AntiKnockbackImmunityRemainingSec = 0f;
         EffectiveGcdSec = 2.5f; ValueZones = SpatialValueZoneSet.Empty;
-        CurrentCastTotalSec = 0f; NextCastDurationSec = null; StopFlushMarginSec = 0f;
+        CurrentCastTotalSec = 0f; NextCastDurationSec = null; NextCastSlidecastEligible = false; StopFlushMarginSec = 0f;
         Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; MobilityOptions = MobilityOptionBuffer.Empty; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary
         {
@@ -529,6 +533,7 @@ public sealed class TacticalInputSlot
         ValueZones = ValueZones,
         CurrentCastTotalSec = CurrentCastTotalSec,
         NextCastDurationSec = NextCastDurationSec,
+        NextCastSlidecastEligible = NextCastSlidecastEligible,
         StopFlushMarginSec = StopFlushMarginSec,
         TraversalState = TraversalState
     };

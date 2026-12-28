@@ -61,7 +61,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
         if (from == to)
             return to;
         if (isBlink)
-            return lead < DefaultBlinkTransitDurationSec ? from : to;
+            return lead < BlinkBarrier.TransitDurationSec ? from : to;
         var transit = DashTransitSec(Vector2.Distance(from, to));
         return lead >= transit ? to : Vector2.Lerp(from, to, lead / transit);
     }
@@ -124,10 +124,12 @@ internal static partial class WorldHintsAndEdgeLogSystem
         if (!landingHazardsSafe && !allowStrictSurvivalProgress)
             return false;
 
-        // 2. Blink 瞬移豁免中间段碰撞（仅校落点与逃生单调改善）；直线突进按实际短穿越时间窗校验中间点。
+        // 2. 瞬移可以跨地火，但即使是紧急逃生也不能穿过生效的屏障。
         if (isBlink)
         {
-            var blinkTransitEndSec = MathF.Min(landingToSec, fromSec + DefaultBlinkTransitDurationSec);
+            var blinkTransitEndSec = MathF.Min(landingToSec, fromSec + BlinkBarrier.TransitDurationSec);
+            if (!BlinkBarrier.IsPathClear(hazards, futureHazards, startXZ, endXZ, fromSec, blinkTransitEndSec, margin))
+                return false;
             return landingHazardsSafe
                 || EvaluateStrictSurvivalEscapeLanding(hazards, futureHazards, startXZ, endXZ, fromSec, landingToSec, blinkTransitEndSec, margin, snapshotCushionSec);
         }

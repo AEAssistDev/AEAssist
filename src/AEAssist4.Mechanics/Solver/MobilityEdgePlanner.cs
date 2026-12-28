@@ -691,9 +691,13 @@ internal static class MobilityEdgePlanner
             return false;
 
         // 3. 运动学路径安全区分：
-        //    - Blink：允许跨越中间致命危险与空洞，仅校验落点（含当前与未来生效威胁）；
+        //    - Blink：允许跨越普通地火与空洞，仅额外检查穿越时生效的屏障；
         //    - SlideDash：必须校验起止整条线段不穿越致命威胁（含 ws.Hazards 与 ws.FutureHazards）、空洞或死亡墙，
         //      并允许途中跨入延迟快照缓冲窗的单调逃生冲刺。
+        if (opt.KinematicsKind == MobilityEdgeKinematics.Blink)
+            return BlinkBarrier.IsPathClear(ws.ActiveHazards, ws.ActiveFutureHazards, startPos, landing,
+                dashStartSec, landSec, cfg.SafetyMarginYalms);
+
         if (opt.KinematicsKind == MobilityEdgeKinematics.SlideDash)
         {
             if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg,

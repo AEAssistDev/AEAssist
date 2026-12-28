@@ -16,7 +16,7 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 - 动作规格（`SimulatedActionSpec`）由职业定义的 `IJobWorld.Actions` 声明注入。未在技能表中声明的动作一律不可用（就绪为假、`TryUseAction` 返回带动作 ID 的失败）。
 - 每个动作的可用性判定共用同一入口，依次检查：
   - **等级门**（`Level`）：低于玩家等级时上报 `Availability.Available`、`IsUnlocked = false`（`Locked`），区别于未声明（`Unavailable` / `NotDeclared`）。
-  - **替换门**（`ReplacementMinLevel`）：低于门槛停留在低级形态，达到门槛解析为升级形态。
+  - **替换门**（`ReplacementMinLevel`）：达到等级门槛且职业钩子 `AllowActionReplacement` 允许时解析为升级形态，否则保留当前形态。
   - **前提**（`Preconditions`）：`SimulatedActionCondition` 列表全部满足，失败时指出未满足项。
 - 职业定义可通过 `IJobWorld.SimulationHooks`（`IJobSimulationHooks`）介入自定义条件判定、动作后效果、动态威力与复唱调整。
 
@@ -26,6 +26,7 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 - **状态落地延迟**：`SimulatedCombatWorld.StatusLandDelayMs = 300`。动作在提交时刻捕获资格并入队 `WorldEventKind.StatusLand`，到达 `use + 300ms` 时挂载状态、拍摄 DoT 快照并起算持续时间；帧回填直读世界状态表。
 - **独立确定性采样**：所有概率 proc 经 `SimulatedProcSampler.Judge(seed, source, 绝对时刻, 序号, 分子, 分母)` 裁决，键落在语义位置而非调用次数；单次提交的预检与施加共用同一份 proc 位图（`ProcAllows`）。声明 `SimulatedProcScript` 时由脚本替代采样。
 - **有序择一消耗**：声明 `ConsumeOnlyFirstAvailableStatus` 的动作按序消耗首个在场状态，未声明时消耗全部列举状态。
+- **SAM 默想通道建模（B15b）**：`Meditate`（7497）在动作表以 `GaugeEffects = [SamuraiGaugeModel.MeditateChannelStartEffect]` 作为通道开始信号（不新增量谱槽位）；`SamuraiGaugeModel` 从下一段推进起按 `3s` 结算每跳（+10 剑气 / +1 剑压，钳位 100 / 3，最多 5 跳），`OnPlayerStatusRemoved(1231)` 或任意其他动作立即停止后续跳点、不补发，`ResetToEmpty` 清通道态；`SamuraiSimulationHooks` 在已处于默想状态时拒绝再次引导（`EvaluateCondition(7497)`）。常量与 `FactsHash` 由 `SamuraiJobFacts` 维护（`MeditateTickIntervalMs=3000`、`MeditateMaxTicks=5`、`MeditateKenkiPerTick=10`、`MeditateMeditationPerTick=1`）；真实服务器 tick 相位未对齐（状态落地有 300ms 延迟），每跳/打断/到期/主动取消见 `CollaborationExperimentTests`。
 
 ### 副属性、DoT 快照与记账
 
@@ -148,7 +149,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.p
 
 ```powershell
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll replay-simulator `
-  --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json `
+  --encounter data/packs/_official/timeline/encounters/savage/m9s.encounter.json `
   --oracle acr/config/timelines/tools/specs/savage/m9s.replay.json --cache-dir <缓存根>/m9s --set training
 ```
 

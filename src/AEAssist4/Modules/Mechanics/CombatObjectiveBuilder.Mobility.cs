@@ -594,7 +594,10 @@ public sealed partial class CombatObjectiveBuilder
             HasLifeOfTheDragon: hasLotd,
             SamuraiKenki: kenki,
             CurrentMp: frame.Player.CurrentMp ?? 10_000u,
-            PlayerIsMoving: frame.Player.IsMoving == true);
+            PlayerIsMoving: frame.Player.IsMoving == true)
+        {
+            BeastmasterTp = frame.JobGauge?.Beastmaster?.TpGauge ?? 0
+        };
     }
 
     private static bool TryGetCurrentAttackableTarget(

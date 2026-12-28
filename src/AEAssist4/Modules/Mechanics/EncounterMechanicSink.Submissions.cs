@@ -23,11 +23,16 @@ public sealed partial class EncounterMechanicSink
         {
             StartSec = ShiftTime(hazard.StartSec),
             EndSec = ShiftTime(hazard.EndSec),
+            BlinkBarrier = ShiftBarrier(hazard.BlinkBarrier),
             MotionRefSec = hazard.IsMovingOrRotating ? ShiftTime(hazard.MotionRefSec) : hazard.MotionRefSec,
             ActionEffectConfirmedAtSec = ShiftOptionalTime(hazard.ActionEffectConfirmedAtSec)
         };
         AddHazardCore(in shifted);
     }
+
+    private BlinkBarrier ShiftBarrier(BlinkBarrier barrier) => barrier.IsDefined
+        ? new BlinkBarrier(ShiftTime(barrier.StartSec), ShiftTime(barrier.EndSec))
+        : default;
 
     private void AddHazardCore(in HazardSpec hazard)
     {
@@ -64,6 +69,7 @@ public sealed partial class EncounterMechanicSink
         {
             StartSec = ShiftTime(hazard.StartSec),
             EndSec = ShiftTime(hazard.EndSec),
+            BlinkBarrier = ShiftBarrier(hazard.BlinkBarrier),
             MotionRefSec = hazard.IsMovingOrRotating ? ShiftTime(hazard.MotionRefSec) : hazard.MotionRefSec,
             ActionEffectConfirmedAtSec = ShiftOptionalTime(hazard.ActionEffectConfirmedAtSec)
         };

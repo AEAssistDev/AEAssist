@@ -306,5 +306,14 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public bool BurstDisabled => _source!.BurstDisabled;
         public bool AoeDisabled => _source!.AoeDisabled;
         public bool DungeonSaveBurstDisabled => _source!.DungeonSaveBurstDisabled;
+        public float? DamageDashMaxRangeYalms => _source!.DamageDashMaxRangeYalms;
+        public bool IsProactiveAttack => _source!.IsProactiveAttack;
+        public WorldHints WorldHints => _source!.WorldHints;
+        public bool HoldCasts => _source!.HoldCasts;
+        public bool? HasAnyDispellableStatus => _source!.HasAnyDispellableStatus;
+        public FieldWaymarkSnapshot FieldWaymarks => _source!.FieldWaymarks;
+        public TargetSignSnapshot TargetSigns => _source!.TargetSigns;
+        public long? NextPartyRaidBuffInMs => _source!.NextPartyRaidBuffInMs;
+        public bool AnyPartyInterruptReady => _source!.AnyPartyInterruptReady;
     }
 }
