@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
 
-/// <summary>Hegemone's rotating cones and quadrant exchanges in the Sixth Circle.</summary>
+/// <summary>炼净之狱二层（P6N）赫革摩涅旋转扇形、地板交换与寄生朝向回归测试。</summary>
 public sealed class P6nHegemoneTests : IDisposable
 {
     private static readonly EncounterActor Boss = new()
@@ -50,7 +50,7 @@ public sealed class P6nHegemoneTests : IDisposable
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "AEAssist4.sln")))
             root = root.Parent;
         Assert.NotNull(root);
-        var path = Path.Combine(root.FullName, "data", "duties", "scripts", "p6nhegemone", "P6nhegemoneEncounterScript.cs");
+        var path = Path.Combine(root.FullName, "data", "packs", "_official", "duties", "scripts", "p6nhegemone", "P6nhegemoneEncounterScript.cs");
         var cache = Path.Combine(AppContext.BaseDirectory, "script-cache", nameof(P6nHegemoneTests));
         _loaded = new EncounterScriptCompiler().CompileFromFile(path, cache);
         Assert.True(_loaded.Succeeded, _loaded.ErrorSummary);
