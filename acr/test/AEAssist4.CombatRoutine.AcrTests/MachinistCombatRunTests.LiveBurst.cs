@@ -40,6 +40,92 @@ public sealed partial class MachinistCombatRunTests
         }, timeline);
     }
 
+    // 下次允许爆发前还能转好超荷，满热时支付一次后仍有足够的热量配对野火。
+    [Fact]
+    public void LiveBurstSpendsCappedHeatThenPairsAtTheNextWindow()
+    {
+        var schedule = new TimelineSchedule(540_000, [], [], [], []);
+        var timeline = new MachinistLiveTimeline(schedule, new(true, TimelineBurstPolicy.Forbidden, 0, 82_500));
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or Wildfire);
+            var before = SingleTargetFrame(291_090, 1_765, states, 95);
+            rotation.OnUpdate(before, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(before, ogcdKey, 1).Outcome);
+
+            timeline.BurstState = new(true, TimelineBurstPolicy.Forbidden, 0, 80_000);
+            var capped = SingleTargetFrame(293_590, 1_765, states, 100, gcdCycle: 11);
+            rotation.OnUpdate(capped, 1);
+            Assert.Equal(MachinistActions.Hypercharge.Key, rotation.Resolve(capped, ogcdKey, 1).Intent.ActionKey);
+
+            timeline.BurstState = new(true, TimelineBurstPolicy.Allowed, 15_000, 0, 0);
+            var opened = SingleTargetFrame(373_590, 900, states, 50, gcdCycle: 45);
+            rotation.OnUpdate(opened, 1);
+            Assert.Equal(MachinistActions.Wildfire.Key, rotation.Resolve(opened, ogcdKey, 1).Intent.ActionKey);
+
+            timeline.BurstState = new(true, TimelineBurstPolicy.Allowed, 13_500, 0, 1_500);
+            var pair = SingleTargetFrame(375_090, 1_900, states, 50, gcdCycle: 46) with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { Confirmed(1, MachinistActions.Wildfire, DummyId, 373_590) }),
+            };
+            rotation.OnUpdate(pair, 1);
+            Assert.Equal(MachinistActions.Hypercharge.Key, rotation.Resolve(pair, ogcdKey, 1).Intent.ActionKey);
+        }, timeline);
+    }
+
+    // 16 ms 采样下，10 秒复唱连同 180 ms 余量要等到 10,192 ms。
+    // 一插清层后再等下一拍，另计 912 ms 战技和 608 ms 动作锁。
+    [Theory]
+    [InlineData(10_191, false, false)]
+    [InlineData(10_192, false, true)]
+    [InlineData(11_711, true, false)]
+    [InlineData(11_712, true, true)]
+    [InlineData(long.MaxValue, false, false)]
+    [InlineData(80_000, false, false, 1)]
+    [InlineData(80_000, false, true, 0, 1_615)]
+    [InlineData(80_000, false, false, 0, 0, 3_000)]
+    public void LiveBurstSpendsCappedHeatOnlyWhenReadyAgainByTheNextWindow(
+        long nextMs, bool drain, bool spend, int wildfireMs = 0, int freeMs = 0, int sawMs = 0)
+    {
+        var schedule = new TimelineSchedule(240_000, [], [], [], []);
+        var timeline = new MachinistLiveTimeline(schedule, new(true, TimelineBurstPolicy.Forbidden, 0, nextMs));
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or Wildfire
+                    || (drain && id == GaussRound) || (sawMs > 0 && id == ChainSaw),
+                state => state.CanonicalId switch
+                {
+                    GaussRound => state with { CurrentCharges = 2, MaximumCharges = 3, NextChargeRemainingMs = 22_000 },
+                    Wildfire when wildfireMs > 0 => state with
+                    {
+                        IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = wildfireMs,
+                    },
+                    ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = sawMs },
+                    _ => state,
+                });
+            var frame = SingleTargetFrame(110_000, 900, states, 100);
+            var player = frame.Player.ObjectId;
+            frame = frame with
+            {
+                Party = BuildMachinistBardParty(),
+                Statuses = freeMs == 0 ? default : new[] { new StatusSnapshot(player, Hypercharged, player, freeMs, 0) },
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 80, SafetyMarginMs = 100,
+                },
+            };
+            rotation.OnUpdate(SingleTargetFrame(109_984, 916, states, 100), 1);
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (spend)
+                Assert.Equal(drain ? MachinistActions.Gauss.Key : MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, timeline);
+    }
+
     // 野火在两窗之间转好，按实际能出手的下一窗留热。
     [Theory]
     [InlineData(11_000, false)]

@@ -664,7 +664,7 @@ internal readonly ref struct MachinistContext
         && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
         && !DrillCaps;
 
-    // 独立超荷只看野火本身的回转，免费状态临期、时间轴延后或暂时无法提交都不应抢跑。
+    // 独立超荷和提前清层共用野火保护，按超荷预计出手的时间检查。
     private bool OverlapsWildfire(long heatWaitMs)
     {
         if (!AllowWildfire || WildfireState is not
@@ -675,9 +675,19 @@ internal readonly ref struct MachinistContext
             } wf || !AcceptsTarget(wf, Attack.NativeTarget))
             return false;
 
-        // 只有明确已转好时才以零代替缺失的 CD 读数。不能把暂时无法使用等同于冷却中。
-        if (wf.CooldownRemainingMs is not { } cooldownMs)
-            return wf.IsOffCooldown == true;
+        // 只有明确已转好时才以零代替缺失的 CD 读数。
+        if (wf.CooldownRemainingMs is null && wf.IsOffCooldown != true)
+            return false;
+
+        var cooldownMs = wf.CooldownRemainingMs ?? 0;
+        if (cooldownMs == 0 && Gauge.Heat == MachinistJobFacts.GaugeMax && !WildfireUp)
+        {
+            // 错窗后野火的复唱会一直为零。满热足够支付两次超荷，仍须为下窗留出清层、复唱和延迟。
+            var nextMs = TimeToAllowedBurstMs;
+            if (nextMs < long.MaxValue && nextMs >= heatWaitMs + AtSample(MachinistJobFacts.HyperchargeRecastMs + TimingMarginMs))
+                return false;
+        }
+
         return cooldownMs >= 0 && cooldownMs <= heatWaitMs + HeatSequenceMs
             && TargetRemainingMs >= cooldownMs + DowntimeWildfireMinMs;
     }
