@@ -1360,14 +1360,7 @@ public sealed partial class CombatObjectiveBuilder
 
         // 战斗超距自动贴近完全归属机制避险模块（不依赖 DutyFlow）：
         // 增加手动移动 0.8s 让权冷却，消除玩家手控移动与自动贴近之间的拉锯，同时进入攻击环后即刻解除接管。
-        var needsAttackRangeEntry = !isUserManualOverride
-            && !inPostManualSettle
-            && hasValidTarget
-            && effectiveCombatValue.IsActive
-            && effectiveCombatValue.HasCombatTarget
-            && !effectiveCombatValue.IsWithinAttackRange(playerXZ);
-
-        var needsCombatRangeApproach = !hasActiveAvoidanceContext
+        var canApproach = !hasActiveAvoidanceContext
             && !hasActiveUnexemptLocalKb
             && !isUserManualOverride
             && !inPostManualSettle
@@ -1381,13 +1374,33 @@ public sealed partial class CombatObjectiveBuilder
             && hasDefaultCombatGoal
             && effectiveCombatValue.IsActive
             && effectiveCombatValue.HasCombatTarget
-            && needsAttackRangeEntry
             && !movementSuppressedNow
             && !facingPreLockActive
             && !sink.ForbiddenDirectionsActive
             && !isCastingOutsideSlidecast
             && !isMovementCancellingChannelActive
             && holdPolicyMode != TimelineTurretHoldMode.PreferStay;
+
+        var approachGoal = defaultCombatGoal;
+        var approachCombatValue = effectiveCombatValue;
+        // A recent line-of-sight rejection can leave a ranged player idle at the edge of the attack ring.
+        var recoverSight = canApproach && !frame.BlockedTargets.IsEmpty
+            && !inPlanarBossArena && frame.Encounter is { IsDungeon: true, InBossBattle: not true }
+            && !effectiveCombatValue.IsMelee
+            && FrameQuery.TryCurrentEntity(in frame, out var blockedTarget)
+            && blockedTarget is { InCombat: true, IsBoss: not true, IsInvincible: false }
+            && TargetSelection.Admit(in frame, blockedTarget.ObjectId) == TargetAdmission.Blocked;
+        if (recoverSight)
+        {
+            approachCombatValue = effectiveCombatValue with
+            {
+                RangedMaxRangeYalms = MathF.Min(effectiveCombatValue.RangedMaxRangeYalms, CombatPositioningController.DefaultRangedStopRangeYalms)
+            };
+            approachGoal = defaultCombatGoal with { MaxRangeYalms = approachCombatValue.EffectiveMaxAttackRangeYalms };
+        }
+        var needsCombatRangeApproach = canApproach && !approachCombatValue.IsWithinAttackRange(playerXZ);
+        if (needsCombatRangeApproach && !recoverSight)
+            ComputeTuckedApproachGoal(in defaultCombatGoal, in effectiveCombatValue, settings.Coop.ArrivalDeadbandYalms, out approachGoal, out approachCombatValue);
 
         var needsSoftDriftCheck = ShouldTriggerSoftDriftCheck(in choreography, in effectiveCombatValue, hasSoftSinkAnchor, playerXZ);
         var isSoftChoreographyDrift = !hasActiveAvoidanceContext
@@ -1402,11 +1415,6 @@ public sealed partial class CombatObjectiveBuilder
             && !isMovementCancellingChannelActive
             && holdPolicyMode != TimelineTurretHoldMode.PreferStay
             && needsSoftDriftCheck;
-
-        var approachGoal = defaultCombatGoal;
-        var approachCombatValue = effectiveCombatValue;
-        if (needsCombatRangeApproach)
-            ComputeTuckedApproachGoal(in defaultCombatGoal, in effectiveCombatValue, settings.Coop.ArrivalDeadbandYalms, out approachGoal, out approachCombatValue);
 
         // 走廊活跃 AoE 时兼容融合近距战斗走位通道目标。
         if (!sink.HasGoal

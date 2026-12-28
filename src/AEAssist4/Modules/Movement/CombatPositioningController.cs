@@ -48,7 +48,7 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
     private const float MeleeEnterRangeYalms = 2.8f;
     private const float MeleeStopRangeYalms = 1.8f;
     private const float DefaultRangedEnterRangeYalms = 21.0f;
-    private const float DefaultRangedStopRangeYalms = 17.0f;
+    internal const float DefaultRangedStopRangeYalms = 17.0f;
     private const float RangedCloseAoeEnterRangeYalms = 11.0f;
     private const float RangedCloseAoeStopRangeYalms = 8.0f;
     private const float HealerTankEnterRangeYalms = 20.0f;

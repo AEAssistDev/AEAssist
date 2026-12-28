@@ -253,6 +253,76 @@ public sealed class ActuationAndMobilityFixTests
         Assert.False(ctx.IsDashSafe);
     }
 
+    [Theory]
+    [InlineData("corridor", true)]
+    [InlineData("hazard", false)]
+    [InlineData("future", false)]
+    [InlineData("goal", false)]
+    [InlineData("deadline", false)]
+    [InlineData("threat", false)]
+    [InlineData("arena", false)]
+    [InlineData("deathwall", false)]
+    [InlineData("blocked", false)]
+    [InlineData("outside", false)]
+    public void OnlyAnIsolatedCorridorFloorPredictionCanDeferToManualCasts(string scenario, bool terrainOnly)
+    {
+        var config = new Configuration();
+        using var host = new EncounterHost(config, computeClock: new ZeroClock());
+        var pipeline = new EncounterPerceptionPipeline(config, host, new AutoHazardSensor(new EmptyGeometryData()));
+        var frame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(10_000L, 1245u, 1UL),
+            Encounter = new EncounterSnapshot { TerritoryId = 1245u, InCombat = true },
+            Player = new PlayerSnapshot(PlayerId, JobId.BlackMage, 23, Vector3.Zero, 0, 600, 600, 10_000, 10_000,
+                IsMoving: false, InCombat: true)
+        };
+        var grid = new DynamicFloorGrid();
+        grid.SetAnchorCenteredAt(scenario == "outside" ? new Vector2(-35f, 0f) : Vector2.Zero, 0f);
+        var origin = new Vector2(-9f, 0f);
+        grid.SetCellState(origin, DynamicFloorCellState.Walkable);
+        if (scenario == "blocked")
+            grid.SetCellState(Vector2.Zero, DynamicFloorCellState.Blocked);
+        grid.RecomputeConnectivity(origin, isArenaUnbounded: true);
+        var arena = scenario == "arena" ? ArenaBounds.CreateCircle(origin, 2f) : ArenaBounds.CreateUnbounded();
+        var deathwall = scenario == "deathwall" ? ArenaBounds.CreateCircle(origin, 2f) : ArenaBounds.CreateUnbounded();
+        var domain = new WalkableDomain(arena, floorGrid: grid, learnedDeathwall: deathwall);
+        var perception = new PerceptionFrameSnapshot
+        {
+            NowMs = 10_000L, NowSec = 10f, Arena = arena, Domain = domain, InCombat = true
+        };
+        var objective = new CombatObjectiveFrameOutput
+        {
+            IsTurretMode = true,
+            GoalIsMandatory = scenario == "goal",
+            EffectiveGoal = scenario == "goal" ? GoalSpec.CreateSoakDisk(origin, 1f) : default
+        };
+        var result = new SolverResult
+        {
+            Tier = SolveTier.L0Stay,
+            EarliestThreatSec = scenario == "threat" ? 11f : float.PositiveInfinity,
+            TimeUntilMandatoryMoveSec = scenario == "deadline" ? 0f : float.PositiveInfinity
+        };
+        if (scenario == "corridor")
+        {
+            config.Mechanics.AsyncSolverEnabled = false;
+            using var dispatcher = new MechanicsSolveDispatcher(config, new ZeroClock());
+            result = dispatcher.SolveFrame(domain, arena, [], GoalSpec.None(), SolverPlayerState.Standing(Vector2.Zero),
+                10f, 10_000L, default, 0f, [], playerInDangerHint: false, turretModeEnabled: true);
+        }
+        var solve = new TacticalSolveFrameOutput { Domain = domain, Result = result };
+        ReadOnlySpan<HazardPrimitive> active = scenario == "hazard"
+            ? [HazardPrimitive.CreateCircle(Vector2.Zero, 5f, 9f, 12f, id: 1u)] : [];
+        ReadOnlySpan<HazardPrimitive> future = scenario == "future"
+            ? [HazardPrimitive.CreateCircle(Vector2.Zero, 5f, 11f, 12f, id: 2u)] : [];
+        var ctx = WorldHintsAndEdgeLogSystem.BuildHintsContext(
+            frame, pipeline, perception, objective, solve, pipeline.Sink, active, active, future,
+            default, SolverConfig.CasterTurret, 0.25f, false, false, 0, 3_000L, 5_000L, 5_000L);
+
+        var output = MechanicsSolverHintsAdapter.Convert(result, ctx);
+        Assert.Equal(0L, output.MaxCastTimeMs);
+        Assert.Equal(terrainOnly, output.IsTerrainOnlyCastLimit);
+    }
+
     [Fact]
     public void MobilityFsmSystem_HorizonMatchesSurvivalMandatoryAndAnchorReturnRules()
     {

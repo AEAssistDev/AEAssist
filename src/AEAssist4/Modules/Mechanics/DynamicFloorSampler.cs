@@ -176,12 +176,11 @@ public sealed class DynamicFloorSampler
         var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
         var elevationDelta = playerPos3D.Y - _referenceY;
         var crossedElevationThreshold = _hasReferenceY && MathF.Abs(elevationDelta) > ElevationResetDeltaYalms;
-        // 低处探测够不到坡顶时，先复核角色脚下的真实地板；不把旧网格的阻塞格直接改成可行走。
+        // Above the old probe ceiling, even a walkable cell can belong to a lower floor.
         var verifyRampUnderfoot = _hasReferenceY && !crossedElevationThreshold
             && elevationDelta > FloorProbeUpYalms && arena.IsUnbounded && !_anchoredToBoundedArena
-            && frame.Player is { InCombat: false, IsDead: false }
-            && frame.Encounter is not { InCombat: true } and not { IsBetweenAreas: true }
-            && _grid.GetCellState(playerXZ) == DynamicFloorCellState.Blocked;
+            && frame.Player.IsDead == false && frame.Encounter.IsBetweenAreas != true
+            && _grid.TryWorldToCell(playerXZ, out _, out _);
         var rampRaysIssued = 0;
 
         // 垂直高度突变超阈值时先节流探测脚下地面：滞空（击退/跳板/跳跃）期间不以空中 Y 重置网格，仅真实落地到新高度平面后重置。

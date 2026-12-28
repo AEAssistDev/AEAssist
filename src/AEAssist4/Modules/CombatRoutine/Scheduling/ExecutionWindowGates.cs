@@ -81,6 +81,18 @@ internal readonly struct CastSubmissionGate(
     public bool IsRestricted => holdCasts || forceCancelCast || maxCastTimeMs.HasValue || slackToDeadlineSec.HasValue
         || maxStationaryMs.HasValue || measuredMoving;
 
+    // 角色站稳且仅因未知地面采样限制读条时，对手动热栏同时解除 maxCastTimeMs 与 maxStationaryMs 拦截；保留移动保持、强制断条、外部硬上限与位置锁。
+    public CastSubmissionGate ForManualHotbar(in CombatFrame frame, in ExecutionHostState state)
+        => state.IsTerrainOnlyCastLimit
+            && maxCastTimeMs == 0L
+            && maxStationaryMs is null or 0L
+            && !externalHardCapMs.HasValue
+            && frame.Player.IsMoving == false
+            && !measuredMoving
+            ? new(holdCasts, null, diagnostics, atMs, forceCancelCast, slackToDeadlineSec,
+                maxStationaryMs: null, startDelayMs: startDelayMs, externalHardCapMs: externalHardCapMs, measuredMoving: measuredMoving)
+            : this;
+
     public bool Blocks(ICombatFrame frame, in ActionIntent intent)
     {
         if (!IsRestricted || intent.Kind is not (ActionKind.Gcd or ActionKind.Ogcd))

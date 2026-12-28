@@ -1738,7 +1738,8 @@ public sealed class CombatScheduler
         }
 
         if (host is IManualActionExecutionHost manualHost
-            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions, castGate,
+            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions,
+                castGate.ForManualHotbar(in frame, in hostState),
                 allowClipGcd: _settings?.ClipGcdOnManualMovement == true) is { } manual)
         {
             decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen, ClipGcd: manual.ClipGcd);
@@ -2581,6 +2582,8 @@ public sealed class CombatScheduler
             && (IsMobilityInFlight(frozen.ActualId, state.NowMs)
                 || (_actions is null ? !JobMobilityProfile.HasSpareDashCharge(in frame) : _actions.CurrentCharges(frozen.ActualId) <= 1u)))
             return Fail(ContractErrorCode.ActionUnavailable, intent);
+        if (decision.Source == DecisionSource.ManualAction)
+            castGate = castGate.ForManualHotbar(in frame, in state);
         // 优先请求排队期间瞬发状态可能改变，提交门和确认超时共用当前读条时长。
         var castTimeMs = decision.FrozenAction?.ExpectedCastTimeMs;
         if (decision.PrioritySource is not null || castGate.IsRestricted)
