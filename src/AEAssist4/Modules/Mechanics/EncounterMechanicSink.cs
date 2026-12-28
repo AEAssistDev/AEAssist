@@ -18,7 +18,11 @@ public enum HazardSourceKind : byte
 }
 
 /// <summary>Lightweight diagnostic metadata paired with a <see cref="HazardPrimitive"/>.</summary>
-public readonly record struct HazardMetadata(uint ActionId, uint RuleId, HazardSourceKind Source);
+public readonly record struct HazardMetadata(uint ActionId, uint RuleId, HazardSourceKind Source)
+{
+    /// <summary>该危险原语是否仅在击退实际生效时成立（Plan A 防击退或已免疫时自动抑制，确认窗超时自动回退恢复）。</summary>
+    public bool KnockbackDependent { get; init; }
+}
 
 /// <summary>遍历状态位与游戏内 StatusId 的绑定条目（零堆分配）。</summary>
 public readonly record struct TraversalStateBinding(TraversalStateMask State, uint StatusId);
@@ -318,6 +322,9 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
 
     /// <summary>Whether the submitted goal is mandatory (stack/spread/tower/move-to).</summary>
     public bool GoalIsMandatory { get; private set; }
+
+    /// <summary>Whether the submitted goal is only active when knockback is not negated by Plan A / immunity.</summary>
+    public bool GoalIsKnockbackDependent { get; private set; }
 
     /// <summary>Original goal hint kind submitted this frame.</summary>
     public GoalHintKind LastGoalHintKind { get; private set; }
@@ -739,6 +746,7 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
         Goal = GoalSpec.None();
         GoalDeadlineSec = float.PositiveInfinity;
         GoalIsMandatory = false;
+        GoalIsKnockbackDependent = false;
         LastGoalHintKind = GoalHintKind.PointAnchor;
         LockedFacingRad = null;
         SuppressActions = false;

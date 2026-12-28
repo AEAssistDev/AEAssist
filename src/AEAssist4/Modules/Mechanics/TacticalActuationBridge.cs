@@ -330,6 +330,12 @@ public sealed class TacticalActuationBridge
             _mobilityState.LastObservedConfirmedAtMs = long.MinValue;
             _mobilityState.LocalDedupUntilMs = long.MinValue;
         }
+        var suppressKbDrivenMoveResources = objective.AntiKnockbackPlan == AntiKnockbackPlanMode.PlanAUseAntiKnockback
+            && objective.EffectiveNextKnockbackInSec is { } kbRemSec
+            && float.IsFinite(kbRemSec)
+            && kbRemSec > Actions.FrameworkActionDecision.AntiKnockbackConfirmWindowSec
+            && activeHazards.IsEmpty
+            && !objective.GoalIsMandatory;
         var effectiveLockedFacingRad = solveOut.EffectiveLockedFacingRad;
         MobilityFsmSystem.Process(
             ref _mobilityState,
@@ -351,7 +357,8 @@ public sealed class TacticalActuationBridge
             _combatSchedulerOverride,
             ref effectiveLockedFacingRad,
             out var mobilityRequestedPreFacing,
-            out var holdPositionForPreFacing);
+            out var holdPositionForPreFacing,
+            suppressKbDrivenMobility: suppressKbDrivenMoveResources);
 
         var inMobilityPostSubmitSlide = _mobilityState.LastObservedConfirmedActionId != 0u
             && nowMs < _mobilityState.LocalDedupUntilMs;
@@ -379,7 +386,11 @@ public sealed class TacticalActuationBridge
         var hasOptionalFreeWeaveMobility = _mobilityState.LastRequest is { RequiresFreeWeave: true, IsSurvivalMandatory: false };
         var mobilityHandlingMoveNow = (_mobilityState.LastRequest.HasValue && !hasOptionalFreeWeaveMobility)
             || _mobilityState.IsAwaitingPreFacing
+            || _mobilityState.IsDelayingExecution
             || inMobilityPostSubmitSlide;
+        var mobilityRejectedByFsm = result.PlannedMobility.HasAction
+            && !mobilityHandlingMoveNow
+            && !hasOptionalFreeWeaveMobility;
 
         // 移动接管仲裁。
         var hasActiveHazardOrBranch = activeHazards.Length > 0
@@ -417,7 +428,8 @@ public sealed class TacticalActuationBridge
             && !gate.ManualOverrideActive
             && !perception.HasSprintStatus
             && !gate.SprintBlockedBySpecialMode
-            && !mobilityHandlingMoveNow;
+            && !mobilityHandlingMoveNow
+            && !suppressKbDrivenMoveResources;
         var suppressUptimeSprint = plannerRuntime.LastGuardReason == RealtimeGuardReason.TrackingDeviationFallback
             || objective.HasRecentMobilityAction
             || hasOptionalFreeWeaveMobility;
@@ -445,7 +457,8 @@ public sealed class TacticalActuationBridge
             HasUpcomingSprintReservation(in frame, perception.CurrentStageId),
             playerXZ,
             ResolveCombatRoutineService(),
-            suppressUptimeSprint);
+            suppressUptimeSprint,
+            mobilityRejectedByFsm);
 
         // System 4：步行与锁向仲裁系统。
         LatestMicroRequest = WalkAndFacingArbiterSystem.BuildMicroRequest(

@@ -132,6 +132,9 @@ public readonly struct HazardSpec
     /// <summary>是否反转安全区语义（true = 形状内部安全，形状外部危险）。</summary>
     public bool IsInvertedSafeZone { get; init; }
 
+    /// <summary>是否仅在击退实际生效时成立（Plan A 防击退或已免疫时自动抑制，确认窗超时自动回退恢复）。</summary>
+    public bool KnockbackDependent { get; init; }
+
     /// <summary>创建圆形危险规约。</summary>
     public static HazardSpec Circle(
         Vector2 originXZ,
@@ -843,4 +846,7 @@ public readonly struct GoalHintSpec
 
     /// <summary>目标禁止具备的遍历状态位掩码。</summary>
     public TraversalStateMask ForbiddenStateMask { get; init; }
+
+    /// <summary>是否仅在击退实际生效时成立（Plan A 防击退或已免疫时自动抑制，确认窗超时自动回退恢复）。</summary>
+    public bool KnockbackDependent { get; init; }
 }
