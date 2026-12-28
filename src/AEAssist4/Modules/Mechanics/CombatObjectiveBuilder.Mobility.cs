@@ -62,7 +62,7 @@ public sealed partial class CombatObjectiveBuilder
         if (jobAbilities.IsEmpty)
             return MobilityOptionBuffer.Empty;
 
-        var playerLevel = frame.Player.Level ?? 100;
+        var playerLevel = JobMobilityProfile.EffectivePlayerLevel(in frame, 100);
         var nowMs = frame.Header.SampledAtMs;
         var normalUrgency = hasAvoidanceContext ? MobilityUrgency.MechanicAvoidance : MobilityUrgency.Routine;
 

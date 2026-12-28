@@ -2078,7 +2078,7 @@ public sealed class CombatScheduler
 
     private int PendingViperFollowups(in CombatFrame frame, in ExecutionHostState state)
     {
-        var level = frame.Player.Level ?? ViperJobFacts.MaxLevel;
+        var level = JobMobilityProfile.EffectivePlayerLevel(in frame, ViperJobFacts.MaxLevel);
         var pending = 0;
         var lastGcdId = 0u;
         var lastGcdMatchesCurrentCycle = false;

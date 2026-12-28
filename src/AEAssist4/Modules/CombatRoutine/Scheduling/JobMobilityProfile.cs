@@ -826,6 +826,15 @@ public static class JobMobilityProfile
             RequiredGaugeCost: BeastmasterJobFacts.TpCap),
     ];
 
+    /// <summary>解析玩家生效等级：等级同步时按同步等级封顶，避免按未同步等级误判技能解锁与充能上限。</summary>
+    internal static byte EffectivePlayerLevel(in CombatFrame frame, byte fallback = 100)
+    {
+        var raw = frame.Player.Level;
+        if (frame.Encounter.IsLevelSynced == true && frame.Encounter.SyncedLevel is > 0 and var synced)
+            return raw is > 0 ? Math.Min(raw.Value, synced) : synced;
+        return raw ?? fallback;
+    }
+
     /// <summary>全部 21 个标准 PvE 战斗职业列表（零堆分配只读切片）。</summary>
     public static ReadOnlySpan<JobId> StandardPvEJobs => StandardPvEJobList;
 
@@ -1100,7 +1109,7 @@ public static class JobMobilityProfile
         if (abilities.IsEmpty)
             return 0;
 
-        var playerLevel = frame.Player.Level ?? 100;
+        var playerLevel = EffectivePlayerLevel(in frame, 100);
         var nowMs = frame.Header.SampledAtMs;
         var playerId = frame.Player.ObjectId;
         var actionStates = frame.ActionStates.Span;

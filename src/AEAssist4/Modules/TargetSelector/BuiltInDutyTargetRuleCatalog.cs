@@ -50,6 +50,7 @@ internal sealed class BuiltInDutyTargetRuleCatalog
                 DataId = 19804u, // 亚历山大
                 Priority = 0,
                 ExcludeIfTargetHasStatusId = 5376u,
+                ReplacementAddDataIds = [19805u],
             },
         ],
     });
