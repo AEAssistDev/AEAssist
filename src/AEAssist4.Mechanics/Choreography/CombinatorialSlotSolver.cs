@@ -38,6 +38,7 @@ public sealed class CombinatorialSlotSolver
     public const float DefaultStationRadiusYalms = 2.85f;
     /// <summary>空槽可达余量（秒）。</summary>
     public const float MinEmptySlotReachMarginSec = 0.30f;
+    private const float TowerEdgeToleranceYalms = 0.4f;
 
     private sealed class StageState
     {
@@ -46,6 +47,8 @@ public sealed class CombinatorialSlotSolver
         public float RuleStartSec;
         public float LastUpdateSec;
         public float TowerResolveAtSec;
+        public int TowerCount;
+        private readonly Vector2[] _towerAnchors = new Vector2[MaxSize];
         public int StandardSelfSlot = -1;
         public int CommittedSelfSlot = -1;
         public int TotalSelfRebinds;
@@ -63,6 +66,7 @@ public sealed class CombinatorialSlotSolver
             RuleStartSec = 0f;
             LastUpdateSec = 0f;
             TowerResolveAtSec = 0f;
+            TowerCount = 0;
             StandardSelfSlot = -1;
             CommittedSelfSlot = -1;
             TotalSelfRebinds = 0;
@@ -72,6 +76,70 @@ public sealed class CombinatorialSlotSolver
             Array.Clear(LastAssignedMemberIdBySlot);
             Array.Clear(AllySlotDwellSec);
             Array.Clear(AllyOccupyingSlot);
+        }
+
+        public void AlignTowers(in SlotAssignmentSpec rule, int count)
+        {
+            var unchanged = count == TowerCount;
+            for (var s = 0; unchanged && s < count; s++)
+                unchanged = _towerAnchors[s] == rule.Slots[s].AnchorXZ;
+            if (unchanged)
+                return;
+
+            // Open towers can be removed or reordered between frames of the same wave.
+            if (TowerCount > 0)
+            {
+                const float toleranceSq = 0.25f * 0.25f;
+                const float unmatched = (MaxSize + 1) * toleranceSq;
+                var size = Math.Max(count, TowerCount);
+                Span<float> costs = stackalloc float[size * size];
+                costs.Fill(unmatched);
+                for (var s = 0; s < count; s++)
+                {
+                    var anchor = rule.Slots[s].AnchorXZ;
+                    for (var old = 0; old < TowerCount; old++)
+                    {
+                        var distanceSq = Vector2.DistanceSquared(anchor, _towerAnchors[old]);
+                        if (distanceSq <= toleranceSq)
+                            costs[s * size + old] = distanceSq;
+                    }
+                }
+
+                // Match each previous tower at most once, preferring the nearest anchors.
+                Span<int> previous = stackalloc int[size];
+                SlotSolverAlgorithms.SolveHungarian(costs, size, previous);
+                previous = previous[..count];
+                for (var s = 0; s < count; s++)
+                    if (costs[s * size + previous[s]] == unmatched)
+                        previous[s] = -1;
+
+                if (CommittedSelfSlot >= 0)
+                    CommittedSelfSlot = previous.IndexOf(CommittedSelfSlot);
+                if (StandardSelfSlot >= 0)
+                    StandardSelfSlot = previous.IndexOf(StandardSelfSlot);
+                RemapColumns(LastAssignedMemberIdBySlot, previous);
+                RemapColumns(TabuUntilSec, previous);
+                RemapColumns(AllySlotDwellSec, previous);
+                RemapColumns(AllyOccupyingSlot, previous);
+            }
+
+            TowerCount = count;
+            for (var s = 0; s < count; s++)
+                _towerAnchors[s] = rule.Slots[s].AnchorXZ;
+        }
+
+        private static void RemapColumns<T>(T[] table, ReadOnlySpan<int> previous) where T : unmanaged
+        {
+            Span<T> original = stackalloc T[MaxSize];
+            for (var offset = 0; offset < table.Length; offset += MaxSize)
+            {
+                var row = table.AsSpan(offset, MaxSize);
+                row.CopyTo(original);
+                row.Clear();
+                for (var s = 0; s < previous.Length; s++)
+                    if (previous[s] >= 0)
+                        row[s] = original[previous[s]];
+            }
         }
     }
 
@@ -160,7 +228,8 @@ public sealed class CombinatorialSlotSolver
         var towerResolveAt = singleSoakers ? rule.ResolveAtSec : 0f;
         // 规则切换、时间回退或承诺槽超出当前分配范围时，只重置本阶段。
         if (!state.Initialized || state.ActiveRuleId != rule.RuleId || nowSec < state.LastUpdateSec - 0.5f
-            || state.CommittedSelfSlot >= (singleSoakers ? slotCount : n)
+            || singleSoakers != (state.TowerCount > 0)
+            || (!singleSoakers && state.CommittedSelfSlot >= n)
             || MathF.Abs(state.TowerResolveAtSec - towerResolveAt) > 0.15f)
         {
             state.Reset();
@@ -181,7 +250,7 @@ public sealed class CombinatorialSlotSolver
             : (remaining <= MathF.Max(1.0f, exitMarginSec + 0.5f) ? RebindGatePhase.CommitLocked : RebindGatePhase.PassiveFillWindow);
 
         if (singleSoakers)
-            return SolveSingleSoakerTowers(state, in rule, strategy, members[..memberCount], slotCount,
+            return SolveSingleSoakerTowers(state, (byte)stageIdx, in rule, strategy, members[..memberCount], slotCount,
                 gatePhase, nowSec, dt, remaining, exitMarginSec);
 
         // MECH-004：先按 AllowedPartyMask + 存活/可行动筛选出最多 n 个候选成员，避免 slotCount < memberCount 时误截断。
@@ -192,12 +261,14 @@ public sealed class CombinatorialSlotSolver
             ref readonly var candMem = ref members[i];
             var pSlot = candMem.PartySlotIndex >= 0 ? candMem.PartySlotIndex : i;
             var allowed = rule.AllowedPartyMask.IsEmpty || rule.AllowedPartyMask.Has(pSlot);
-            if (allowed && candMem.IsAlive && !candMem.IsIncapacitated)
+            if (allowed && candMem.IsAlive && !candMem.IsIncapacitated && !candMem.PositionUnavailable)
                 selectedIdx[selectedCount++] = i;
         }
         // 若合法存活成员不足 n，补入其余成员（仍在代价矩阵中赋 10_000f 惩罚）。
         for (var i = 0; i < memberCount && selectedCount < n; i++)
         {
+            if (members[i].PositionUnavailable)
+                continue;
             var already = false;
             for (var k = 0; k < selectedCount; k++)
             {
@@ -208,9 +279,9 @@ public sealed class CombinatorialSlotSolver
         }
 
         // 构造对齐后的工作成员切片与本机索引。
-        Span<SlotMemberState> workMembers = stackalloc SlotMemberState[n];
+        Span<SlotMemberState> workMembers = stackalloc SlotMemberState[selectedCount];
         var selfIdx = -1;
-        for (var m = 0; m < n; m++)
+        for (var m = 0; m < selectedCount; m++)
         {
             var origIdx = selectedIdx[m];
             workMembers[m] = members[origIdx];
@@ -220,7 +291,13 @@ public sealed class CombinatorialSlotSolver
 
         // 构建代价矩阵（严格尊重 AllowedPartyMask 与每槽 ForbiddenPartyMask；不合法/阵亡/失能/被禁成员赋固定惩罚 10_000f）。
         Span<float> costs = stackalloc float[n * n];
-        for (var m = 0; m < n; m++)
+        // Pad missing positions with neutral rows so observed players can still reach every slot.
+        if (selectedCount < n)
+        {
+            costs[(selectedCount * n)..].Clear();
+            state.TrackedAllyIds.AsSpan(selectedCount).Clear();
+        }
+        for (var m = 0; m < selectedCount; m++)
         {
             ref readonly var mem = ref workMembers[m];
             var partyMaskSlot = mem.PartySlotIndex >= 0 ? mem.PartySlotIndex : selectedIdx[m];
@@ -348,7 +425,7 @@ public sealed class CombinatorialSlotSolver
         // 记录本帧各槽位归属成员，供下一帧判断槽位是否真正因原主阵亡而空出（MECH-031）。
         Array.Clear(state.LastAssignedMemberIdBySlot);
         var entries = default(SlotAssignmentEntryBuffer8);
-        for (var i = 0; i < n; i++)
+        for (var i = 0; i < selectedCount; i++)
         {
             var sIdx = assign[i];
             if ((uint)sIdx < MaxSize)
@@ -367,15 +444,17 @@ public sealed class CombinatorialSlotSolver
         var selfSlotFinal = selfIdx >= 0 ? state.CommittedSelfSlot : -1;
         var selfAnchor = (uint)selfSlotFinal < (uint)slotCount ? rule.Slots[selfSlotFinal].AnchorXZ : Vector2.Zero;
 
-        return new SlotSolveResult(entries, n, SlotSolveMode.HungarianIndependent, gatePhase, reason,
+        return new SlotSolveResult(entries, selectedCount, SlotSolveMode.HungarianIndependent, gatePhase, reason,
             didRebind, state.SelfLocked, selfSlotFinal, state.StandardSelfSlot, selfAnchor,
             state.TotalSelfRebinds, totalCost, (byte)stageIdx);
     }
 
     private static SlotSolveResult SolveSingleSoakerTowers(
-        StageState state, in SlotAssignmentSpec rule, DutyStrategyRuntime strategy, ReadOnlySpan<SlotMemberState> members,
+        StageState state, byte stageIndex, in SlotAssignmentSpec rule, DutyStrategyRuntime strategy, ReadOnlySpan<SlotMemberState> members,
         int slotCount, RebindGatePhase phase, float nowSec, float dt, float remaining, float exitMarginSec)
     {
+        state.AlignTowers(in rule, slotCount);
+
         // Pad the smaller side so an eight-player party can compete for two towers.
         const float unavailable = 10_000f;
         const float covered = 1_000f;
@@ -398,7 +477,11 @@ public sealed class CombinatorialSlotSolver
                 continue;
             }
 
-            var reach = MathF.Max(0f, remaining - exitMarginSec - MinEmptySlotReachMarginSec) * member.EffectiveMoveSpeed;
+            // Only replacements need the extra travel margin. Keep final edge corrections until resolution.
+            var fillReach = MathF.Max(0f, remaining - exitMarginSec - MinEmptySlotReachMarginSec) * member.EffectiveMoveSpeed;
+            var committedReach = remaining > 0f
+                ? MathF.Max(TowerEdgeToleranceYalms, (remaining - exitMarginSec) * member.EffectiveMoveSpeed)
+                : 0f;
             var passing = member.VelocityXZ.LengthSquared() > PassThroughSpeedThresholdYps * PassThroughSpeedThresholdYps;
             var assigned = member.EntityId != 0 && state.LastAssignedMemberIdBySlot.AsSpan(0, slotCount).Contains(member.EntityId);
             for (var col = 0; col < columns.Length; col++)
@@ -406,16 +489,16 @@ public sealed class CombinatorialSlotSolver
                 var s = columns[col];
                 var slot = rule.Slots[s];
                 var dist = Vector2.Distance(member.PositionXZ, slot.AnchorXZ);
+                var previous = state.LastAssignedMemberIdBySlot[s];
+                var incumbent = previous != 0 && previous == member.EntityId;
+                var reach = incumbent ? committedReach : fillReach;
                 if (slot.ForbiddenPartyMask.Has(partySlot) || !float.IsFinite(dist) || dist > slot.CoreRadiusYalms + reach)
                     continue;
 
-                var previous = state.LastAssignedMemberIdBySlot[s];
-                var incumbent = previous != 0 && previous == member.EntityId;
                 var cost = dist + strategy.GetRoleRank(member.PartyPosition) * 0.01f;
                 var cell = m * MaxSize + s;
-                // Keep the same occupant through small corrections, but never extend the reach deadline.
-                if (incumbent && state.AllyOccupyingSlot[cell] && dist <= slot.CoreRadiusYalms + 0.4f)
-                    cost -= covered + slot.CoreRadiusYalms + 0.4f;
+                if (incumbent && state.AllyOccupyingSlot[cell] && dist <= slot.CoreRadiusYalms + TowerEdgeToleranceYalms)
+                    cost -= covered + slot.CoreRadiusYalms + TowerEdgeToleranceYalms;
                 else if (dist <= slot.CoreRadiusYalms)
                 {
                     // A fast crossing or one late position sample must not displace an approaching soaker.
@@ -431,7 +514,7 @@ public sealed class CombinatorialSlotSolver
 
         Span<int> assignment = stackalloc int[size];
         if (!float.IsFinite(SlotSolverAlgorithms.SolveHungarian(costs, size, assignment)))
-            return EmptyResult(rule.StageIndex);
+            return EmptyResult(stageIndex);
 
         var entries = default(SlotAssignmentEntryBuffer8);
         var count = 0;
@@ -452,7 +535,7 @@ public sealed class CombinatorialSlotSolver
             entries[count++] = new SlotAssignmentEntry
             {
                 EntityId = member.EntityId, SlotIndex = s, AnchorXZ = rule.Slots[s].AnchorXZ,
-                StageIndex = rule.StageIndex, IsLocked = member.IsSelf && phase == RebindGatePhase.CommitLocked
+                StageIndex = stageIndex, IsLocked = member.IsSelf && phase == RebindGatePhase.CommitLocked
             };
         }
 
@@ -469,7 +552,7 @@ public sealed class CombinatorialSlotSolver
             : changed ? SlotRebindReason.TowerOccupancyChanged : SlotRebindReason.None;
         return new SlotSolveResult(entries, count, SlotSolveMode.HungarianIndependent, phase, reason,
             changed, state.SelfLocked, selfSlot, state.StandardSelfSlot,
-            selfSlot >= 0 ? rule.Slots[selfSlot].AnchorXZ : Vector2.Zero, state.TotalSelfRebinds, total, rule.StageIndex);
+            selfSlot >= 0 ? rule.Slots[selfSlot].AnchorXZ : Vector2.Zero, state.TotalSelfRebinds, total, stageIndex);
     }
 
     // Hungarian tie breaking depends on input order. Neither the local player's row nor cast arrival order is shared.

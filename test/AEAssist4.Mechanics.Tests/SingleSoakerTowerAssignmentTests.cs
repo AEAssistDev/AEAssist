@@ -189,6 +189,127 @@ public sealed class SingleSoakerTowerAssignmentTests
     }
 
     [Theory]
+    [InlineData(0.45f, 0.10f, true)]
+    [InlineData(0.45f, 1.00f, true)]
+    [InlineData(0.45f, 1.60f, false)]
+    [InlineData(0.10f, 0.05f, true)]
+    [InlineData(0.10f, 0.50f, false)]
+    [InlineData(0.00f, 0.05f, false)]
+    public void CommittedSoakerCanFinishApproachingOrCorrectTheirPosition(float remaining, float outside, bool keep)
+    {
+        var rule = CastPair(new(10, 0), new(20, 0), 10f);
+        var solver = new CombinatorialSlotSolver();
+        SlotMemberState[] party = [Member(0, remaining < 0.2f ? 12.95f : 15f, 0), Member(1, 20, 0)];
+        Assert.Equal(0, Solve(solver, rule, party, 8f).SelfSlotIndex);
+
+        party[0] = Member(0, 13f + outside, 0);
+        var result = Solve(solver, rule, party, 10f - remaining);
+        Assert.Equal(keep ? 0 : -1, result.SelfSlotIndex);
+        Assert.Equal(keep, result.IsSelfLocked);
+    }
+
+    [Fact]
+    public void LateReplacementStillRequiresTheExtraTravelMargin()
+    {
+        var rule = CastPair(new(10, 0), new(20, 0), 10f);
+        var solver = new CombinatorialSlotSolver();
+        SlotMemberState[] party = [Member(0, 13.1f, 0), Member(1, 20, 0), Member(2, 10, 0)];
+        Assert.Equal(3UL, AssignedMember(Solve(solver, rule, party, 8f), 0));
+        party[2] = party[2] with { IsAlive = false };
+        Assert.Equal(-1, Solve(solver, rule, party, 9.55f).SelfSlotIndex);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RemovingTheFirstTowerKeepsTheSameDestinationDuringStartup(int oldSlot)
+    {
+        var solver = new CombinatorialSlotSolver();
+        var initial = CastPair(Vector2.Zero, new(10, 0), 10f);
+        var slots = initial.Slots;
+        slots[1] = slots[1] with { AnchorXZ = new(oldSlot == 1 ? 10 : 20, 0) };
+        slots[2] = slots[1] with { SlotIndex = 2, AnchorXZ = new(oldSlot == 2 ? 10 : 20, 0) };
+        initial = initial with { Slots = slots, SlotCount = 3 };
+        SlotMemberState[] party = [Member(0, 14.9f, 0), Member(1, 0, 4), Member(2, 15.1f, 0)];
+        Assert.Equal(oldSlot, Solve(solver, initial, party, 3f).SelfSlotIndex);
+
+        // After a teammate covers the first tower, both remaining runners are slightly nearer the other tower.
+        var reduced = CastPair(new(10.05f, 0), new(20, 0), 10f);
+        party[0] = Member(0, 15.1f, 0);
+        party[1] = Member(1, 0, 2);
+        party[2] = Member(2, 14.9f, 0);
+        var next = Solve(solver, reduced, party, 3.4f);
+        Assert.Equal(reduced.Slots[0].AnchorXZ, next.SelfAnchorXZ);
+        Assert.Equal(3UL, AssignedMember(next, 1));
+        Assert.False(next.DidRebindSelf);
+        Assert.True(solver.TryGetStageDebugState(next.StageIndex, 3.4f, out _, out var current,
+            out var standard, out _, out var rebinds, out var tabu));
+        Assert.Equal((0, 0, 0, (byte)0), (current, standard, rebinds, tabu));
+    }
+
+    [Fact]
+    public void ReorderingPreservesEdgeOccupancyAndTeammateDwellWithoutAllocations()
+    {
+        var solver = new CombinatorialSlotSolver();
+        var initial = CastPair(NorthEast, West, 10f);
+        var reversed = CastPair(West, NorthEast, 10f);
+        SlotMemberState[] party = [Member(0, 107.92f, 84f), Member(1, 95, 96), Member(2, 113, 84)];
+        Assert.Equal(NorthEast, Solve(solver, initial, party, 3f).SelfAnchorXZ);
+        party[2] = Member(2, 105, 84);
+        Solve(solver, initial, party, 4.5f);
+        Solve(solver, initial, party, 5f);
+        party[0] = Member(0, 108.05f, 84f);
+        Assert.Equal(NorthEast, Solve(solver, reversed, party, 5.04f).SelfAnchorXZ);
+        party[0] = Member(0, 109, 84);
+        Assert.Equal(3UL, AssignedMember(Solve(solver, reversed, party, 5.08f), 1));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+            Solve(solver, (i & 1) == 0 ? initial : reversed, party, 5.1f);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void ReplacingAnAnchorDoesNotTransferItsFormerSoakerToTheNewTower()
+    {
+        var solver = new CombinatorialSlotSolver();
+        var initial = CastPair(Vector2.Zero, new(20, 0), 10f);
+        var replacement = CastPair(new(10, 0), new(20, 0), 10f);
+        SlotMemberState[] party = [Member(0, 0, 0), Member(1, 20, 0), Member(2, 6, 0)];
+        Assert.Equal(0, Solve(solver, initial, party, 3f).SelfSlotIndex);
+        var next = Solve(solver, replacement, party, 3.4f);
+        Assert.Equal(-1, next.SelfSlotIndex);
+        Assert.Equal(3UL, AssignedMember(next, 0));
+    }
+
+    [Fact]
+    public void TowerAssignmentsAndDebugStateReportTheSameClampedStage()
+    {
+        var solver = new CombinatorialSlotSolver();
+        var rule = CastPair(NorthEast, West, 10f) with { StageIndex = byte.MaxValue };
+        var result = Solve(solver, rule, [Member(0, 105, 84), Member(1, 95, 96)], 3f);
+        Assert.Equal(CombinatorialSlotSolver.MaxStages - 1, result.StageIndex);
+        Assert.Equal(2, result.AssignmentCount);
+        for (var i = 0; i < result.AssignmentCount; i++)
+            Assert.Equal(result.StageIndex, result.GetAssignment(i).StageIndex);
+        Assert.True(solver.TryGetStageDebugState(result.StageIndex, 3f, out _, out var self, out _, out _, out _, out _));
+        Assert.Equal(result.SelfSlotIndex, self);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenericAssignmentsSkipMissingPositionsButAcceptObservedOrigin(bool hasReplacement)
+    {
+        var rule = CastPair(Vector2.Zero, new(10, 0), 10f, soakers: 2);
+        SlotMemberState[] party = [Member(0, 10, 0), Member(1, 0, 0) with { PositionUnavailable = true }, Member(2, 0, 0)];
+        var result = Solve(new CombinatorialSlotSolver(), rule, hasReplacement ? party : party[..2], 3f);
+        Assert.Equal(hasReplacement ? 2 : 1, result.AssignmentCount);
+        Assert.Equal(hasReplacement ? 3UL : 0UL, AssignedMember(result, 0));
+        Assert.Equal(1UL, AssignedMember(result, 1));
+    }
+
+    [Theory]
     [InlineData(2, false)]
     [InlineData(1, true)]
     public void SpecialTowersRetainTheirExistingCommitLock(int soakers, bool prioritizeInsufficient)

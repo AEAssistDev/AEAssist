@@ -104,8 +104,8 @@
 
 ### 2.6 多座单人塔把唯一踩塔者调去已有人站的塔
 - **现象特征**　角色已经站在塔内，走位或位移仍指向另一座塔。连续两轮同一技能时更明显。
-- **日志信号**　按每轮读条的结束时间分组，对照 `frame.actors`、`trust.slot.assign`、`trust.slot.rebind` 与 `trust.move.plan`，查清走位前每座塔里有谁。
-- **核查不变量**　无指定攻略的同轮普通单人圆塔按全队位置分配。保留稳定占位，排除缺少坐标、禁踩和赶不到的队员。换轮后重新分配，队员和施法事件的顺序不应改变等距时的结果。见 `SingleSoakerTowerAssignmentTests` 与 `M9nVampFataleTests`。
+- **日志信号**　按每轮读条的结束时间分组，对照 `frame.actors`、`trust.slot.assign`、`trust.slot.rebind` 与 `trust.move.plan`。队友进塔后按塔心坐标追踪剩余目标，检查最后半秒内角色是否在塔边丢失目标。
+- **核查不变量**　同轮普通单人圆塔按全队位置分配，排除缺少坐标、禁踩和赶不到的队员。塔的顺序或数量变化时，归属和驻留跟随塔心。原踩塔者仍能进塔或贴边回正时保留目标，只有新补位者需要额外时间余量。换轮后重新分配，指定攻略沿用原策略。见 `SingleSoakerTowerAssignmentTests`、`ThordanAvoidanceTests` 与 `M9nVampFataleTests`。
 
 ---
 
