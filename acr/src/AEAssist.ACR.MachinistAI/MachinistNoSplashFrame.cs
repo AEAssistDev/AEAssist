@@ -100,6 +100,8 @@ internal sealed class MachinistNoSplashFrame : ICombatFrame, IDisposable
     public JobGaugePayload? JobGauge => _source!.JobGauge;
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) =>
         _source!.IsActionTargetReachable(action, targetObjectId);
+    public bool IsGcdRetryDeferred(ActionCatalogKey action, ulong targetObjectId) =>
+        _source!.IsGcdRetryDeferred(action, targetObjectId);
     public EncounterSnapshot Encounter => _source!.Encounter;
     public ExecutionWindow ExecutionWindow => _source!.ExecutionWindow;
     public CombatEventBatch Events => _source!.Events;

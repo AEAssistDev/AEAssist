@@ -234,7 +234,7 @@ internal static class BeastmasterPolicy
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) => Ready(frame, action, out _);
 
     private static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, out uint id) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out id)
+        ActionReadyQuery.TryReadyResolved(frame, FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out id)
         && Accepts(action, id);
 
     internal static bool CanSpendKinship(ICombatFrame frame) =>

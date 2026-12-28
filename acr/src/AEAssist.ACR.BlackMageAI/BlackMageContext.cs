@@ -789,7 +789,12 @@ internal readonly ref struct BlackMageContext
 
     /// <summary>判断技能在当前帧（或前瞻窗内）与原生目标准入下是否就绪。</summary>
     public bool CanUse(ActionCatalogEntry action) =>
-        !DeferGcdRetry(action) && BlackMagePolicy.Ready(Frame, action, NativeTarget, Forecast);
+        !DeferGcdRetry(action) && BlackMagePolicy.Ready(
+            Frame,
+            action,
+            NativeTarget,
+            Forecast,
+            targetObjectId: HasTarget ? _target.ObjectId : null);
 
     // 同一招可对别的敌人使用；前瞻仍读取真实就绪状态。
     private bool DeferGcdRetry(ActionCatalogEntry action) =>
@@ -820,7 +825,13 @@ internal readonly ref struct BlackMageContext
         && Level >= FoulLevel
         && Level < XenoglossyLevel
         && !DeferGcdRetry(spell)
-        && BlackMagePolicy.Ready(Frame, spell, NativeTarget, Forecast, ignoreAoeDisabled: true);
+        && BlackMagePolicy.Ready(
+            Frame,
+            spell,
+            NativeTarget,
+            Forecast,
+            ignoreAoeDisabled: true,
+            targetObjectId: HasTarget ? _target.ObjectId : null);
 
     /// <summary>判断指定技能是否就绪（不考虑前瞻窗，并按玩家控制开关过滤自动触发）。</summary>
     public bool Ready(ActionCatalogEntry action)

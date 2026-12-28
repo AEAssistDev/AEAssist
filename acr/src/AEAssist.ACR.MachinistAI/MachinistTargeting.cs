@@ -287,6 +287,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public ReadOnlyMemory<StatusSnapshot> Statuses => _source!.Statuses;
         public JobGaugePayload? JobGauge => _source!.JobGauge;
         public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => _source!.IsActionTargetReachable(action, targetObjectId);
+        public bool IsGcdRetryDeferred(ActionCatalogKey action, ulong targetObjectId) => _source!.IsGcdRetryDeferred(action, targetObjectId);
         public EncounterSnapshot Encounter => _source!.Encounter;
         public CombatEventBatch Events => _source!.Events;
         public ExecutionHistory ExecutionHistory => _source!.ExecutionHistory;

@@ -638,7 +638,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)
     {
         var state = FrameQuery.Action(frame, action.Key);
-        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var current)
+        if (ActionReadyQuery.TryReadyResolved(frame, state, action, frame.AoeDisabled, out var current, ignoreGcdRetryDeferral: forecast)
             && Accepts(action, current) && ActionReadyQuery.AcceptsNativeTarget(state, native))
             return true;
 
