@@ -620,6 +620,12 @@ public sealed class DutyDataCatalog
             return null;
         }
 
+        if (manifest.Entries is null || manifest.Entries.Exists(static entry => entry is null))
+        {
+            report.Errors.Add("manifest.json entries must be an array of non-null duty definitions.");
+            return null;
+        }
+
         var dutiesPath = ResolveLayeredPath(rootDirectory, overrideRoot, manifest.DutiesFile, report, "manifest", "dutiesFile");
         if (dutiesPath is not null && File.Exists(dutiesPath))
         {
