@@ -75,6 +75,8 @@ public sealed class ContentPackResolutionTests
         Assert.Equal("1.0.0", loaded.Validation.Version);
         Assert.Equal(0, loaded.Validation.Priority);
         Assert.False(resolver.IsEmpty);
+        Assert.Equal(14, resolver.DeclaredShardCount);
+        Assert.Equal(14, resolver.LoadedShardCount);
 
         var entries = resolver.Entries;
         // 当前基线没有 .forecast.json；索引中的 forecast 条数必须与实际伴随文件数一致。
@@ -1223,28 +1225,256 @@ public sealed class ContentPackResolutionTests
         Assert.Contains(badIndex.LoadIssues, i => i.EntryIndex == 1 && i.Code == "GROUP_HASH_MISMATCH");
     }
 
-    // 19. 官方包 O(1) 索引查询：按角色、(dutyKey, role)、territoryId、(acrId, territoryId) 与相对路径命中准确。
+    // 19. 官方包按需分片惰性加载 + O(1) 索引查询：启动 0 分片加载，切入目标 territoryId 仅加载对应分片。
     [Fact]
     public void IndexedQueriesMatchOfficialPackByRoleTerritoryAndRelativePath()
     {
         var packDir = Path.Combine(RepoRoot(), "data", "packs", "_official");
+        ContentPackLocator.InvalidateCache();
         Assert.True(ContentPackLocator.TryCreate(packDir, out var resolver));
         Assert.Equal(ContentPackValidationMode.IndexOnly, resolver.ValidationMode);
+        Assert.Equal(14, resolver.DeclaredShardCount);
+        Assert.Equal(0, resolver.LoadedShardCount);
 
-        var uwuBard = Assert.Single(resolver.GetJobAxes("ai.bard", 777u));
-        Assert.Equal("uwu", uwuBard.DutyKey);
-        Assert.Equal(13, resolver.GetJobAxes("ai.bard", 0u).Count);
-
+        // 根条目查询与非高难地图查询均不应触发任何分片读盘。
         var uwuEnc = Assert.Single(resolver.GetEncounterAxes(777u));
         Assert.Equal("uwu", uwuEnc.DutyKey);
         Assert.Equal(13, resolver.GetEncounterAxes(0u).Count);
-
         Assert.Equal(76, resolver.GetEntriesByRole(ContentPackRoles.Flow).Count);
         Assert.Equal(3, resolver.GetEntriesByDutyAndRole("m10s", ContentPackRoles.Strategy).Count);
         Assert.Empty(resolver.GetEntriesByDutyAndRole("nonexistent_duty", ContentPackRoles.Strategy));
+        Assert.True(resolver.TryResolve("@global", ContentPackRoles.Static, "duties/manifest", out _));
+        Assert.Empty(resolver.GetJobAxes("ai.bard", 129u));
+        Assert.Equal(0, resolver.LoadedShardCount);
 
+        // 切入绝神兵 (777)：仅加载 uwu 单个分片。
+        var uwuBard = Assert.Single(resolver.GetJobAxes("ai.bard", 777u));
+        Assert.Equal("uwu", uwuBard.DutyKey);
+        Assert.Equal(1, resolver.LoadedShardCount);
+
+        // 同副本职业脚本命中已加载索引，不额外加载分片。
         Assert.True(resolver.TryResolveJobScriptByRelativePath("jobs/ultimate/ai.bard/scripts/uwu/P3_Titan.cs", out var script));
         Assert.Equal(ContentPackResolutionKind.Pack, script.Kind);
         Assert.Equal(Path.Combine(packDir, "timeline", "jobs", "ultimate", "ai.bard", "scripts", "uwu", "P3_Titan.cs"), script.AbsolutePath);
+        Assert.Equal(1, resolver.LoadedShardCount);
+
+        // dsr 别名查询仅额外加载 dsw2 分片。
+        Assert.True(resolver.TryResolveJobAxis("dsr", "ai.sam", out var dsrSam));
+        Assert.Equal("dsw2", dsrSam.DutyKey);
+        Assert.Equal(2, resolver.LoadedShardCount);
+
+        // encounterScript 查询仅额外加载 duties/encounter-scripts 分片。
+        Assert.True(resolver.TryResolve("m10s", ContentPackRoles.EncounterScript, "main", out var m10sScript));
+        Assert.Equal(ContentPackResolutionKind.Pack, m10sScript.Kind);
+        Assert.Equal(3, resolver.LoadedShardCount);
+
+        // 全量枚举职业轴（territoryId=0）加载全部 13 个时间轴分片（合计 14/14）。
+        Assert.Equal(13, resolver.GetJobAxes("ai.bard", 0u).Count);
+        Assert.Equal(14, resolver.LoadedShardCount);
+    }
+
+    // 20. 分片包惰性加载、篡改拒绝、自动恢复、Full 原子拒绝与作用域/路径校验。
+    [Fact]
+    public void ShardedPackLazyLoadingTamperRejectionAndScopeValidation()
+    {
+        using var temp = new ContentPackTestFixtures.TempDirectory("sharded");
+        var roots = ContentPackTestFixtures.CreateRoots(temp);
+        var packDir = roots.BundleRoot;
+
+        var alphaEncSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/encounters/savage/alpha.encounter.json", "{\"id\":\"alpha\"}");
+        var betaEncSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/encounters/savage/beta.encounter.json", "{\"id\":\"beta\"}");
+        var alphaJobSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/jobs/savage/ai.sam/alpha.job.json", "{\"id\":\"alpha-sam\"}");
+        var betaJobSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/jobs/savage/ai.sam/beta.job.json", "{\"id\":\"beta-sam\"}");
+        var alphaScriptSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/jobs/savage/ai.sam/scripts/alpha/P1.cs", "// alpha");
+        var betaScriptSha = ContentPackTestFixtures.WriteFile(packDir, "timeline/jobs/savage/ai.sam/scripts/beta/P1.cs", "// beta");
+        var encScriptSha = ContentPackTestFixtures.WriteFile(packDir, "duties/scripts/alpha/AlphaEncounterScript.cs", "// enc");
+        var encGroupSha = ContentPackPathPolicy.ComputeScriptGroupHash([new ContentPackFile("duties/scripts/alpha/AlphaEncounterScript.cs", encScriptSha)]);
+        const string encHash = "0123456789abcdef";
+
+        var rootEntries = new[]
+        {
+            ContentPackTestFixtures.Entry("alpha", ContentPackRoles.EncounterAxis, "alpha", "bundle", "timeline/encounters/savage/alpha.encounter.json", alphaEncSha, e =>
+            {
+                e["encounterId"] = "alpha";
+                e["territoryId"] = 1001;
+                e["cfcId"] = 2001;
+                e["phaseIds"] = new JsonArray("p1");
+            }),
+            ContentPackTestFixtures.Entry("beta", ContentPackRoles.EncounterAxis, "beta", "bundle", "timeline/encounters/savage/beta.encounter.json", betaEncSha, e =>
+            {
+                e["encounterId"] = "beta";
+                e["territoryId"] = 1002;
+                e["cfcId"] = 2002;
+                e["phaseIds"] = new JsonArray("p1");
+            }),
+        };
+
+        JsonObject WriteShard(string id, string path, IEnumerable<JsonObject> entries, uint[] territories, string[] dutyKeys, string[] encounterIds, string[] acrIds, string[] roles)
+        {
+            var entryArr = new JsonArray();
+            foreach (var item in entries)
+                entryArr.Add(item);
+            var shardDoc = new JsonObject
+            {
+                ["schema"] = ContentPackValidator.ExpectedShardSchema,
+                ["schemaVersion"] = ContentPackValidator.ExpectedShardSchemaVersion,
+                ["packId"] = "sharded",
+                ["sourceId"] = "sharded",
+                ["shardId"] = id,
+                ["entries"] = entryArr,
+            };
+            var shardJson = shardDoc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
+            var shardSha = ContentPackTestFixtures.WriteFile(packDir, path, shardJson);
+            var desc = new JsonObject
+            {
+                ["id"] = id,
+                ["path"] = path,
+                ["sha256"] = shardSha,
+                ["entryCount"] = entryArr.Count,
+                ["roles"] = new JsonArray(roles.Select(r => (JsonNode)r).ToArray()),
+            };
+            if (dutyKeys.Length > 0) desc["dutyKeys"] = new JsonArray(dutyKeys.Select(d => (JsonNode)d).ToArray());
+            if (territories.Length > 0) desc["territoryIds"] = new JsonArray(territories.Select(t => (JsonNode)t).ToArray());
+            if (encounterIds.Length > 0) desc["encounterIds"] = new JsonArray(encounterIds.Select(e => (JsonNode)e).ToArray());
+            if (acrIds.Length > 0) desc["acrIds"] = new JsonArray(acrIds.Select(a => (JsonNode)a).ToArray());
+            return desc;
+        }
+
+        var alphaShard = WriteShard(
+            "timeline/alpha",
+            "shards/timeline/alpha.shard.json",
+            [
+                ContentPackTestFixtures.Entry("alpha", ContentPackRoles.JobAxis, "ai.sam", "bundle", "timeline/jobs/savage/ai.sam/alpha.job.json", alphaJobSha, e =>
+                {
+                    e["encounterId"] = "alpha";
+                    e["acrId"] = "ai.sam";
+                    e["territoryId"] = 1001;
+                    e["encounterHash"] = encHash;
+                    e["scripts"] = new JsonArray("timeline/jobs/savage/ai.sam/scripts/alpha/P1.cs");
+                }),
+                ContentPackTestFixtures.Entry("alpha", ContentPackRoles.JobScript, "ai.sam/P1", "bundle", "timeline/jobs/savage/ai.sam/scripts/alpha/P1.cs", alphaScriptSha, e =>
+                {
+                    e["encounterId"] = "alpha";
+                    e["acrId"] = "ai.sam";
+                    e["phaseIds"] = new JsonArray("p1");
+                }),
+            ],
+            [1001u], ["alpha"], ["alpha"], ["ai.sam"], [ContentPackRoles.JobAxis, ContentPackRoles.JobScript]);
+
+        var betaShard = WriteShard(
+            "timeline/beta",
+            "shards/timeline/beta.shard.json",
+            [
+                ContentPackTestFixtures.Entry("beta", ContentPackRoles.JobAxis, "ai.sam", "bundle", "timeline/jobs/savage/ai.sam/beta.job.json", betaJobSha, e =>
+                {
+                    e["encounterId"] = "beta";
+                    e["acrId"] = "ai.sam";
+                    e["territoryId"] = 1002;
+                    e["encounterHash"] = encHash;
+                    e["scripts"] = new JsonArray("timeline/jobs/savage/ai.sam/scripts/beta/P1.cs");
+                }),
+                ContentPackTestFixtures.Entry("beta", ContentPackRoles.JobScript, "ai.sam/P1", "bundle", "timeline/jobs/savage/ai.sam/scripts/beta/P1.cs", betaScriptSha, e =>
+                {
+                    e["encounterId"] = "beta";
+                    e["acrId"] = "ai.sam";
+                    e["phaseIds"] = new JsonArray("p1");
+                }),
+            ],
+            [1002u], ["beta"], ["beta"], ["ai.sam"], [ContentPackRoles.JobAxis, ContentPackRoles.JobScript]);
+
+        var encShard = WriteShard(
+            "duties/encounter-scripts",
+            "shards/duties/encounter-scripts.shard.json",
+            [
+                ContentPackTestFixtures.Entry("alpha", ContentPackRoles.EncounterScript, "main", "bundle", "duties/scripts/alpha", encGroupSha, e =>
+                {
+                    e["scriptDirectory"] = "duties/scripts/alpha";
+                    e["files"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["path"] = "duties/scripts/alpha/AlphaEncounterScript.cs",
+                            ["sha256"] = encScriptSha,
+                        },
+                    };
+                }),
+            ],
+            [], [], [], [], [ContentPackRoles.EncounterScript]);
+
+        var packDoc = ContentPackTestFixtures.PackDocument("sharded", "managed", "sharded", rootEntries);
+        packDoc["shards"] = new JsonArray(alphaShard, betaShard, encShard);
+        ContentPackTestFixtures.WritePackFile(packDir, packDoc);
+
+        // 1) IndexOnly 启动加载 0 分片；查 territoryId=1001 仅加载 alpha。
+        var resolver = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.IndexOnly);
+        Assert.Empty(resolver.LoadIssues);
+        Assert.Equal(3, resolver.DeclaredShardCount);
+        Assert.Equal(0, resolver.LoadedShardCount);
+        Assert.Single(resolver.GetJobAxes("ai.sam", 1001u));
+        Assert.Equal(1, resolver.LoadedShardCount);
+
+        // 2) 篡改 beta 分片：IndexOnly 下 alpha 仍正常，beta 查询失败且不标记已加载；Full 下整包原子拒绝。
+        var betaShardFull = Path.Combine(packDir, "shards", "timeline", "beta.shard.json");
+        var betaOriginal = File.ReadAllText(betaShardFull);
+        File.WriteAllText(betaShardFull, "{\"tampered\":true}\n");
+        Assert.Empty(resolver.GetJobAxes("ai.sam", 1002u));
+        Assert.Equal(1, resolver.LoadedShardCount);
+        Assert.Single(resolver.GetJobAxes("ai.sam", 1001u));
+
+        var fullTampered = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.Full);
+        Assert.True(fullTampered.IsEmpty);
+        Assert.Contains(fullTampered.LoadIssues, i => i.Code == "SHARD_HASH_MISMATCH" && i.ShardId == "timeline/beta");
+
+        // 3) 恢复 beta 分片（未改 pack.json）：立即恢复成功。
+        File.WriteAllText(betaShardFull, betaOriginal);
+        Assert.Single(resolver.GetJobAxes("ai.sam", 1002u));
+        Assert.Equal(2, resolver.LoadedShardCount);
+        Assert.True(resolver.TryResolve("alpha", ContentPackRoles.EncounterScript, "main", out _));
+        Assert.Equal(3, resolver.LoadedShardCount);
+
+        // 4) 词法越界与重复分片 id 在 IndexOnly 加载期即拒绝。
+        var badDoc = ContentPackTestFixtures.PackDocument("badshard", "managed", "badshard", rootEntries.Select(e => (JsonObject)e.DeepClone()));
+        badDoc["shards"] = new JsonArray(
+            new JsonObject
+            {
+                ["id"] = "dup",
+                ["path"] = "shards/../escape.shard.json",
+                ["sha256"] = Sha256Zeros(),
+                ["entryCount"] = 0,
+                ["roles"] = new JsonArray(ContentPackRoles.JobAxis),
+            },
+            new JsonObject
+            {
+                ["id"] = "dup",
+                ["path"] = "shards/timeline/alpha.shard.json",
+                ["sha256"] = Sha256Zeros(),
+                ["entryCount"] = 0,
+                ["roles"] = new JsonArray(ContentPackRoles.JobAxis),
+            });
+        ContentPackTestFixtures.WritePackFile(packDir, badDoc);
+        var badRes = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.IndexOnly);
+        Assert.Contains(badRes.LoadIssues, i => i.Code is "PATH_TRAVERSAL" or "PATH_INVALID");
+        Assert.Contains(badRes.LoadIssues, i => i.Code == "SHARD_DUPLICATE");
+
+        // 5) SHARD_SCOPE_MISMATCH：分片内条目 dutyKey/role 超出描述符声明时拒绝。
+        var wrongScopeShard = WriteShard(
+            "timeline/wrong",
+            "shards/timeline/wrong.shard.json",
+            [
+                ContentPackTestFixtures.Entry("beta", ContentPackRoles.JobAxis, "ai.sam", "bundle", "timeline/jobs/savage/ai.sam/beta.job.json", betaJobSha, e =>
+                {
+                    e["encounterId"] = "beta";
+                    e["acrId"] = "ai.sam";
+                    e["territoryId"] = 1002;
+                    e["encounterHash"] = encHash;
+                    e["scripts"] = new JsonArray("timeline/jobs/savage/ai.sam/scripts/beta/P1.cs");
+                }),
+            ],
+            [1001u], ["alpha"], ["alpha"], ["ai.sam"], [ContentPackRoles.JobAxis]);
+        var wrongScopeDoc = ContentPackTestFixtures.PackDocument("wrongscope", "managed", "wrongscope", rootEntries.Select(e => (JsonObject)e.DeepClone()));
+        wrongScopeDoc["shards"] = new JsonArray(wrongScopeShard);
+        ContentPackTestFixtures.WritePackFile(packDir, wrongScopeDoc);
+        var wrongScopeFull = ContentPackResolver.Load([new ContentPackSource(packDir)], ContentPackValidationMode.Full);
+        Assert.Contains(wrongScopeFull.LoadIssues, i => i.Code == "SHARD_SCOPE_MISMATCH");
     }
 }

@@ -185,6 +185,7 @@ public sealed partial class CombatObjectiveBuilder
     private readonly PositionalExecutionCoordinator _positionalCoordinator = new();
     private readonly HazardPrimitive[] _mergedHazards = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private readonly HazardMetadata[] _mergedHazardMeta = new HazardMetadata[SolverWorkspace.MaxHazards];
+    private readonly HazardPrimitive[] _concurrentKbHazards = new HazardPrimitive[SolverWorkspace.MaxHazards];
     // 尾部保留给尚未确认免疫的击退，仅供位移技复核，不增加步行求解器的危险容量。
     private readonly HazardPrimitive[] _resolvedHazards = new HazardPrimitive[SolverWorkspace.MaxHazards + EncounterMechanicSink.MaxKnockbacks];
     private readonly HazardPrimitive[] _mergedFutureHazardsScratch = new HazardPrimitive[TacticalInputSlot.MaxFutureHazards];
@@ -609,9 +610,17 @@ public sealed partial class CombatObjectiveBuilder
         if (sink.Knockbacks.Length > 0)
         {
             var kbs = sink.Knockbacks;
-            var concurrentBase = _mergedHazards.AsSpan(0, mergedCount);
+            // 仅将非击退依赖型并发 AoE 传入 KnockbackArbitrator，避免脚本的击退预定位辅助墙误判为 Plan A 必躲并发威胁。
+            var concurrentNonKbCount = 0;
+            for (var h = 0; h < mergedCount; h++)
+            {
+                if (!_mergedHazardMeta[h].KnockbackDependent)
+                    _concurrentKbHazards[concurrentNonKbCount++] = _mergedHazards[h];
+            }
+            var concurrentBase = _concurrentKbHazards.AsSpan(0, concurrentNonKbCount);
             var hasNextSafeZone = nextStageSlotCount > 0;
             var nextSafeZoneCenter = hasNextSafeZone ? _nextStageSlotAnchors[0] : Vector2.Zero;
+            var alreadySpentMoveResource = perception.HasSprintStatus || hasRecentMobilityAction;
 
             for (var i = 0; i < kbs.Length; i++)
             {
@@ -676,7 +685,16 @@ public sealed partial class CombatObjectiveBuilder
                 if (kbPlan.Mode == KnockbackArbitrationMode.AlreadyImmuneStay)
                     continue;
 
-                if (kbPlan.SuppressKnockbackPreImage && kbPlan.Mode == KnockbackArbitrationMode.PlanA_UseAntiKnockback)
+                // 若玩家已通过疾跑或离散位移到达击退安全起跳位（Plan B 当前无需额外移动且落点安全），
+                // 则直接按 Plan B 主动走位处理，避免再浪费 120s 防击退冷却形成三花资源。
+                var alreadySafeViaMoveResource = alreadySpentMoveResource
+                    && kbPlan.PlanBFeasible
+                    && kbPlan.PlanBPreMoveDistanceYalms <= 0.5f
+                    && kbPlan.PlanBLandingSafety == KnockbackLandingSafety.Safe;
+
+                if (!alreadySafeViaMoveResource
+                    && kbPlan.SuppressKnockbackPreImage
+                    && kbPlan.Mode == KnockbackArbitrationMode.PlanA_UseAntiKnockback)
                 {
                     anyPlanASuppressed = true;
                     if (!arena.IsUnbounded)
@@ -685,7 +703,7 @@ public sealed partial class CombatObjectiveBuilder
                 }
 
                 hasActiveUnexemptLocalKb = true;
-                if (!kbs[i].ImmuneCanNegate || kbPlan.Mode == KnockbackArbitrationMode.PlanB_RideKnockback)
+                if (!kbs[i].ImmuneCanNegate || alreadySafeViaMoveResource || kbPlan.Mode == KnockbackArbitrationMode.PlanB_RideKnockback)
                     anyPlanBIntentional = true;
                 else
                     anyPlanBFallback = true;
@@ -698,6 +716,28 @@ public sealed partial class CombatObjectiveBuilder
                     mergedCount++;
                 }
             }
+        }
+
+        // 当全部本地击退已被 Plan A 防击退或免疫 Buff 豁免时，剔除脚本标记为 KnockbackDependent 的击退辅助危险；
+        // 一旦进入 <= 1.2s 回退窗或 Plan B 走位，hasActiveUnexemptLocalKb 变为 true，辅助危险自动保留生效。
+        var suppressKnockbackDependent = hasAnyLocalKb
+            ? !hasActiveUnexemptLocalKb
+            : perception.HasAntiKnockbackImmunity;
+        if (suppressKnockbackDependent && mergedCount > 0)
+        {
+            var write = 0;
+            for (var h = 0; h < mergedCount; h++)
+            {
+                if (_mergedHazardMeta[h].KnockbackDependent)
+                    continue;
+                if (write != h)
+                {
+                    _mergedHazards[write] = _mergedHazards[h];
+                    _mergedHazardMeta[write] = _mergedHazardMeta[h];
+                }
+                write++;
+            }
+            mergedCount = write;
         }
 
         var antiKbPlanMode = !hasAnyLocalKb
@@ -836,12 +876,13 @@ public sealed partial class CombatObjectiveBuilder
 
         // 8. 统一构造多槽 HardConstraintBuffer（取代单槽 GoalSpec 互相覆盖）与兼容主 GoalSpec。
         var hardConstraints = HardConstraintBuffer.Empty;
-        var goal = sink.HasGoal ? sink.Goal : GoalSpec.None(settings.Coop.SoftMarginYalms);
-        var goalIsMandatory = sink.GoalIsMandatory;
-        var goalDeadlineSec = sink.HasGoal ? sink.GoalDeadlineSec : float.PositiveInfinity;
+        var hasEffectiveSinkGoal = sink.HasGoal && !(suppressKnockbackDependent && sink.GoalIsKnockbackDependent);
+        var goal = hasEffectiveSinkGoal ? sink.Goal : GoalSpec.None(settings.Coop.SoftMarginYalms);
+        var goalIsMandatory = hasEffectiveSinkGoal && sink.GoalIsMandatory;
+        var goalDeadlineSec = hasEffectiveSinkGoal ? sink.GoalDeadlineSec : float.PositiveInfinity;
         var hasSoftSinkAnchor = false;
 
-        if (sink.HasGoal)
+        if (hasEffectiveSinkGoal)
         {
             // 非强制的软锚点提示（如青之连波潮 stayNear PointAnchor / FollowNpc）绝不写入 HardConstraintBuffer，
             // 避免与活跃硬威胁冲突时破坏 CanStayAtHardMargin / EarliestDeadlineSec 进而误触生存必选 HardMobility。

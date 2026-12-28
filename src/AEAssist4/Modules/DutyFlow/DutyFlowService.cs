@@ -1005,7 +1005,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
                 CoreLogger.Warning($"DutyFlow continues without food: {_loggedFoodIssue}");
         }
 
-        ObserveWatchdogStage(step.FlowResult.StuckDecision);
+        ObserveWatchdogStage(step.FlowResult.StuckDecision, _flowEngine.WatchdogStage);
 
         if (step.State is DutyCycleState.Finished or DutyCycleState.Error)
         {
@@ -1073,16 +1073,40 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             ResolvedActionTarget.ForObjectId(world.PlayerId));
     }
 
-    private void ObserveWatchdogStage(StuckRecoveryDecision stuck)
+    internal static bool TryTransitionLoggedWatchdogStage(
+        StuckRecoveryStage previousLoggedStage,
+        StuckRecoveryStage decisionStage,
+        StuckRecoveryStage liveWatchdogStage,
+        out StuckRecoveryStage nextLoggedStage)
     {
-        if (stuck.Stage == _lastLoggedWatchdogStage)
+        // 非移动帧或看门狗被外部抢占/占用态冻结时，decisionStage 会回落为 Normal，
+        // 但 liveWatchdogStage 仍保留冻结前真实阶段；此时不得误报 recovered -> Normal 造成高频翻转刷屏。
+        var effectiveStage = decisionStage != StuckRecoveryStage.Normal
+            ? decisionStage
+            : liveWatchdogStage;
+
+        if (effectiveStage == previousLoggedStage)
+        {
+            nextLoggedStage = previousLoggedStage;
+            return false;
+        }
+
+        nextLoggedStage = effectiveStage;
+        return true;
+    }
+
+    private void ObserveWatchdogStage(
+        StuckRecoveryDecision stuck,
+        StuckRecoveryStage liveWatchdogStage)
+    {
+        if (!TryTransitionLoggedWatchdogStage(_lastLoggedWatchdogStage, stuck.Stage, liveWatchdogStage, out var nextStage))
             return;
 
         var prev = _lastLoggedWatchdogStage;
-        _lastLoggedWatchdogStage = stuck.Stage;
-        if (stuck.Stage != StuckRecoveryStage.Normal)
+        _lastLoggedWatchdogStage = nextStage;
+        if (nextStage != StuckRecoveryStage.Normal)
         {
-            CoreLogger.Warning($"[DutyFlow] Watchdog {prev} -> {stuck.Stage} (stuck={stuck.StuckDurationSec:F1}s, node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId})");
+            CoreLogger.Warning($"[DutyFlow] Watchdog {prev} -> {nextStage} (stuck={stuck.StuckDurationSec:F1}s, node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId})");
         }
         else if (prev != StuckRecoveryStage.Normal)
         {

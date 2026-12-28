@@ -223,7 +223,6 @@ public sealed partial class Criticalengagement1252EncounterScript
             if (_rayActive && OcPointInRect(playerPos, _rayOrigin, OcDir(_rayDirRad), 30f, 0f, 15f))
                 return; // Player is on dangerous Ray of Ignorance side; let hazard avoidance move them off first
 
-            var immune = world.HasKnockbackImmunity(world.Player.EntityId);
             for (var i = 0; i < _count; i++)
             {
                 var kb = _kbs[i];
@@ -244,20 +243,18 @@ public sealed partial class Criticalengagement1252EncounterScript
                     TargetPartyMask = PartyBitMask.All8
                 });
 
-                if (!immune)
+                sink.SubmitGoal(new GoalHintSpec
                 {
-                    sink.SubmitGoal(new GoalHintSpec
-                    {
-                        Kind = GoalHintKind.PointAnchor,
-                        TargetXZ = Ftb1ArenaCenter + 5.5f * dir,
-                        RadiusYalms = 2.5f,
-                        Weight = 12f,
-                        StartSec = kb.StartSec,
-                        EndSec = kb.EndSec,
-                        IsMandatory = true,
-                        TargetPartyMask = PartyBitMask.All8
-                    });
-                }
+                    Kind = GoalHintKind.PointAnchor,
+                    TargetXZ = Ftb1ArenaCenter + 5.5f * dir,
+                    RadiusYalms = 2.5f,
+                    Weight = 12f,
+                    StartSec = kb.StartSec,
+                    EndSec = kb.EndSec,
+                    IsMandatory = true,
+                    KnockbackDependent = true,
+                    TargetPartyMask = PartyBitMask.All8
+                });
                 return;
             }
         }
@@ -1336,7 +1333,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            if (_count == 0 || _charge.PlayerVulnerable || world.HasKnockbackImmunity(world.Player.EntityId))
+            if (_count == 0 || _charge.PlayerVulnerable)
                 return;
 
             var kb = _kbs[0];
@@ -1360,6 +1357,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 Weight = 8f,
                 StartSec = kb.StartSec,
                 EndSec = kb.EndSec,
+                KnockbackDependent = true,
                 TargetPartyMask = PartyBitMask.All8
             });
         }
@@ -1415,20 +1413,18 @@ public sealed partial class Criticalengagement1252EncounterScript
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (!world.HasKnockbackImmunity(world.Player.EntityId))
+            sink.SubmitGoal(new GoalHintSpec
             {
-                sink.SubmitGoal(new GoalHintSpec
-                {
-                    Kind = GoalHintKind.SoakDisk,
-                    TargetXZ = _origin,
-                    RadiusYalms = 9f,
-                    Weight = 14f,
-                    StartSec = _startSec,
-                    EndSec = _endSec,
-                    IsMandatory = true,
-                    TargetPartyMask = PartyBitMask.All8
-                });
-            }
+                Kind = GoalHintKind.SoakDisk,
+                TargetXZ = _origin,
+                RadiusYalms = 9f,
+                Weight = 14f,
+                StartSec = _startSec,
+                EndSec = _endSec,
+                IsMandatory = true,
+                KnockbackDependent = true,
+                TargetPartyMask = PartyBitMask.All8
+            });
         }
     }
 

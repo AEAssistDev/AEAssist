@@ -41,7 +41,10 @@ public sealed partial class EncounterMechanicSink
 
         _hazards[_hazardCount] = hazard.ToPrimitive();
         var actionId = hazard.ActionId != 0u ? hazard.ActionId : MatchRegisteredActionId(hazard.Id);
-        _hazardMeta[_hazardCount] = new HazardMetadata(actionId, hazard.Id, _activeSource);
+        _hazardMeta[_hazardCount] = new HazardMetadata(actionId, hazard.Id, _activeSource)
+        {
+            KnockbackDependent = hazard.KnockbackDependent
+        };
         _hazardCount++;
         if (hazard.OwnerEntityId != 0UL)
             AddActiveScriptHazardOwner(hazard.OwnerEntityId);
@@ -114,6 +117,7 @@ public sealed partial class EncounterMechanicSink
     {
         HasGoal = true;
         GoalIsMandatory = goal.IsMandatory;
+        GoalIsKnockbackDependent = goal.KnockbackDependent;
         var requiresExactOccupancy = goal.RequiresExactOccupancy ?? true;
         LastGoalHintKind = goal.Kind;
         GoalDeadlineSec = goal.EndSec > 0f && float.IsFinite(goal.EndSec)
@@ -196,7 +200,9 @@ public sealed partial class EncounterMechanicSink
 
         var startSec = shifted.EndSec > shifted.StartSec ? shifted.StartSec : _nowSec;
         var endSec = shifted.EndSec > startSec ? shifted.EndSec : startSec + 1.0f;
-        var snapshotStartSec = MathF.Max(_nowSec, endSec - 0.35f);
+        var hazardStartSec = shifted.IsContinuous || shifted.Kind == CoupledBandKind.PairDistanceBand
+            ? _nowSec
+            : MathF.Max(_nowSec, endSec - 0.35f);
         var dangerWeight = shifted.Weight > 0f ? shifted.Weight : 1f;
 
         var radius = shifted.Kind switch
@@ -213,12 +219,13 @@ public sealed partial class EncounterMechanicSink
             AddHazardCore(HazardSpec.Circle(
                 shifted.AnchorXZ,
                 radius,
-                snapshotStartSec,
+                hazardStartSec,
                 endSec,
                 certainty: HazardCertainty.DeterministicStatic,
                 ownerEntityId: shifted.PartnerEntityId,
                 id: shifted.RuleId,
-                dangerWeight: dangerWeight));
+                dangerWeight: dangerWeight,
+                actionId: shifted.ActionId));
         }
 
         if (shifted.Kind == CoupledBandKind.PairDistanceBand && shifted.MaxDistanceYalms > radius + 0.1f && !HasGoal)

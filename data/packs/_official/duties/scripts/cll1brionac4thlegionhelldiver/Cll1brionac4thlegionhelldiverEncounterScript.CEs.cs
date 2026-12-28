@@ -190,9 +190,6 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (world.HasKnockbackImmunity(world.Player.EntityId))
-                return;
-
             var dirXZ = MechanicsMath.DirectionFromFacing(_directionRad);
             var coneOrigin = CE11ShadowOfDeathHandModule.ArenaCenter - (dirXZ * 10f);
             var hazard = HazardSpec.Cone(
@@ -203,7 +200,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 startSec: _startSec,
                 endSec: _endSec,
                 id: WindVisualActionId,
-                dangerWeight: 3f, actionId: WindVisualActionId);
+                dangerWeight: 3f, actionId: WindVisualActionId) with { KnockbackDependent = true };
             sink.SubmitHazard(in hazard);
         }
     }

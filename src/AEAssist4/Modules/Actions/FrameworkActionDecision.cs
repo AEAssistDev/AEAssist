@@ -106,6 +106,10 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         bool acrUsesSwiftcast = false, ulong cleansePartyMask = 0)
     {
         holdFrame = false;
+        // 忍者结印（496）或天地人（1186）激活期间，穿插任意宿主 oGCD（浴血/内丹/亲疏/插言等）均会直接断印出兔头（2272）或打断天地人。
+        if (canUseOgcd && IsNinjaMudraOrTenChiJinActive(in frame))
+            canUseOgcd = false;
+
         if (canUseOgcd)
         {
             var immediate = SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction)
@@ -125,7 +129,30 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     }
 
     public FrameworkActionChoice? SelectDeferredUtility(in CombatFrame frame, bool canUseOgcd)
-        => !canUseOgcd ? null : SelectSecondWind(frame) ?? SelectBloodbath(frame) ?? SelectLucidDreaming(frame) ?? SelectPeloton(frame);
+        => !canUseOgcd || IsNinjaMudraOrTenChiJinActive(in frame)
+            ? null
+            : SelectSecondWind(frame) ?? SelectBloodbath(frame) ?? SelectLucidDreaming(frame) ?? SelectPeloton(frame);
+
+    private static bool IsNinjaMudraOrTenChiJinActive(in CombatFrame frame)
+    {
+        if (frame.Player.JobId != JobId.Ninja || frame.Player.ObjectId == 0UL)
+            return false;
+
+        var playerId = frame.Player.ObjectId;
+        var statuses = frame.Statuses.Span;
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            ref readonly var status = ref statuses[i];
+            if (status.TargetObjectId == playerId
+                && status.StatusId is SprintJobGuardrails.NinjaMudraStatusId or SprintJobGuardrails.NinjaTenChiJinStatusId
+                && FrameQuery.IsStatusActive(in status))
+            {
+                return true;
+            }
+        }
+
+        return SprintJobGuardrails.HasRecentMovementCancellingChannelSubmission(in frame);
+    }
 
     private const float TrueNorthApproachWeaveMaxDistanceYalms = 8.0f;
 
@@ -138,6 +165,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             || frame.Encounter.InCombat != true
             || frame.Encounter.IsPvp == true
             || frame.Player is not { Role: JobRole.MeleeDps, IsDead: false, Level: >= JobActionPositional.TrueNorthLevel }
+            || IsNinjaMudraOrTenChiJinActive(in frame)
             || (!trustPlannerDirective && desiredPositional is not (JobActionPositional.Rear or JobActionPositional.Flank)))
         {
             return null;
@@ -393,6 +421,13 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
 
         if (frame.WorldHints.AntiKnockbackPlan == AntiKnockbackPlanMode.PlanBIntentionalPosition)
             return null;
+
+        // 已进入 Plan B 回退走位（击退逆像已注入求解器）且玩家通过疾跑/位移/走位已处于击退安全起跳位时，不再浪费 120s 防击退冷却。
+        if (frame.WorldHints.AntiKnockbackPlan == AntiKnockbackPlanMode.PlanBFallbackPrePosition
+            && frame.WorldHints.IsPositionSafe == true)
+        {
+            return null;
+        }
 
         var now = frame.Header.SampledAtMs;
         var remainingMs = impactAtMs - now;

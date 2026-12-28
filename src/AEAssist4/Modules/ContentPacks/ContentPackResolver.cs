@@ -1,20 +1,45 @@
-using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
 
 namespace AEAssist4.ContentPacks;
 
 /// <summary>
 /// 内容包解析入口：加载一个或多个内容包（逐包完整校验，损坏包整包拒绝），
 /// 按 <c>(dutyKey, role, variant, sourceId?)</c> 查询并复核 bundle 根内路径/哈希；
+/// 在 <see cref="ContentPackValidationMode.IndexOnly"/> 模式下启动仅解析根 <c>pack.json</c>，
+/// 并按查询条件（角色/副本键/territoryId/encounterId/acrId/相对路径）惰性校验并加载匹配分片。
 /// 所有条目只允许 <c>root=bundle</c>（包自身物理根）。不同 sourceId 的同名同哈希条目并存、不折叠；
 /// 野外 194 条绝不从包激活，旧 root 回退已移除（缺失/无效即找不到）。
 /// </summary>
+[SuppressMessage("AEAssist4", "AEAS0011", Justification = "Lazy shard loading cache guarded by lock for deterministic on-demand materialization and parallel test safety.")]
 public sealed class ContentPackResolver
 {
-    private readonly IReadOnlyList<ContentPackEntry> _entries;
+    private sealed class PendingShard(
+        ContentPackShardDescriptor descriptor,
+        string packDirectory,
+        ContentPackRoots roots,
+        HashSet<string> overworldKeys,
+        IReadOnlyList<ContentPackEntry> rootContextEntries)
+    {
+        public ContentPackShardDescriptor Descriptor { get; } = descriptor;
+        public string PackDirectory { get; } = packDirectory;
+        public ContentPackRoots Roots { get; } = roots;
+        public HashSet<string> OverworldKeys { get; } = overworldKeys;
+        public IReadOnlyList<ContentPackEntry> RootContextEntries { get; } = rootContextEntries;
+        public bool IsLoaded { get; set; }
+    }
+
+    private readonly object _shardLock = new();
+    private readonly List<ContentPackEntry> _entries;
+    private readonly HashSet<string> _loadedIdentityKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<ContentPackLoadedSource> _sources;
     private readonly IReadOnlyList<ContentPackValidationIssue> _loadIssues;
     private readonly Dictionary<string, ContentPackRoots> _rootsByPackId;
     private readonly HashSet<string> _overworldKeys;
+    private readonly IReadOnlyList<ContentPackShardDescriptor> _declaredShards;
+    private readonly List<PendingShard> _pendingShards;
+    private int _loadedShardCount;
+    private ContentPackEntry[]? _sortedEntriesSnapshot;
+
     private readonly Dictionary<string, List<ContentPackEntry>> _entriesByRole = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string DutyKey, string Role), List<ContentPackEntry>> _entriesByDutyAndRole = new(IgnoreCasePairComparer.Instance);
     private readonly Dictionary<string, List<ContentPackEntry>> _encounterAxesByEncounterId = new(StringComparer.OrdinalIgnoreCase);
@@ -29,11 +54,14 @@ public sealed class ContentPackResolver
     private readonly Dictionary<string, List<ContentPackEntry>> _jobScriptsByTimelineRelativePath = new(StringComparer.OrdinalIgnoreCase);
 
     private ContentPackResolver(
-        IReadOnlyList<ContentPackEntry> entries,
+        List<ContentPackEntry> entries,
         IReadOnlyList<ContentPackLoadedSource> sources,
         IReadOnlyList<ContentPackValidationIssue> loadIssues,
         Dictionary<string, ContentPackRoots> rootsByPackId,
         HashSet<string> overworldKeys,
+        IReadOnlyList<ContentPackShardDescriptor> declaredShards,
+        List<PendingShard> pendingShards,
+        int initialLoadedShardCount,
         ContentPackValidationMode validationMode)
     {
         _entries = entries;
@@ -41,15 +69,53 @@ public sealed class ContentPackResolver
         _loadIssues = loadIssues;
         _rootsByPackId = rootsByPackId;
         _overworldKeys = overworldKeys;
+        _declaredShards = declaredShards;
+        _pendingShards = pendingShards;
+        _loadedShardCount = initialLoadedShardCount;
         ValidationMode = validationMode;
+        foreach (var entry in entries)
+            _loadedIdentityKeys.Add(IdentityKey(entry));
         BuildIndexes(entries);
     }
 
-    /// <summary>所有通过完整校验且未发生同源冲突的包条目（按 dutyKey/role/variant/sourceId/path 排序）。</summary>
-    public IReadOnlyList<ContentPackEntry> Entries => _entries;
+    /// <summary>所有通过完整校验且未发生同源冲突的包条目（访问时按需物化全部分片并按 dutyKey/role/variant/sourceId/path 排序）。</summary>
+    public IReadOnlyList<ContentPackEntry> Entries
+    {
+        get
+        {
+            lock (_shardLock)
+            {
+                EnsureAllShardsLoadedCore();
+                if (_sortedEntriesSnapshot is null)
+                {
+                    var snapshot = _entries.ToArray();
+                    Array.Sort(snapshot, CompareCanonicalOrder);
+                    _sortedEntriesSnapshot = snapshot;
+                }
+
+                return _sortedEntriesSnapshot;
+            }
+        }
+    }
 
     /// <summary>加载本解析器时使用的校验模式。</summary>
     public ContentPackValidationMode ValidationMode { get; }
+
+    /// <summary>已声明的分片总数。</summary>
+    public int DeclaredShardCount => _declaredShards.Count;
+
+    /// <summary>当前已校验并加载进内存索引的分片数量。</summary>
+    public int LoadedShardCount
+    {
+        get
+        {
+            lock (_shardLock)
+                return _loadedShardCount;
+        }
+    }
+
+    /// <summary>根清单声明的分片路由描述符集合。</summary>
+    public IReadOnlyList<ContentPackShardDescriptor> Shards => _declaredShards;
 
     /// <summary>本次加载的每个来源及其校验结果（含失败的来源）。</summary>
     public IReadOnlyList<ContentPackLoadedSource> Sources => _sources;
@@ -57,8 +123,32 @@ public sealed class ContentPackResolver
     /// <summary>打包加载/合并阶段的问题（整包校验失败或跨包同源冲突）。</summary>
     public IReadOnlyList<ContentPackValidationIssue> LoadIssues => _loadIssues;
 
-    /// <summary>是否没有任何可用内容包条目（包缺失或整包校验失败）。</summary>
-    public bool IsEmpty => _entries.Count == 0;
+    /// <summary>是否没有任何可用内容包条目（不触发惰性分片读盘）。</summary>
+    public bool IsEmpty
+    {
+        get
+        {
+            lock (_shardLock)
+            {
+                if (_entries.Count > 0)
+                    return false;
+                for (var i = 0; i < _pendingShards.Count; i++)
+                {
+                    if (!_pendingShards[i].IsLoaded && _pendingShards[i].Descriptor.EntryCount > 0)
+                        return false;
+                }
+
+                return true;
+            }
+        }
+    }
+
+    /// <summary>立即校验并加载全部尚未加载的分片。</summary>
+    public void EnsureAllShardsLoaded()
+    {
+        lock (_shardLock)
+            EnsureAllShardsLoadedCore();
+    }
 
     /// <summary>将加载/校验问题格式化为单行摘要（最多展示前 <paramref name="maxIssues"/> 条），无问题时返回空字符串。</summary>
     public string FormatLoadIssuesSummary(int maxIssues = 3)
@@ -101,7 +191,7 @@ public sealed class ContentPackResolver
         var sourceList = sources.ToList();
         var issues = new List<ContentPackValidationIssue>();
         var loadedSources = new List<ContentPackLoadedSource>();
-        var validSources = new List<ContentPackLoadedSource>();
+        var validSources = new List<(ContentPackLoadedSource Loaded, HashSet<string> OverworldKeys)>();
         var overworld = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in sourceList)
         {
@@ -113,17 +203,19 @@ public sealed class ContentPackResolver
             loadedSources.Add(loaded);
             if (validation.IsValid)
             {
-                validSources.Add(loaded);
+                validSources.Add((loaded, sourceOverworld));
                 foreach (var key in sourceOverworld)
                     overworld.Add(key);
             }
             else
+            {
                 issues.AddRange(validation.Issues);
+            }
         }
 
         // 重复 packId（不同来源目录却声明同一包 id）按冲突处理，不参与解析。
         var excludedPackIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in validSources.GroupBy(s => s.Validation.PackId ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in validSources.GroupBy(s => s.Loaded.Validation.PackId ?? string.Empty, StringComparer.OrdinalIgnoreCase))
         {
             if (group.Count() <= 1)
                 continue;
@@ -134,20 +226,81 @@ public sealed class ContentPackResolver
                 PackId: group.Key));
         }
 
+        var activeSources = validSources
+            .Where(s => !excludedPackIds.Contains(s.Loaded.Validation.PackId ?? string.Empty))
+            .ToList();
+
+        // IndexOnly 模式下若同一 sourceId 出现在多个包且任一包带分片，则预先加载这些同源包的分片以维持精确的跨包同源冲突排除。
+        var sharedSourceIds = activeSources
+            .GroupBy(s => s.Loaded.Validation.SourceId ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1 && g.Any(s => s.Loaded.Validation.Shards.Count > 0))
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var rootsByPackId = new Dictionary<string, ContentPackRoots>(StringComparer.OrdinalIgnoreCase);
+        var declaredShards = new List<ContentPackShardDescriptor>();
+        var pendingShards = new List<PendingShard>();
         var candidates = new List<ContentPackEntry>();
-        foreach (var source in validSources)
+        var loadedShardCount = 0;
+
+        foreach (var (loaded, sourceOverworld) in activeSources)
         {
-            var packId = source.Validation.PackId ?? string.Empty;
-            if (excludedPackIds.Contains(packId))
+            var packId = loaded.Validation.PackId ?? string.Empty;
+            var sourceId = loaded.Validation.SourceId ?? string.Empty;
+            var packDir = Path.GetFullPath(loaded.Source.PackDirectory);
+            var packRoots = new ContentPackRoots(packDir);
+            rootsByPackId[packId] = packRoots;
+            declaredShards.AddRange(loaded.Validation.Shards);
+
+            var rootEntries = loaded.Validation.Entries;
+            candidates.AddRange(rootEntries);
+
+            if (validationMode == ContentPackValidationMode.Full)
+            {
+                loadedShardCount += loaded.Validation.Shards.Count;
                 continue;
-            rootsByPackId[packId] = new ContentPackRoots(Path.GetFullPath(source.Source.PackDirectory));
-            candidates.AddRange(source.Validation.Entries);
+            }
+
+            if (loaded.Validation.Shards.Count == 0)
+                continue;
+
+            var rootContext = rootEntries
+                .Where(e => e.Role is ContentPackRoles.EncounterAxis or ContentPackRoles.Flow or ContentPackRoles.FlowScript)
+                .ToArray();
+
+            if (sharedSourceIds.Contains(sourceId))
+            {
+                foreach (var descriptor in loaded.Validation.Shards)
+                {
+                    if (ContentPackValidator.TryLoadAndValidateShard(
+                            packDir,
+                            packRoots,
+                            descriptor,
+                            sourceOverworld,
+                            rootContext,
+                            verifyFiles: false,
+                            out var shardEntries,
+                            out var shardIssues))
+                    {
+                        candidates.AddRange(shardEntries);
+                        loadedShardCount++;
+                    }
+                    else
+                    {
+                        issues.AddRange(shardIssues);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var descriptor in loaded.Validation.Shards)
+                    pendingShards.Add(new PendingShard(descriptor, packDir, packRoots, sourceOverworld, rootContext));
+            }
         }
 
         // 跨包同 sourceId 重复键：同源冲突，全部排除；不同 sourceId 同名同哈希保留并存。
         var accepted = new List<ContentPackEntry>();
-        foreach (var group in candidates.GroupBy(e => $"{e.SourceId}\u0000{e.DutyKey}\u0000{e.Role}\u0000{e.Variant}", StringComparer.OrdinalIgnoreCase))
+        foreach (var group in candidates.GroupBy(IdentityKey, StringComparer.OrdinalIgnoreCase))
         {
             var list = group.ToList();
             if (list.Count == 1)
@@ -167,15 +320,17 @@ public sealed class ContentPackResolver
                 PackId: list[0].PackId));
         }
 
-        accepted = accepted
-            .OrderBy(e => e.DutyKey, StringComparer.Ordinal)
-            .ThenBy(e => e.Role, StringComparer.Ordinal)
-            .ThenBy(e => e.Variant, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.SourceId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.Path, StringComparer.Ordinal)
-            .ToList();
-
-        return new ContentPackResolver(accepted, loadedSources, issues, rootsByPackId, overworld, validationMode);
+        accepted.Sort(CompareCanonicalOrder);
+        return new ContentPackResolver(
+            accepted,
+            loadedSources,
+            issues,
+            rootsByPackId,
+            overworld,
+            declaredShards,
+            pendingShards,
+            loadedShardCount,
+            validationMode);
     }
 
     /// <summary>判断 dutyKey 是否属于野外登记组（仅历史目录保留、不可从包激活）。</summary>
@@ -213,7 +368,13 @@ public sealed class ContentPackResolver
             return false;
         }
 
-        var matches = FindPackMatches(dutyKey, role, variant, sourceId);
+        List<ContentPackEntry> matches;
+        lock (_shardLock)
+        {
+            EnsureShardsForDutyAndRoleCore(dutyKey, role, sourceId);
+            matches = FindPackMatchesCore(dutyKey, role, variant, sourceId);
+        }
+
         if (matches.Count > 1)
         {
             resolution = ContentPackResolution.NotFound(dutyKey, role, variant, "ambiguous-sources");
@@ -276,8 +437,15 @@ public sealed class ContentPackResolver
         if (string.IsNullOrWhiteSpace(dutyKey) || string.IsNullOrWhiteSpace(role) || IsOverworldDutyKey(dutyKey))
             return [];
 
+        List<ContentPackEntry> matches;
+        lock (_shardLock)
+        {
+            EnsureShardsForDutyAndRoleCore(dutyKey, role, sourceId);
+            matches = FindPackMatchesCore(dutyKey, role, variant, sourceId);
+        }
+
         var results = new List<ContentPackResolution>();
-        foreach (var entry in FindPackMatches(dutyKey, role, variant, sourceId))
+        foreach (var entry in matches)
         {
             if (TryValidateEntry(entry, out var absolutePath, out _))
             {
@@ -309,37 +477,53 @@ public sealed class ContentPackResolver
         return [];
     }
 
-    /// <summary>按角色获取已通过加载校验的全部条目（O(1) 索引查询）。</summary>
+    /// <summary>按角色获取已通过加载校验的全部条目（按需加载对应分片）。</summary>
     public IReadOnlyList<ContentPackEntry> GetEntriesByRole(string role)
     {
         if (string.IsNullOrWhiteSpace(role))
             return [];
-        return _entriesByRole.TryGetValue(role, out var bucket) ? bucket : [];
+        lock (_shardLock)
+        {
+            EnsureShardsForRoleCore(role);
+            return _entriesByRole.TryGetValue(role, out var bucket) ? bucket.ToArray() : [];
+        }
     }
 
-    /// <summary>按 (dutyKey, role) 获取已通过加载校验的全部条目（O(1) 索引查询）。</summary>
+    /// <summary>按 (dutyKey, role) 获取已通过加载校验的全部条目（按需加载对应分片）。</summary>
     public IReadOnlyList<ContentPackEntry> GetEntriesByDutyAndRole(string dutyKey, string role)
     {
         if (string.IsNullOrWhiteSpace(dutyKey) || string.IsNullOrWhiteSpace(role))
             return [];
-        return _entriesByDutyAndRole.TryGetValue((dutyKey, role), out var bucket) ? bucket : [];
+        lock (_shardLock)
+        {
+            EnsureShardsForDutyAndRoleCore(dutyKey, role, sourceId: null);
+            return _entriesByDutyAndRole.TryGetValue((dutyKey, role), out var bucket) ? bucket.ToArray() : [];
+        }
     }
 
     /// <summary>按 territoryId 获取副本轴条目（territoryId 为 0 时返回全部；非 0 时包含未标注 territoryId 的通配条目）。</summary>
     public IReadOnlyList<ContentPackEntry> GetEncounterAxes(uint territoryId = 0u)
     {
-        if (territoryId == 0u)
-            return GetEntriesByRole(ContentPackRoles.EncounterAxis);
-        var hasExact = _encounterAxesByTerritory.TryGetValue(territoryId, out var exact) && exact.Count > 0;
-        var hasWildcard = _encounterAxesWildcardTerritory.Count > 0;
-        if (!hasExact)
-            return hasWildcard ? _encounterAxesWildcardTerritory : [];
-        if (!hasWildcard)
-            return exact!;
-        var combined = new List<ContentPackEntry>(exact!.Count + _encounterAxesWildcardTerritory.Count);
-        combined.AddRange(exact);
-        combined.AddRange(_encounterAxesWildcardTerritory);
-        return combined;
+        lock (_shardLock)
+        {
+            EnsureShardsMatchingCore(d =>
+                ContainsIgnoreCase(d.Roles, ContentPackRoles.EncounterAxis)
+                && (territoryId == 0u || d.TerritoryIds.Count == 0 || d.TerritoryIds.Contains(territoryId)));
+
+            if (territoryId == 0u)
+                return _entriesByRole.TryGetValue(ContentPackRoles.EncounterAxis, out var all) ? all.ToArray() : [];
+
+            var hasExact = _encounterAxesByTerritory.TryGetValue(territoryId, out var exact) && exact.Count > 0;
+            var hasWildcard = _encounterAxesWildcardTerritory.Count > 0;
+            if (!hasExact)
+                return hasWildcard ? _encounterAxesWildcardTerritory.ToArray() : [];
+            if (!hasWildcard)
+                return exact!.ToArray();
+            var combined = new ContentPackEntry[exact!.Count + _encounterAxesWildcardTerritory.Count];
+            exact.CopyTo(combined, 0);
+            _encounterAxesWildcardTerritory.CopyTo(combined, exact.Count);
+            return combined;
+        }
     }
 
     /// <summary>按 (acrId, territoryId) 获取职业轴条目（territoryId 为 0 时返回该职业全部；非 0 时包含未标注 territoryId 的通配条目）。</summary>
@@ -347,18 +531,27 @@ public sealed class ContentPackResolver
     {
         if (string.IsNullOrWhiteSpace(acrId))
             return [];
-        if (territoryId == 0u)
-            return _jobAxesByAcr.TryGetValue(acrId, out var allForAcr) ? allForAcr : [];
-        var hasExact = _jobAxesByAcrAndTerritory.TryGetValue((acrId, territoryId), out var exact) && exact.Count > 0;
-        var hasWildcard = _jobAxesWildcardTerritoryByAcr.TryGetValue(acrId, out var wildcard) && wildcard.Count > 0;
-        if (!hasExact)
-            return hasWildcard ? wildcard! : [];
-        if (!hasWildcard)
-            return exact!;
-        var combined = new List<ContentPackEntry>(exact!.Count + wildcard!.Count);
-        combined.AddRange(exact);
-        combined.AddRange(wildcard);
-        return combined;
+        lock (_shardLock)
+        {
+            EnsureShardsMatchingCore(d =>
+                ContainsIgnoreCase(d.Roles, ContentPackRoles.JobAxis)
+                && (d.AcrIds.Count == 0 || ContainsIgnoreCase(d.AcrIds, acrId))
+                && (territoryId == 0u || d.TerritoryIds.Count == 0 || d.TerritoryIds.Contains(territoryId)));
+
+            if (territoryId == 0u)
+                return _jobAxesByAcr.TryGetValue(acrId, out var allForAcr) ? allForAcr.ToArray() : [];
+
+            var hasExact = _jobAxesByAcrAndTerritory.TryGetValue((acrId, territoryId), out var exact) && exact.Count > 0;
+            var hasWildcard = _jobAxesWildcardTerritoryByAcr.TryGetValue(acrId, out var wildcard) && wildcard.Count > 0;
+            if (!hasExact)
+                return hasWildcard ? wildcard!.ToArray() : [];
+            if (!hasWildcard)
+                return exact!.ToArray();
+            var combined = new ContentPackEntry[exact!.Count + wildcard!.Count];
+            exact.CopyTo(combined, 0);
+            wildcard.CopyTo(combined, exact.Count);
+            return combined;
+        }
     }
 
     /// <summary>按相对路径（包内 <c>timeline/jobs/...</c>、<c>jobs/...</c> 或尾部子路径）查询唯一 jobScript 并复核路径与哈希。</summary>
@@ -371,42 +564,43 @@ public sealed class ContentPackResolver
         if (normalized.Length == 0)
             return false;
 
-        List<ContentPackEntry>? matches = null;
-        if (_jobScriptsByPath.TryGetValue(normalized, out var byFull))
-            matches = new List<ContentPackEntry>(byFull);
-        if (_jobScriptsByTimelineRelativePath.TryGetValue(normalized, out var byTimeline))
+        ContentPackEntry? target = null;
+        lock (_shardLock)
         {
+            // 1) 优先查已加载索引（切换地图后目标分片已常驻时零额外读盘）。
+            var matches = FindJobScriptMatchesCore(normalized);
+
+            // 2) 未命中时从路径 /scripts/<slug>/ 提取 (acrId, slug) 仅加载匹配分片。
             if (matches is null)
             {
-                matches = new List<ContentPackEntry>(byTimeline);
-            }
-            else
-            {
-                foreach (var entry in byTimeline)
+                TryExtractJobScriptHints(normalized, out var hintAcrId, out var hintSlug);
+                if (hintAcrId is not null || hintSlug is not null)
                 {
-                    if (!matches.Contains(entry))
-                        matches.Add(entry);
+                    var loadedAny = EnsureShardsMatchingCore(d =>
+                        ContainsIgnoreCase(d.Roles, ContentPackRoles.JobScript)
+                        && (hintSlug is null
+                            || (d.EncounterIds.Count == 0 && d.DutyKeys.Count == 0)
+                            || ContainsIgnoreCase(d.EncounterIds, hintSlug)
+                            || ContainsIgnoreCase(d.DutyKeys, hintSlug))
+                        && (hintAcrId is null
+                            || d.AcrIds.Count == 0
+                            || ContainsIgnoreCase(d.AcrIds, hintAcrId)));
+                    if (loadedAny)
+                        matches = FindJobScriptMatchesCore(normalized);
                 }
             }
+
+            // 3) 若仍未命中（如非标准路径命名），兜底加载剩余 jobScript 分片后重试。
+            if (matches is null && EnsureShardsForRoleCore(ContentPackRoles.JobScript))
+                matches = FindJobScriptMatchesCore(normalized);
+
+            if (matches is not null && matches.Count == 1)
+                target = matches[0];
         }
 
-        if (matches is null)
-        {
-            var suffix = "/" + normalized;
-            foreach (var entry in GetEntriesByRole(ContentPackRoles.JobScript))
-            {
-                if (entry.Path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                {
-                    matches ??= [];
-                    matches.Add(entry);
-                }
-            }
-        }
-
-        if (matches is null || matches.Count != 1)
+        if (target is null)
             return false;
 
-        var target = matches[0];
         if (!TryValidateEntry(target, out var absolutePath, out _))
             return false;
         resolution = new ContentPackResolution(ContentPackResolutionKind.Pack, target.DutyKey, target.Role, target.Variant, target.SourceId, target.PackId, target.RootAlias, target.Path, absolutePath, target, null);
@@ -419,9 +613,18 @@ public sealed class ContentPackResolver
         resolution = ContentPackResolution.NotFound(encounterId, ContentPackRoles.EncounterAxis, encounterId, "unresolved");
         if (string.IsNullOrWhiteSpace(encounterId))
             return false;
-        if (!_encounterAxesByEncounterId.TryGetValue(encounterId, out var matches) || matches.Count != 1)
-            return false;
-        var entry = matches[0];
+
+        ContentPackEntry? entry;
+        lock (_shardLock)
+        {
+            EnsureShardsMatchingCore(d =>
+                ContainsIgnoreCase(d.Roles, ContentPackRoles.EncounterAxis)
+                && (d.EncounterIds.Count == 0 || ContainsIgnoreCase(d.EncounterIds, encounterId)));
+            if (!_encounterAxesByEncounterId.TryGetValue(encounterId, out var matches) || matches.Count != 1)
+                return false;
+            entry = matches[0];
+        }
+
         if (!TryValidateEntry(entry, out var absolutePath, out _))
             return false;
         resolution = new ContentPackResolution(ContentPackResolutionKind.Pack, entry.DutyKey, entry.Role, entry.Variant, entry.SourceId, entry.PackId, entry.RootAlias, entry.Path, absolutePath, entry, null);
@@ -434,9 +637,19 @@ public sealed class ContentPackResolver
         resolution = ContentPackResolution.NotFound(encounterId, ContentPackRoles.JobAxis, acrId, "unresolved");
         if (string.IsNullOrWhiteSpace(encounterId) || string.IsNullOrWhiteSpace(acrId))
             return false;
-        if (!_jobAxesByEncounterAndAcr.TryGetValue((encounterId, acrId), out var matches) || matches.Count != 1)
-            return false;
-        var entry = matches[0];
+
+        ContentPackEntry? entry;
+        lock (_shardLock)
+        {
+            EnsureShardsMatchingCore(d =>
+                ContainsIgnoreCase(d.Roles, ContentPackRoles.JobAxis)
+                && (d.EncounterIds.Count == 0 || ContainsIgnoreCase(d.EncounterIds, encounterId))
+                && (d.AcrIds.Count == 0 || ContainsIgnoreCase(d.AcrIds, acrId)));
+            if (!_jobAxesByEncounterAndAcr.TryGetValue((encounterId, acrId), out var matches) || matches.Count != 1)
+                return false;
+            entry = matches[0];
+        }
+
         if (!TryValidateEntry(entry, out var absolutePath, out _))
             return false;
         resolution = new ContentPackResolution(ContentPackResolutionKind.Pack, entry.DutyKey, entry.Role, entry.Variant, entry.SourceId, entry.PackId, entry.RootAlias, entry.Path, absolutePath, entry, null);
@@ -449,9 +662,16 @@ public sealed class ContentPackResolver
         resolution = ContentPackResolution.NotFound(scriptKey, ContentPackRoles.FlowScript, scriptKey, "unresolved");
         if (string.IsNullOrWhiteSpace(scriptKey))
             return false;
-        if (!_flowScriptsByKey.TryGetValue(scriptKey, out var matches) || matches.Count != 1)
-            return false;
-        var entry = matches[0];
+
+        ContentPackEntry? entry;
+        lock (_shardLock)
+        {
+            EnsureShardsForRoleCore(ContentPackRoles.FlowScript);
+            if (!_flowScriptsByKey.TryGetValue(scriptKey, out var matches) || matches.Count != 1)
+                return false;
+            entry = matches[0];
+        }
+
         if (!TryValidateEntry(entry, out var absolutePath, out _))
             return false;
         resolution = new ContentPackResolution(ContentPackResolutionKind.Pack, entry.DutyKey, entry.Role, entry.Variant, entry.SourceId, entry.PackId, entry.RootAlias, entry.Path, absolutePath, entry, null);
@@ -480,7 +700,62 @@ public sealed class ContentPackResolver
         return list.Count > 0;
     }
 
-    private List<ContentPackEntry> FindPackMatches(string dutyKey, string role, string? variant, string? sourceId)
+    private List<ContentPackEntry>? FindJobScriptMatchesCore(string normalized)
+    {
+        List<ContentPackEntry>? matches = null;
+        if (_jobScriptsByPath.TryGetValue(normalized, out var byFull))
+            matches = new List<ContentPackEntry>(byFull);
+        if (_jobScriptsByTimelineRelativePath.TryGetValue(normalized, out var byTimeline))
+        {
+            if (matches is null)
+            {
+                matches = new List<ContentPackEntry>(byTimeline);
+            }
+            else
+            {
+                foreach (var entry in byTimeline)
+                {
+                    if (!matches.Contains(entry))
+                        matches.Add(entry);
+                }
+            }
+        }
+
+        if (matches is null && _entriesByRole.TryGetValue(ContentPackRoles.JobScript, out var allScripts))
+        {
+            var suffix = "/" + normalized;
+            foreach (var entry in allScripts)
+            {
+                if (entry.Path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches ??= [];
+                    matches.Add(entry);
+                }
+            }
+        }
+
+        return matches;
+    }
+
+    private static void TryExtractJobScriptHints(string normalizedPath, out string? acrId, out string? slug)
+    {
+        acrId = null;
+        slug = null;
+        var segments = normalizedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (string.Equals(segments[i], "scripts", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i > 0)
+                    acrId = segments[i - 1];
+                if (i + 1 < segments.Length - 1)
+                    slug = segments[i + 1];
+                return;
+            }
+        }
+    }
+
+    private List<ContentPackEntry> FindPackMatchesCore(string dutyKey, string role, string? variant, string? sourceId)
     {
         if (!_entriesByDutyAndRole.TryGetValue((dutyKey, role), out var bucket))
             return [];
@@ -511,6 +786,76 @@ public sealed class ContentPackResolver
             return StringComparer.Ordinal.Compare(left.Path, right.Path);
         });
         return matches;
+    }
+
+    private void EnsureAllShardsLoadedCore()
+    {
+        for (var i = 0; i < _pendingShards.Count; i++)
+        {
+            var pending = _pendingShards[i];
+            if (!pending.IsLoaded)
+                TryMaterializeShardCore(pending);
+        }
+    }
+
+    private bool EnsureShardsForRoleCore(string role) =>
+        EnsureShardsMatchingCore(d => ContainsIgnoreCase(d.Roles, role));
+
+    private bool EnsureShardsForDutyAndRoleCore(string dutyKey, string role, string? sourceId) =>
+        EnsureShardsMatchingCore(d =>
+            ContainsIgnoreCase(d.Roles, role)
+            && (d.DutyKeys.Count == 0 || ContainsIgnoreCase(d.DutyKeys, dutyKey))
+            && (string.IsNullOrWhiteSpace(sourceId) || string.Equals(d.SourceId, sourceId, StringComparison.OrdinalIgnoreCase)));
+
+    private bool EnsureShardsMatchingCore(Func<ContentPackShardDescriptor, bool> predicate)
+    {
+        var loadedAny = false;
+        for (var i = 0; i < _pendingShards.Count; i++)
+        {
+            var pending = _pendingShards[i];
+            if (pending.IsLoaded || !predicate(pending.Descriptor))
+                continue;
+            if (TryMaterializeShardCore(pending))
+                loadedAny = true;
+        }
+
+        return loadedAny;
+    }
+
+    private bool TryMaterializeShardCore(PendingShard pending)
+    {
+        if (!ContentPackValidator.TryLoadAndValidateShard(
+                pending.PackDirectory,
+                pending.Roots,
+                pending.Descriptor,
+                pending.OverworldKeys,
+                pending.RootContextEntries,
+                verifyFiles: false,
+                out var shardEntries,
+                out _))
+        {
+            // 校验失败时不标记已加载，也不写入任何条目；文件在磁盘修复后无需重启或重写 pack.json 即可恢复。
+            return false;
+        }
+
+        var accepted = new List<ContentPackEntry>(shardEntries.Count);
+        for (var i = 0; i < shardEntries.Count; i++)
+        {
+            var entry = shardEntries[i];
+            if (_loadedIdentityKeys.Add(IdentityKey(entry)))
+                accepted.Add(entry);
+        }
+
+        if (accepted.Count > 0)
+        {
+            _entries.AddRange(accepted);
+            BuildIndexes(accepted);
+            _sortedEntriesSnapshot = null;
+        }
+
+        pending.IsLoaded = true;
+        _loadedShardCount++;
+        return true;
     }
 
     private bool TryValidateEntry(ContentPackEntry entry, out string absolutePath, out string reason)
@@ -652,6 +997,33 @@ public sealed class ContentPackResolver
         }
     }
 
+    private static string IdentityKey(ContentPackEntry entry) =>
+        $"{entry.SourceId}\u0000{entry.DutyKey}\u0000{entry.Role}\u0000{entry.Variant}";
+
+    private static int CompareCanonicalOrder(ContentPackEntry left, ContentPackEntry right)
+    {
+        var cmp = StringComparer.Ordinal.Compare(left.DutyKey, right.DutyKey);
+        if (cmp != 0) return cmp;
+        cmp = StringComparer.Ordinal.Compare(left.Role, right.Role);
+        if (cmp != 0) return cmp;
+        cmp = StringComparer.OrdinalIgnoreCase.Compare(left.Variant, right.Variant);
+        if (cmp != 0) return cmp;
+        cmp = StringComparer.OrdinalIgnoreCase.Compare(left.SourceId, right.SourceId);
+        if (cmp != 0) return cmp;
+        return StringComparer.Ordinal.Compare(left.Path, right.Path);
+    }
+
+    private static bool ContainsIgnoreCase(IReadOnlyList<string> list, string value)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i], value, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     private static void AddToBucket<TKey>(Dictionary<TKey, List<ContentPackEntry>> map, TKey key, ContentPackEntry entry)
         where TKey : notnull
     {
@@ -660,6 +1032,7 @@ public sealed class ContentPackResolver
             list = [];
             map[key] = list;
         }
+
         list.Add(entry);
     }
 

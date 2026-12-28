@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Zero-.NET content pack SHA-256 verifier for data/packs/_official/pack.json (or --pack <dir>).
-// Verifies entry paths, regular file existence, per-file SHA-256, and script group aggregate hashes
+// Verifies root entries, optional shards (existence, shard sha256, schema, entryCount, shard entries),
+// regular file existence, per-file SHA-256, and script group aggregate hashes
 // matching ContentPackPathPolicy.ComputeScriptGroupHash (path\0sha256\n ordered by UTF-16 code units).
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
@@ -8,6 +9,8 @@ import { join, resolve, sep } from 'node:path'
 
 const SHA256_RE = /^[0-9a-f]{64}$/
 const RESERVED_DEVICE_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i
+const EXPECTED_SHARD_SCHEMA = 'aeassist4-content-pack-shard-v1'
+const EXPECTED_SHARD_SCHEMA_VERSION = 1
 
 function parseArgs(argv) {
   let packDir = 'data/packs/_official'
@@ -81,11 +84,12 @@ function checkWithinRoot(packRoot, relPath) {
   return { abs }
 }
 
-function formatEntry(index, entry, relPath) {
+function formatEntry(sourceLabel, index, entry, relPath) {
   const dutyKey = entry?.dutyKey ?? '?'
   const role = entry?.role ?? '?'
   const variant = entry?.variant ?? '?'
-  return `entries[${index}] (${dutyKey}/${role}/${variant}) path='${relPath}'`
+  const prefix = sourceLabel ? `shard=${sourceLabel} ` : ''
+  return `${prefix}entries[${index}] (${dutyKey}/${role}/${variant}) path='${relPath}'`
 }
 
 const opts = parseArgs(process.argv.slice(2))
@@ -110,91 +114,197 @@ if (!doc || typeof doc !== 'object' || !Array.isArray(doc.entries)) {
 
 const errors = []
 let verifiedFiles = 0
+let totalEntries = 0
+let shardCount = 0
 
-for (let i = 0; i < doc.entries.length; i++) {
-  const entry = doc.entries[i]
-  if (!entry || typeof entry !== 'object') {
-    errors.push(`entries[${i}]: entry must be an object`)
-    continue
-  }
-  if (entry.root !== 'bundle') {
-    errors.push(`${formatEntry(i, entry, entry.path)}: root must be 'bundle', got '${entry.root}'`)
-    continue
-  }
-  if (typeof entry.sha256 !== 'string' || !SHA256_RE.test(entry.sha256)) {
-    errors.push(`${formatEntry(i, entry, entry.path)}: invalid sha256 '${entry.sha256}'`)
-    continue
-  }
-
-  if (Array.isArray(entry.files) && entry.files.length > 0) {
-    const dirErr = validateRelativePath(entry.path)
-    if (dirErr) {
-      errors.push(`${formatEntry(i, entry, entry.path)}: ${dirErr}`)
+function verifyEntries(entries, sourceLabel) {
+  for (let i = 0; i < entries.length; i++) {
+    totalEntries++
+    const entry = entries[i]
+    if (!entry || typeof entry !== 'object') {
+      errors.push(`${sourceLabel ? `shard=${sourceLabel} ` : ''}entries[${i}]: entry must be an object`)
       continue
     }
-    const groupDir = resolve(opts.packDir, ...entry.path.split('/'))
-    if (!existsSync(groupDir) || !lstatSync(groupDir).isDirectory()) {
-      errors.push(`${formatEntry(i, entry, entry.path)}: script directory not found`)
+    if (entry.root !== 'bundle') {
+      errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: root must be 'bundle', got '${entry.root}'`)
       continue
     }
-    let groupOk = true
-    const seen = new Set()
-    for (const file of entry.files) {
-      if (!file || typeof file.path !== 'string' || typeof file.sha256 !== 'string') {
-        errors.push(`${formatEntry(i, entry, entry.path)}: malformed files[] entry`)
-        groupOk = false
+    if (typeof entry.sha256 !== 'string' || !SHA256_RE.test(entry.sha256)) {
+      errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: invalid sha256 '${entry.sha256}'`)
+      continue
+    }
+
+    if (Array.isArray(entry.files) && entry.files.length > 0) {
+      const dirErr = validateRelativePath(entry.path)
+      if (dirErr) {
+        errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: ${dirErr}`)
         continue
       }
-      if (seen.has(file.path)) {
-        errors.push(`${formatEntry(i, entry, file.path)}: duplicate files[] entry`)
-        groupOk = false
+      const groupDir = resolve(opts.packDir, ...entry.path.split('/'))
+      if (!existsSync(groupDir) || !lstatSync(groupDir).isDirectory()) {
+        errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: script directory not found`)
         continue
       }
-      seen.add(file.path)
-      if (!file.path.startsWith(entry.path + '/')) {
-        errors.push(`${formatEntry(i, entry, file.path)}: file is outside script directory '${entry.path}'`)
-        groupOk = false
-        continue
+      let groupOk = true
+      const seen = new Set()
+      for (const file of entry.files) {
+        if (!file || typeof file.path !== 'string' || typeof file.sha256 !== 'string') {
+          errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: malformed files[] entry`)
+          groupOk = false
+          continue
+        }
+        if (seen.has(file.path)) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, file.path)}: duplicate files[] entry`)
+          groupOk = false
+          continue
+        }
+        seen.add(file.path)
+        if (!file.path.startsWith(entry.path + '/')) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, file.path)}: file is outside script directory '${entry.path}'`)
+          groupOk = false
+          continue
+        }
+        if (!SHA256_RE.test(file.sha256)) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, file.path)}: invalid file sha256 '${file.sha256}'`)
+          groupOk = false
+          continue
+        }
+        const checked = checkWithinRoot(opts.packDir, file.path)
+        if (checked.error) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, file.path)}: ${checked.error}`)
+          groupOk = false
+          continue
+        }
+        const actual = sha256File(checked.abs)
+        if (actual !== file.sha256) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, file.path)}: sha256 mismatch (expected ${file.sha256}, actual ${actual})`)
+          groupOk = false
+          continue
+        }
+        verifiedFiles++
       }
-      if (!SHA256_RE.test(file.sha256)) {
-        errors.push(`${formatEntry(i, entry, file.path)}: invalid file sha256 '${file.sha256}'`)
-        groupOk = false
-        continue
+      if (groupOk) {
+        const sorted = [...entry.files].sort((a, b) => ordinalCompare(a.path, b.path))
+        const payload = sorted.map(f => `${f.path}\0${f.sha256}\n`).join('')
+        const actualGroupHash = sha256Text(payload)
+        if (actualGroupHash !== entry.sha256) {
+          errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: group sha256 mismatch (expected ${entry.sha256}, actual ${actualGroupHash})`)
+        }
       }
-      const checked = checkWithinRoot(opts.packDir, file.path)
+    } else {
+      const checked = checkWithinRoot(opts.packDir, entry.path)
       if (checked.error) {
-        errors.push(`${formatEntry(i, entry, file.path)}: ${checked.error}`)
-        groupOk = false
+        errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: ${checked.error}`)
         continue
       }
       const actual = sha256File(checked.abs)
-      if (actual !== file.sha256) {
-        errors.push(`${formatEntry(i, entry, file.path)}: sha256 mismatch (expected ${file.sha256}, actual ${actual})`)
-        groupOk = false
+      if (actual !== entry.sha256) {
+        errors.push(`${formatEntry(sourceLabel, i, entry, entry.path)}: sha256 mismatch (expected ${entry.sha256}, actual ${actual})`)
         continue
       }
       verifiedFiles++
     }
-    if (groupOk) {
-      const sorted = [...entry.files].sort((a, b) => ordinalCompare(a.path, b.path))
-      const payload = sorted.map(f => `${f.path}\0${f.sha256}\n`).join('')
-      const actualGroupHash = sha256Text(payload)
-      if (actualGroupHash !== entry.sha256) {
-        errors.push(`${formatEntry(i, entry, entry.path)}: group sha256 mismatch (expected ${entry.sha256}, actual ${actualGroupHash})`)
-      }
-    }
+  }
+}
+
+verifyEntries(doc.entries, '')
+
+if (doc.shards !== undefined) {
+  if (!Array.isArray(doc.shards)) {
+    errors.push('pack.json shards must be an array when present')
   } else {
-    const checked = checkWithinRoot(opts.packDir, entry.path)
-    if (checked.error) {
-      errors.push(`${formatEntry(i, entry, entry.path)}: ${checked.error}`)
-      continue
+    const packId = typeof doc.packId === 'string' ? doc.packId : ''
+    const sourceId = typeof doc.sourceId === 'string' && doc.sourceId.length > 0 ? doc.sourceId : packId
+    const seenIds = new Set()
+    const seenPaths = new Set()
+    for (let s = 0; s < doc.shards.length; s++) {
+      const shard = doc.shards[s]
+      if (!shard || typeof shard !== 'object') {
+        errors.push(`shards[${s}]: shard descriptor must be an object`)
+        continue
+      }
+      const id = typeof shard.id === 'string' ? shard.id : ''
+      const shardPath = typeof shard.path === 'string' ? shard.path : ''
+      const sha256 = typeof shard.sha256 === 'string' ? shard.sha256 : ''
+      const entryCount = shard.entryCount
+      const label = `shards[${s}] (${id || '?'}) path='${shardPath}'`
+
+      if (!id) {
+        errors.push(`${label}: shard id is required`)
+        continue
+      }
+      if (seenIds.has(id.toLowerCase())) {
+        errors.push(`${label}: duplicate shard id '${id}'`)
+        continue
+      }
+      seenIds.add(id.toLowerCase())
+
+      if (!shardPath.startsWith('shards/')) {
+        errors.push(`${label}: shard path must start with 'shards/'`)
+        continue
+      }
+      if (seenPaths.has(shardPath.toLowerCase())) {
+        errors.push(`${label}: duplicate shard path '${shardPath}'`)
+        continue
+      }
+      seenPaths.add(shardPath.toLowerCase())
+
+      if (!SHA256_RE.test(sha256)) {
+        errors.push(`${label}: invalid shard sha256 '${sha256}'`)
+        continue
+      }
+      if (!Number.isInteger(entryCount) || entryCount < 0) {
+        errors.push(`${label}: shard entryCount must be a non-negative integer`)
+        continue
+      }
+
+      const checked = checkWithinRoot(opts.packDir, shardPath)
+      if (checked.error) {
+        errors.push(`${label}: ${checked.error}`)
+        continue
+      }
+      const actualShardHash = sha256File(checked.abs)
+      if (actualShardHash !== sha256) {
+        errors.push(`${label}: shard sha256 mismatch (expected ${sha256}, actual ${actualShardHash})`)
+        continue
+      }
+
+      let shardDoc
+      try {
+        shardDoc = JSON.parse(readFileSync(checked.abs, 'utf8'))
+      } catch (err) {
+        errors.push(`${label}: failed to parse shard JSON: ${err.message}`)
+        continue
+      }
+      if (!shardDoc || typeof shardDoc !== 'object' || !Array.isArray(shardDoc.entries)) {
+        errors.push(`${label}: shard JSON must contain an entries array`)
+        continue
+      }
+      if (shardDoc.schema !== EXPECTED_SHARD_SCHEMA || shardDoc.schemaVersion !== EXPECTED_SHARD_SCHEMA_VERSION) {
+        errors.push(`${label}: unsupported shard schema '${shardDoc.schema}' v${shardDoc.schemaVersion}`)
+        continue
+      }
+      if (shardDoc.packId !== packId) {
+        errors.push(`${label}: shard packId '${shardDoc.packId}' does not match pack '${packId}'`)
+        continue
+      }
+      if (String(shardDoc.sourceId ?? '').toLowerCase() !== sourceId.toLowerCase()) {
+        errors.push(`${label}: shard sourceId '${shardDoc.sourceId}' does not match pack sourceId '${sourceId}'`)
+        continue
+      }
+      if (shardDoc.shardId !== id) {
+        errors.push(`${label}: shard shardId '${shardDoc.shardId}' does not match descriptor id '${id}'`)
+        continue
+      }
+      if (shardDoc.entries.length !== entryCount) {
+        errors.push(`${label}: shard entryCount mismatch (declared ${entryCount}, actual ${shardDoc.entries.length})`)
+        continue
+      }
+
+      shardCount++
+      verifiedFiles++
+      verifyEntries(shardDoc.entries, id)
     }
-    const actual = sha256File(checked.abs)
-    if (actual !== entry.sha256) {
-      errors.push(`${formatEntry(i, entry, entry.path)}: sha256 mismatch (expected ${entry.sha256}, actual ${actual})`)
-      continue
-    }
-    verifiedFiles++
   }
 }
 
@@ -206,5 +316,6 @@ if (errors.length > 0) {
 }
 
 if (!opts.quiet) {
-  console.log(`[check-pack-hashes] ok: ${opts.packArg} (${doc.entries.length} entries, ${verifiedFiles} files verified)`)
+  const shardSuffix = shardCount > 0 ? `, ${shardCount} shards` : ''
+  console.log(`[check-pack-hashes] ok: ${opts.packArg} (${totalEntries} entries${shardSuffix}, ${verifiedFiles} files verified)`)
 }
