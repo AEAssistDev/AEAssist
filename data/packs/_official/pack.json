@@ -16582,13 +16582,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/m03nbrutebomber",
-      "sha256": "b922bb242dd6dfbc3b7fc2a14b2869f793301b6268e640c5a94b3d38570fd33b",
+      "sha256": "b49b0bb9d93fe69f730c196b301635d53cf54fc57f4584d85312ea6a53455d65",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/m03nbrutebomber",
       "files": [
         {
           "path": "duties/scripts/m03nbrutebomber/M03nbrutebomberEncounterScript.cs",
-          "sha256": "11240d5449023004a0ae8dfb52f37f9ecfb2b73c3b0026b17daed77b0b1d23a3"
+          "sha256": "eef6efb0aa96ece61fed7fa6488f3c38cd33fb48a79a4ed5229e4268b8610461"
         }
       ]
     },
