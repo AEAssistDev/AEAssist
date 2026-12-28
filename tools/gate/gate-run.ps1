@@ -664,8 +664,7 @@ if ($Tier -ne 'perf') {
     }
 
     if ($runHost) {
-        # 与 gate.yml 的 Test host 步同口径：经 run-tests.ps1 分片并隔离重试并发抖动；
-        # 非 quick 档下 Perf & GC gate 会单独跑 RuntimePerfGateTests，此处用 -TraitNot gate=perf 去重。
+        # 标准与完整门禁下将全部 gate=perf 性能测试放到后续步骤串行执行，避免与分片测试互相干扰。
         $hostTestArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repoRoot '.agents/scripts/run-tests.ps1'),
             '-Dll', 'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll', '-Shards', '4')
         if ($Tier -in @('std', 'full')) { $hostTestArgs += @('-TraitNot', 'gate=perf') }
@@ -682,7 +681,7 @@ WaitGateProcesses $group
 # ── Perf & GC gate：宿主零分配 / 复杂度 / ALC 门禁（非 quick 档串行跑，防并发 GC 干扰） ──
 if ($Tier -in @('perf', 'std', 'full') -and $runHost) {
     Step 'Perf & GC gate' {
-        dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -class AEAssist4.CombatRoutine.Tests.RuntimePerfGateTests -automated -noColor
+        dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -trait gate=perf -automated -noColor
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet test/AEAssist4.NativeLayout.Tests/bin/x64/Release/AEAssist4.NativeLayout.Tests.dll -trait gate=perf -automated -noColor
     }
