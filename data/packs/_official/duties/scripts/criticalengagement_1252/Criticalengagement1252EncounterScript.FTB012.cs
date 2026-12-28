@@ -1078,13 +1078,13 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (_numTelegraphCasts == 0 && actor.IsPlayer && (status.StatusId == 4441u || status.StatusId == 4442u))
+            if (_numTelegraphCasts == 0 && actor.IsLocalPlayer && (status.StatusId == 4441u || status.StatusId == 4442u))
                 _playerTemp = (status.StatusId == 4441u ? 1 : -1) * status.ExtraParam;
         }
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (actor.IsPlayer && actor.IsDead && (status.StatusId == 4441u || status.StatusId == 4442u))
+            if (actor.IsLocalPlayer && actor.IsDead && (status.StatusId == 4441u || status.StatusId == 4442u))
                 _playerTemp = 0;
         }
 

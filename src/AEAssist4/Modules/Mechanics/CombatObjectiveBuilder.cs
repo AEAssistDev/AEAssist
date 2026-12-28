@@ -554,8 +554,11 @@ public sealed partial class CombatObjectiveBuilder
             out var parrySourceXZ,
             out var parryCenterAngleRad,
             out var parryHalfAngleRad);
-        var isPlayerInDirectionalParryArc = hasExactParryArc
-            && IsPointInsideDirectionalArc(playerXZ, parrySourceXZ, parryCenterAngleRad, parryHalfAngleRad);
+        var isPlayerInDirectionalParryArc = IsPlayerInAnyDirectionalParryArc(
+            in frame,
+            sink.DirectionalParries,
+            directionalParryActive,
+            playerXZ);
 
         // 4. 基于当帧已确认目标构造连续战斗输出价值场（复用 MeleePositionalSnapshotChannel 与真北可用度）。
         var hasValidTarget = FrameQuery.HasAttackableTarget(in frame, includeInvincible: true);

@@ -488,6 +488,12 @@ internal static class MobilityFsmSystem
             || !WorldHintsAndEdgeLogSystem.IsLandingWalkable(in domain, landingXZ, landHorizon, isBlink))
             return false;
 
+        // 门 1.5：击退结算前复核起飞与终点位置（覆盖 Plan A 未确认免疫的击退，前瞻窗对齐 TeleportSafety 1.5s 上限）。
+        var kbHorizon = MathF.Max(landHorizon, nowSec + 1.5f);
+        if (!WorldHintsAndEdgeLogSystem.IsKnockbackLaunchSafe(activeHazards, playerXZ, landingXZ, nowSec, kbHorizon, safetyMargin, isBlink, snapshotCushionSec)
+            || !WorldHintsAndEdgeLogSystem.IsKnockbackLaunchSafe(futureHazards, playerXZ, landingXZ, nowSec, kbHorizon, safetyMargin, isBlink, snapshotCushionSec))
+            return false;
+
         // 门 2：孤岛隔离校验（Blink 仅豁免中线碰撞，若落点在断开的孤岛且不满足必达硬约束，严禁跳死/困死）。
         if (isBlink && domain.FloorGrid is { HasData: true, HasConnectivity: true } floorGrid
             && floorGrid.TryWorldToCell(landingXZ, out var gx, out var gz))

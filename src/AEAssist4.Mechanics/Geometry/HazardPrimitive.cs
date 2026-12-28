@@ -541,6 +541,22 @@ public readonly struct HazardPrimitive
                 var delta = p - Origin;
                 var len = delta.Length();
                 var dir = len > 1e-6f ? delta / len : new Vector2(1f, 0f);
+                if (IsInvertedSafeZone)
+                {
+                    var minSafe = Param2 + m;
+                    var maxSafe = Param1 - m;
+                    if (maxSafe >= minSafe)
+                    {
+                        AddIfRoom(dest, ref count, Origin + (dir * Math.Clamp(len, minSafe, maxSafe)));
+                        AddIfRoom(dest, ref count, Origin + (dir * minSafe));
+                        AddIfRoom(dest, ref count, Origin + (dir * maxSafe));
+                    }
+                    else
+                    {
+                        AddIfRoom(dest, ref count, Origin + (dir * (0.5f * (Param1 + Param2))));
+                    }
+                    break;
+                }
                 if (Param2 > m + 0.05f)
                     AddIfRoom(dest, ref count, Origin + (dir * MathF.Max(0f, Param2 - m)));
                 else if (Param2 > m)
@@ -556,8 +572,26 @@ public readonly struct HazardPrimitive
                 var outerR = Param1;
                 ToLocal(Origin, FacingRadians, p, out var fwd, out var side);
                 var (edgeSin, edgeCos) = MathF.SinCos(halfAngle);
-                var isWideCone = halfAngle > MathF.PI * 0.5f && halfAngle < MathF.PI - 1e-3f;
                 var sinSafe = MathF.Max(0.15f, edgeSin);
+                if (IsInvertedSafeZone)
+                {
+                    var maxSafeR = MathF.Max(0f, outerR - m);
+                    var minApexR = halfAngle < MathF.PI - 1e-3f ? m / sinSafe : 0f;
+                    var minSafeR = MathF.Max(innerR + m, minApexR);
+                    var clampedR = maxSafeR >= minSafeR
+                        ? Math.Clamp((p - Origin).Length(), minSafeR, maxSafeR)
+                        : MathF.Max(0f, 0.5f * (innerR + outerR));
+                    var curAngle = MathF.Atan2(side, fwd);
+                    var safeHalfAngle = halfAngle < MathF.PI - 1e-3f && clampedR > m
+                        ? MathF.Max(0f, halfAngle - MathF.Asin(Math.Clamp(m / clampedR, 0f, 1f)))
+                        : halfAngle;
+                    var clampedAngle = Math.Clamp(curAngle, -safeHalfAngle, safeHalfAngle);
+                    var (cSin, cCos) = MathF.SinCos(clampedAngle);
+                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, clampedR * cCos, clampedR * cSin));
+                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, clampedR, 0f));
+                    break;
+                }
+                var isWideCone = halfAngle > MathF.PI * 0.5f && halfAngle < MathF.PI - 1e-3f;
                 // 宽扇形（半角 > 90°，edgeCos < 0）在 t 过小时沿边法线外推会跨越对称轴落入另一侧扇形内，
                 // 须将 t 下界钳位至两外推边界交点 t_min = m * (-cos α) / sin α；
                 // 当 t_min > outerR（小半径极宽扇形或大余量）时跳过侧边投影，避免 Math.Clamp(min > max) 抛异常，改由外弧与背面安全楔逃逸。
@@ -591,6 +625,16 @@ public readonly struct HazardPrimitive
             case HazardKind.Rect:
             {
                 ToLocal(Origin, FacingRadians, p, out var fwd, out var side);
+                if (IsInvertedSafeZone)
+                {
+                    var minFwd = -Param3 + m;
+                    var maxFwd = Param1 - m;
+                    var clampedFwd = maxFwd >= minFwd ? Math.Clamp(fwd, minFwd, maxFwd) : 0.5f * (Param1 - Param3);
+                    var safeHw = MathF.Max(0f, Param2 - m);
+                    var clampedSide = Math.Clamp(side, -safeHw, safeHw);
+                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, clampedFwd, clampedSide));
+                    break;
+                }
                 var hw = Param2 + m;
                 AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, fwd, hw));
                 AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, fwd, -hw));
@@ -601,6 +645,15 @@ public readonly struct HazardPrimitive
             case HazardKind.Cross:
             {
                 ToLocal(Origin, FacingRadians, p, out var fwd, out var side);
+                if (IsInvertedSafeZone)
+                {
+                    var safeHw = MathF.Max(0f, Param2 - m);
+                    var safeLen = MathF.Max(0f, Param1 - m);
+                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, Math.Clamp(fwd, -safeLen, safeLen), Math.Clamp(side, -safeHw, safeHw)));
+                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, Math.Clamp(fwd, -safeHw, safeHw), Math.Clamp(side, -safeLen, safeLen)));
+                    AddIfRoom(dest, ref count, Origin);
+                    break;
+                }
                 var hw = Param2 + m;
                 var len = Param1 + m;
                 AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, hw, hw));
@@ -655,6 +708,12 @@ public readonly struct HazardPrimitive
                 var buf = PolygonVertices;
                 Span<Vector2> verts = stackalloc Vector2[vc];
                 for (var i = 0; i < vc; i++) verts[i] = buf[i];
+                if (IsInvertedSafeZone)
+                {
+                    AddIfRoom(dest, ref count, PolygonGeometry.ProjectInside(p, verts, m));
+                    AddIfRoom(dest, ref count, Origin);
+                    break;
+                }
                 AddIfRoom(dest, ref count, PolygonGeometry.ProjectOutside(p, verts, m));
                 break;
             }
@@ -669,6 +728,17 @@ public readonly struct HazardPrimitive
                 var rel = p - Origin;
                 var len = rel.Length();
                 var dir = len > 1e-5f ? rel / len : DirectionFromFacing(FacingRadians);
+                if (IsInvertedSafeZone)
+                {
+                    var angDiff = MechanicsMath.AngleDelta(FacingRadians, MechanicsMath.FacingFromDirection(dir));
+                    var clampedAng = FacingRadians + Math.Clamp(angDiff, -Param2, Param2);
+                    var clampedDir = DirectionFromFacing(clampedAng);
+                    var safeBand = MathF.Max(0f, Param3 - m);
+                    var clampedR = Math.Clamp(len, MathF.Max(0f, Param1 - safeBand), Param1 + safeBand);
+                    AddIfRoom(dest, ref count, Origin + (clampedDir * clampedR));
+                    AddIfRoom(dest, ref count, Origin + (clampedDir * Param1));
+                    break;
+                }
                 if (Param1 - Param3 > m)
                     AddIfRoom(dest, ref count, Origin + (dir * MathF.Max(0f, Param1 - Param3 - m)));
                 AddIfRoom(dest, ref count, Origin + (dir * (Param1 + Param3 + m)));

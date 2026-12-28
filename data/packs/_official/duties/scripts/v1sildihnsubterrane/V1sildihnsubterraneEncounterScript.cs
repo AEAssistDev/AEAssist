@@ -2612,8 +2612,17 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (status.StatusId == 2397u && status.ExtraParam == 0x1F3)
+            if (status.StatusId == 2397u)
                 _count = 0;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _lasers[i].EndSec + 0.25f)
+                    _lasers[i] = _lasers[--_count];
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -2621,6 +2630,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var l = ref _lasers[i];
+                if (world.NowSec > l.EndSec + 0.25f)
+                    continue;
                 var spec = HazardSpec.Rect(l.OriginXZ, l.FacingRad, 100f, 1f, world.NowSec, l.EndSec, id: 29848u + (uint)i, actionId: 29848u);
                 sink.SubmitHazard(in spec);
             }

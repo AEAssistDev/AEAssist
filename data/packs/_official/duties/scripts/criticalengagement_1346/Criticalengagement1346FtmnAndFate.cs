@@ -73,7 +73,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (!actor.IsPlayer)
+                if (!actor.IsLocalPlayer)
                     return;
                 if (status.StatusId == EasterlyStatus)
                 {
@@ -530,7 +530,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (!actor.IsPlayer)
+                if (!actor.IsLocalPlayer)
                     return;
                 if (status.StatusId == EpicHeroStatus)
                     _assignedBossOid = GreenHeadOid;
@@ -2141,7 +2141,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (!actor.IsPlayer)
+                if (!actor.IsLocalPlayer)
                     return;
                 if (status.StatusId is ForwardStatus or AboutFaceStatus)
                 {
@@ -2153,7 +2153,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
             public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (actor.IsPlayer && status.StatusId is ForwardStatus or AboutFaceStatus)
+                if (actor.IsLocalPlayer && status.StatusId is ForwardStatus or AboutFaceStatus)
                     _active = false;
             }
 

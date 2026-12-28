@@ -524,7 +524,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (!actor.IsPlayer)
+            if (!actor.IsLocalPlayer)
                 return;
             if (status.StatusId == TenderStatusId)
                 _hasTender = true;
@@ -534,7 +534,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (!actor.IsPlayer)
+            if (!actor.IsLocalPlayer)
                 return;
             if (status.StatusId == TenderStatusId)
                 _hasTender = false;
@@ -2613,7 +2613,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (!actor.IsPlayer)
+            if (!actor.IsLocalPlayer)
                 return;
 
             switch (status.StatusId)
@@ -2640,7 +2640,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (!actor.IsPlayer)
+            if (!actor.IsLocalPlayer)
                 return;
 
             if (status.StatusId is ForwardMarchStatusId or AboutFaceStatusId or LeftFaceStatusId or RightFaceStatusId)

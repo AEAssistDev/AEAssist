@@ -222,6 +222,8 @@ public sealed class EncounterWorldTracker
 
             ResolvePartyMeta(entity.ObjectId, partyCount, out var pSlot, out var pPos, out var isBuddy);
             var actor = new EncounterActor(in entity, partySlot: pSlot, partyPosition: pPos, isNpcBuddy: isBuddy);
+            if (selfId != 0UL && actor.EntityId == selfId)
+                actor = actor with { IsLocalPlayer = true };
             var actorIndex = actorCount;
             _actorsScratch[actorCount++] = actor;
 

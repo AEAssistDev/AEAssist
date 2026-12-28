@@ -152,12 +152,12 @@ public sealed partial class Criticalengagement1252EncounterScript
                     _jesters[_jesterCount++] = new JesterEntry { PosXZ = actor.PosXZ, IsFire = isFire };
                 }
             }
-            else if (status.StatusId == SidPlayingWithFire && actor.IsPlayer)
+            else if (status.StatusId == SidPlayingWithFire && actor.IsLocalPlayer)
             {
                 _playerHasFire = true;
                 _activationSec = nowSec + MathF.Max(0.5f, status.RemainingSec);
             }
-            else if (status.StatusId == SidPlayingWithIce && actor.IsPlayer)
+            else if (status.StatusId == SidPlayingWithIce && actor.IsLocalPlayer)
             {
                 _playerHasIce = true;
                 _activationSec = nowSec + MathF.Max(0.5f, status.RemainingSec);
@@ -166,7 +166,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (!actor.IsPlayer)
+            if (!actor.IsLocalPlayer)
                 return;
             if (status.StatusId == SidPlayingWithFire)
                 _playerHasFire = false;
@@ -3015,7 +3015,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (status.StatusId != SidForcedMarch || !actor.IsPlayer)
+            if (status.StatusId != SidForcedMarch || !actor.IsLocalPlayer)
                 return;
             _active = true;
             _startSec = nowSec;
@@ -3024,7 +3024,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (status.StatusId == SidForcedMarch && actor.IsPlayer)
+            if (status.StatusId == SidForcedMarch && actor.IsLocalPlayer)
                 _active = false;
         }
 
@@ -3154,7 +3154,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (status.StatusId != SidTransporting || !actor.IsPlayer)
+            if (status.StatusId != SidTransporting || !actor.IsLocalPlayer)
                 return;
             _currentCoins = status.ExtraParam switch
             {
@@ -3173,7 +3173,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
         {
-            if (actor.IsPlayer && iconId is IconSuccess or IconFail)
+            if (actor.IsLocalPlayer && iconId is IconSuccess or IconFail)
                 ClearPlayerOrder();
         }
 

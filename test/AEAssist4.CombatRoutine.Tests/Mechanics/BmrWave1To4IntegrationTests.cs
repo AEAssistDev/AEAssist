@@ -13,6 +13,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
 
 /// <summary>覆盖 BMR Wave 1–3 导入的机制组件、几何、目录、调度门控、感知传感器与野外/深宫/探索辅助回归测试。</summary>
+[Collection(RuntimePerfCollection.Name)]
 public sealed class BmrWave1To4IntegrationTests
 {
     private const ulong LocalPlayerId = 0x1001UL;
@@ -142,7 +143,7 @@ public sealed class BmrWave1To4IntegrationTests
         var bounds = ArenaBoundsSpec.Circle(Vector2.Zero, 20f);
         var module = new StubEncounterModule(bounds);
         var comp = new ThinIceComponent(module, statusId: 911u, slideDistanceYalms: 10f, stopAtWall: true, createForbiddenZones: true);
-        var player = new EncounterActor { EntityId = LocalPlayerId, IsPlayer = true, PositionYalms = new Vector3(0f, 0f, 5f) };
+        var player = new EncounterActor { EntityId = LocalPlayerId, IsPlayer = true, IsLocalPlayer = true, PositionYalms = new Vector3(0f, 0f, 5f) };
         var world = MakeWorld(1f, player, [player], [player], bounds);
 
         comp.OnStatusGain(in player, new ActorStatusEvent { StatusId = 911u, RemainingSec = 5f, ExtraParam = 145 }, nowSec: 1f);

@@ -88,6 +88,8 @@ public sealed class HazardGeometrySoa
     public readonly byte[] Certainty;
     /// <summary>击退逆像子模式。</summary>
     public readonly byte[] KbMode;
+    /// <summary>禁止瞬移穿越的屏障时间窗。</summary>
+    public readonly BlinkBarrier[] BlinkBarrier;
 
     // === 冷辅助池（仅 Polygon / LoS / KnockbackPreImage 占用）===
     /// <summary>多边形顶点池。</summary>
@@ -129,6 +131,7 @@ public sealed class HazardGeometrySoa
         StateCond = new HazardStateCondition[capacity];
         Certainty = new byte[capacity];
         KbMode = new byte[capacity];
+        BlinkBarrier = new BlinkBarrier[capacity];
 
         PolygonPool = polygonPoolCapacity > 0 ? new Vector2Buffer8[polygonPoolCapacity] : [];
         PolygonVertexCount = polygonPoolCapacity > 0 ? new byte[polygonPoolCapacity] : [];
@@ -224,7 +227,8 @@ public sealed class HazardGeometrySoa
             LoSSegmentBlockerCount = los.SegmentBlockerCount,
             LoSSafeInsideHitbox = los.SafeInsideHitbox,
             LoSBlockersImpassable = los.BlockersImpassable,
-            IsInvertedSafeZone = isInverted
+            IsInvertedSafeZone = isInverted,
+            BlinkBarrier = BlinkBarrier[index]
         };
     }
 
@@ -260,6 +264,7 @@ public sealed class HazardGeometrySoa
         StateCond[index] = h.StateCondition;
         Certainty[index] = (byte)h.Certainty;
         KbMode[index] = (byte)h.KnockbackMode;
+        BlinkBarrier[index] = h.BlinkBarrier;
 
         var aux = NoAux;
         if (h.Kind == HazardKind.Polygon && PolygonPoolCount < PolygonPool.Length)

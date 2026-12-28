@@ -1940,7 +1940,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
 
         public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
         {
-            if (iconId == IconLawsOfIce && actor.IsPlayer)
+            if (iconId == IconLawsOfIce && actor.IsLocalPlayer)
             {
                 _lawsOfIcePending = true;
                 _lawsOfIceEndSec = nowSec + 4.2f;
@@ -1955,7 +1955,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
 
         public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
         {
-            if (actor.IsPlayer && (status.StatusId == SidFreezingUp || status.StatusId == SidDeepFreeze))
+            if (actor.IsLocalPlayer && (status.StatusId == SidFreezingUp || status.StatusId == SidDeepFreeze))
                 _lawsOfIcePending = false;
         }
 

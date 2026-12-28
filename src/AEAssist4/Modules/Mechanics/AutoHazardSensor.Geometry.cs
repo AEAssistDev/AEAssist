@@ -244,7 +244,18 @@ public sealed partial class AutoHazardSensor
                 else if (resolvedTargetId != 0UL
                     && resolvedTargetId != caster.ObjectId
                     && TryResolveEntityPos(resolvedTargetId, playerId, entities, party, in player, out var targetOrigin))
+                {
+                    // 非定点 CastType 7 退回到实时目标时，锁定玩家自身无法靠走位躲避（与 CastType 2/8 保持一致）。
+                    if (playerId != 0UL && resolvedTargetId == playerId)
+                        return false;
+
                     origin = targetOrigin;
+                    if (IsAllyTarget(resolvedTargetId, playerId, entities, party))
+                    {
+                        certainty = HazardCertainty.AllyOwnedDynamic;
+                        ownerEntityId = resolvedTargetId;
+                    }
+                }
                 else if (hasCasterPos)
                     origin = casterPosXZ;
                 else
@@ -266,9 +277,11 @@ public sealed partial class AutoHazardSensor
                     return false;
 
                 // 若服务端未填 CastRotation 且有明确非自身目标，按施法者指向目标方向推导朝向。
+                // 锁定玩家自身时禁止每帧追踪玩家实时坐标重算朝向（避免与 CastType 8 类似的无休止躲避循环），保留施法者当前朝向。
                 if (!caster.CastRotation.HasValue
                     && explicitCastTargetId != 0UL
                     && explicitCastTargetId != caster.ObjectId
+                    && (playerId == 0UL || explicitCastTargetId != playerId)
                     && TryResolveEntityPos(explicitCastTargetId, playerId, entities, party, in player, out var aimTargetPos))
                 {
                     var aimDelta = aimTargetPos - origin;

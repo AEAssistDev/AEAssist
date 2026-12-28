@@ -1147,7 +1147,7 @@ public sealed partial class Ba1artEncounterScript
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (!actor.IsPlayer || status.StatusId != SidAccelerationBomb)
+                if (!actor.IsLocalPlayer || status.StatusId != SidAccelerationBomb)
                     return;
                 _active = true;
                 _expireAtSec = nowSec + MathF.Max(0.5f, status.RemainingSec);
@@ -1155,7 +1155,7 @@ public sealed partial class Ba1artEncounterScript
 
             public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
             {
-                if (actor.IsPlayer && status.StatusId == SidAccelerationBomb)
+                if (actor.IsLocalPlayer && status.StatusId == SidAccelerationBomb)
                     Reset();
             }
 
