@@ -191,7 +191,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 
 - **`tools/stage-dev-timelines.ps1`**（`build-release.bat` 统一调用）：将 `data/packs/_official/{pack.json,index/,global/,duties/}` 镜像到 `Output/<Config>/Packs/_official/`，遍历校验 L0→L1→L2 索引；清理 build-owned 旧输出（`Duties/`、`Timelines/_baseline/`、旧 `Packs/_official/timeline/` 与 `shards/`）。
   - 优先使用 `robocopy`。在 Linux 等缺少该命令的环境中，脚本使用 .NET 复制整个官方包，跳过 `.cache/` 和 `*.tmp-*` 文件，复制完成后替换旧包。其他内容包保持不变。
-  - 源目录不能与官方包输出目录或待清理的旧目录重叠。请使用实际路径，脚本会拒绝经过符号链接或目录联接的路径，以免清理时误删源文件。
+  - 工作区和临时目录可以经过符号链接或目录联接。脚本解析实际路径后检查源目录与官方包输出、待清理的旧目录是否重叠。配置输出根下的 `Packs/`、`Packs/_official/`、`Duties/`、`Timelines/` 和 `Timelines/_baseline/` 不能重定向到其他位置。
 - **`tools/package-dalamud-release.ps1`**：要求 `Packs/_official/{pack.json,index,global,duties}` 存在，打包扁平 `AEAssist4.zip` 仅含 `Packs/_official/`（拒绝 `Duties/`、`Timelines/`、`Packs/_official/timeline/`、`Packs/_official/shards/`、`TimelineSkills/`、草稿与缓存），并对 ZIP 执行完整 L0→L1→L2 readback（核验全部 870 条目、三分支哈希与 1,576 份折叠职业脚本）。
 - **`tools/package-timeline-skills.ps1` / `tools/package-studio-tools.ps1`**：smoke 基准路径为 `data/packs/_official/duties/{uwu,m10s}/timeline/{encounter.json,jobs/<acrId>/<dutyKey>.job.json}`，执行 `parse-job` + 逐轴 L1–L5 + `validate --level=all --pack data/packs/_official` + `verify-acr` + 两个 Studio 的 HTTP 200 自检（`--packs-dir` + `--bundled-packs-dir`）。
 - **`tools/sync-timeline-i18n-dict.mjs`**：输出 `data/packs/_official/global/i18n/game-dict.json`，扫描 `data/packs/_official/duties/*/timeline/encounter.json`，核对 `pack.json` `static[]` 中 `timeline/game-dict` 条目；Validator `.csproj` 同步内嵌该路径。

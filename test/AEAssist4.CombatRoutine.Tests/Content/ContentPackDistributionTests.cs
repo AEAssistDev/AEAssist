@@ -102,11 +102,15 @@ public sealed class ContentPackDistributionTests
         Assert.All(resolver.Entries, entry => Assert.Equal("bundle", entry.RootAlias));
     }
 
-    [Fact]
-    public void StageDevScriptMirrorsOfficialPackWithoutRobocopy()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void StageDevScriptMirrorsOfficialPackWithoutRobocopy(bool linkedSource, bool linkedOutput)
     {
         using var temp = new ContentPackTestFixtures.TempDirectory("mirror");
-        var source = ContentPackTestFixtures.CreateRoots(temp, "source ").BundleRoot;
+        var source = ContentPackTestFixtures.CreateRoots(temp, "workspace/source ").BundleRoot;
         const string timeline = "duties/trial/timeline";
         const string encounter = timeline + "/encounter.json";
         const string job = timeline + "/jobs/ai.sam/trial.job.json";
@@ -120,7 +124,8 @@ public sealed class ContentPackDistributionTests
         ContentPackTestFixtures.WriteFile(source, timeline + "/.cache/local.bin", "cache");
         ContentPackTestFixtures.WriteFile(source, encounter + ".tmp-123", "partial");
 
-        var config = Path.Combine(temp.Path, "output");
+        var workspace = Path.Combine(temp.Path, "workspace");
+        var config = Path.Combine(workspace, "output");
         var staged = Path.Combine(config, "Packs", "_official");
         ContentPackTestFixtures.WriteFile(staged, encounter, """{"version":1}""");
         ContentPackTestFixtures.WriteFile(staged, timeline + "/removed.json", "stale");
@@ -130,7 +135,12 @@ public sealed class ContentPackDistributionTests
         ContentPackTestFixtures.WriteFile(config, "Packs/third/keep.txt", "user pack");
         ContentPackTestFixtures.WriteFile(config, "Timelines/third/keep.txt", "user timeline");
 
-        var result = StageWithoutRobocopy(temp, source, config);
+        var alias = Path.Combine(temp.Path, "alias");
+        if (linkedSource || linkedOutput)
+            Assert.True(ContentPackTestFixtures.TryCreateDirectoryLink(alias, workspace));
+        var result = StageWithoutRobocopy(temp,
+            linkedSource ? Path.Combine(alias, "source pack") : source,
+            linkedOutput ? Path.Combine(alias, "output") : config);
         Assert.True(result.ExitCode == 0, result.Output);
         Assert.Equal(2, ReadPackEntryCount(Path.Combine(staged, "pack.json")));
         Assert.Equal(encounterSha, ContentPackPathPolicy.Sha256File(Path.Combine(staged, encounter)));
@@ -170,23 +180,54 @@ public sealed class ContentPackDistributionTests
         Assert.Equal("previous", File.ReadAllText(Path.Combine(config, "Packs", "_official", "keep.txt")));
     }
 
-    [Fact]
-    public void StageDevScriptPreservesSourceInsideOldPackThroughLinkedParent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StageDevScriptPreservesSourceInsideOldPackThroughLinkedParent(bool linkedOutput)
     {
         using var temp = new ContentPackTestFixtures.TempDirectory("linked-source");
-        var staged = Path.Combine(temp.Path, "Packs", "_official");
+        var config = Path.Combine(temp.Path, "output");
+        var staged = Path.Combine(config, "Packs", "_official");
         var source = Path.Combine(staged, "source");
         ContentPackTestFixtures.WritePackV2(source, "_official", "official", "_official", []);
         var index = Path.Combine(source, "pack.json");
         var indexSha = ContentPackPathPolicy.Sha256File(index);
         var alias = Path.Combine(temp.Path, "alias");
-        Assert.True(ContentPackTestFixtures.TryCreateDirectoryLink(alias, staged));
+        Assert.True(ContentPackTestFixtures.TryCreateDirectoryLink(alias, linkedOutput ? config : staged));
 
-        var result = StageWithoutRobocopy(temp, Path.Combine(alias, "source"), temp.Path);
+        var result = StageWithoutRobocopy(temp,
+            linkedOutput ? source : Path.Combine(alias, "source"),
+            linkedOutput ? alias : config);
         Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("paths overlap", result.Output, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(index), result.Output);
         Assert.Equal(indexSha, ContentPackPathPolicy.Sha256File(index));
         Assert.False(File.Exists(Path.Combine(staged, "pack.json")));
+    }
+
+    [Theory]
+    [InlineData("Packs")]
+    [InlineData("Packs/_official")]
+    [InlineData("Duties")]
+    [InlineData("Timelines")]
+    [InlineData("Timelines/_baseline")]
+    public void StageDevScriptRejectsLinksInManagedOutput(string relativePath)
+    {
+        using var temp = new ContentPackTestFixtures.TempDirectory("linked-output");
+        var source = ContentPackTestFixtures.CreateRoots(temp).BundleRoot;
+        ContentPackTestFixtures.WritePackV2(source, "_official", "official", "_official", []);
+        var config = Path.Combine(temp.Path, "output");
+        var link = Path.Combine(config, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        var outside = Path.Combine(temp.Path, "user");
+        ContentPackTestFixtures.WriteFile(outside, "keep.txt", "original");
+        Assert.True(ContentPackTestFixtures.TryCreateDirectoryLink(link, outside));
+
+        var result = StageWithoutRobocopy(temp, source, config);
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("linked output directory", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(outside, "keep.txt")));
+        Assert.False(File.Exists(Path.Combine(config, "Packs", "_official", "pack.json")));
     }
 
     [Fact]

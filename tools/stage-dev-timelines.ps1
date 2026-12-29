@@ -37,6 +37,38 @@ $EffectiveConfigurationRoot = if ([string]::IsNullOrWhiteSpace($DestinationRoot)
 if ((Split-Path -Leaf $EffectiveConfigurationRoot).TrimEnd('\', '/') -ieq "Timelines") {
     $EffectiveConfigurationRoot = Split-Path -Parent $EffectiveConfigurationRoot
 }
+
+function Get-PackLinkTarget([System.IO.FileSystemInfo]$Item) {
+    $attributes = $Item.Attributes
+    if ([int]$attributes -eq -1 -or -not ($attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        return
+    }
+    if ($Item.PSObject.Methods['ResolveLinkTarget']) {
+        $target = $Item.ResolveLinkTarget($true)
+        if ($null -ne $target) { return $target.FullName }
+        return
+    }
+
+    # Windows PowerShell returns an empty collection for cloud placeholders and null on lookup failure.
+    $targets = $Item.Target
+    if ($null -eq $targets) { throw "Cannot inspect content-pack path: $($Item.FullName)" }
+    if (@($targets).Count -gt 0) { return [string]@($targets)[0] }
+}
+
+function Resolve-PackDirectory([System.IO.DirectoryInfo]$Directory, [int]$LinkDepth = 0) {
+    if ($null -eq $Directory.Parent) { return $Directory.FullName }
+
+    # Resolve parents first, including when the final output directory does not exist yet.
+    $parent = Resolve-PackDirectory $Directory.Parent $LinkDepth
+    $current = [System.IO.DirectoryInfo]::new([System.IO.Path]::Combine($parent, $Directory.Name))
+    $target = Get-PackLinkTarget $current
+    if (-not $target) { return $current.FullName }
+    if ($LinkDepth -ge 32) { throw "Too many directory links: $($current.FullName)" }
+    return Resolve-PackDirectory ([System.IO.Path]::Combine($parent, $target)) ($LinkDepth + 1)
+}
+
+$EffectiveSourceDir = Resolve-PackDirectory $EffectiveSourceDir
+$EffectiveConfigurationRoot = Resolve-PackDirectory $EffectiveConfigurationRoot
 $PacksRoot = Join-Path $EffectiveConfigurationRoot "Packs"
 $PackDestination = Join-Path $PacksRoot "_official"
 $LegacyDuties = Join-Path $EffectiveConfigurationRoot "Duties"
@@ -53,13 +85,9 @@ foreach ($root in @($PackDestination, $LegacyDuties, $LegacyBaseline)) {
         throw "Content-pack source and staging paths overlap: $EffectiveSourceDir and $root"
     }
 }
-foreach ($root in @($EffectiveSourceDir, $PackDestination, $LegacyDuties, $LegacyBaseline)) {
-    # A linked ancestor can hide an overlap. Missing output directories report attributes of -1.
-    for ($dir = [System.IO.DirectoryInfo]::new($root); $null -ne $dir; $dir = $dir.Parent) {
-        $attributes = $dir.Attributes
-        if ([int]$attributes -ne -1 -and ($attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-            throw "Content-pack staging cannot use a linked directory: $($dir.FullName)"
-        }
+foreach ($root in @($PacksRoot, $PackDestination, $LegacyDuties, $LegacyTimelines, $LegacyBaseline)) {
+    if (Get-PackLinkTarget ([System.IO.DirectoryInfo]::new($root))) {
+        throw "Content-pack staging cannot use a linked output directory: $root"
     }
 }
 
@@ -71,7 +99,7 @@ function Get-PackTreeEntries {
             (-not $isDirectory -and $entry.Name -like "*.tmp-*"))) {
             continue
         }
-        if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and (Get-PackLinkTarget $entry)) {
             throw "Content-pack staging cannot follow a link: $($entry.FullName)"
         }
         $entry
