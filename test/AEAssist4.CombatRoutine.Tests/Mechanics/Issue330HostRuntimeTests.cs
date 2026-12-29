@@ -1008,6 +1008,32 @@ public sealed class Issue330HostRuntimeTests
         Assert.False(scene.Step(outside: true, enemy: nextBoss).Result.NeedsMove);
     }
 
+    [Theory]
+    [InlineData(false, H1Id)]
+    [InlineData(true, PlayerId)]
+    public void DungeonExit_PartyPetCastDoesNotPullPlayerBack(bool outside, ulong ownerId)
+    {
+        using var scene = new DungeonExitScene();
+        var pet = DungeonExitScene.CastingPet with { OwnerObjectId = ownerId };
+        Assert.False(scene.Step(outside, enemy: pet).Result.NeedsMove);
+    }
+
+    [Fact]
+    public void DungeonExit_UnconfirmedPetCastsAndRealHazardsKeepBoundaryRecovery()
+    {
+        using var scene = new DungeonExitScene();
+        var pet = DungeonExitScene.CastingPet;
+        Assert.True(scene.Step(outside: true, enemy: pet with { OwnerObjectId = null }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { OwnerObjectId = RprLp2Id }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { Category = CombatEntityCategory.Hostile }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { IsHostile = true }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { IsHostile = null }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { IsBoss = true }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet with { IsBoss = null }).Result.NeedsMove);
+        Assert.True(scene.Step(outside: true, enemy: pet, submit: sink =>
+            sink.SubmitFutureHazard(HazardSpec.Circle(DungeonExitScene.Arena.Center, 2f, 80f, 81f, id: 901u))).Result.NeedsMove);
+    }
+
     [Fact]
     public void DungeonExit_MechanicsAndLearnedDeathwallsStillRequireMovement()
     {
@@ -1047,6 +1073,10 @@ public sealed class Issue330HostRuntimeTests
         {
             IsTargetable = false, IsHostile = false, Category = CombatEntityCategory.Friendly,
             ObjectKind = EntityObjectKind.BattleNpc, CurrentHp = 6237u
+        };
+        public static readonly EntitySnapshot CastingPet = DepartingBoss with
+        {
+            IsBoss = false, IsCasting = true, CastActionId = 16867u, OwnerObjectId = H1Id
         };
         private readonly EncounterPerceptionPipeline _pipeline;
         private readonly CombatObjectiveBuilder _builder;

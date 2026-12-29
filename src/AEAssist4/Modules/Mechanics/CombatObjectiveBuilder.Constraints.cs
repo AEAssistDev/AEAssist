@@ -767,12 +767,27 @@ public sealed partial class CombatObjectiveBuilder
                 continue;
             if (entity.InCombat == false && entity.PositionYalms is { } pos && !arena.ContainsRawPoint(new Vector2(pos.X, pos.Z)))
                 continue;
+            if (entity is { IsCasting: true, Category: CombatEntityCategory.Friendly, IsHostile: false, IsBoss: false }
+                && entity.OwnerObjectId is > 0UL and var ownerId && IsPartyOwner(ownerId, in frame))
+                continue;
             if (entity.IsCasting == true || (entity.ObjectKind == EntityObjectKind.BattleNpc && entity.IsBoss is null))
                 return false;
             if (enemy && (requireBossGone || entity.IsTargetable != false))
                 return false;
         }
         return true;
+    }
+
+    private static bool IsPartyOwner(ulong ownerId, in CombatFrame frame)
+    {
+        if (ownerId == frame.Player.ObjectId)
+            return true;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == ownerId)
+                return true;
+        }
+        return false;
     }
 
     private static bool HasAnyAttackableHostile(ReadOnlySpan<EntitySnapshot> entities)

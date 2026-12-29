@@ -107,6 +107,36 @@ public sealed class BlackMageLevelSyncRecoveryTests
     }
 
     [Theory]
+    [InlineData(27, 800u, 700, false)]
+    [InlineData(34, 1_599u, 1_200, false)]
+    [InlineData(27, 800u, 1_201, true)]
+    [InlineData(34, 1_599u, null, true)]
+    public void BlizzardIIEffectBlocksTransposeWeavesOnlyDuringGaugeGrace(
+        byte level, uint mp, int? effectAgeMs, bool expectTranspose)
+    {
+        using var fixture = new BlmWindowFixture();
+        const long nowMs = 6_500;
+        if (effectAgeMs is { } age)
+        {
+            var hit = PackFrame(level, mp, FireGauge, nowMs: nowMs - age, swiftcastOnCooldown: true);
+            var effect = new CombatEvent(CombatEventKind.ActionEffect, hit.Player.ObjectId,
+                BlackMageActions.BlizzardII.CanonicalId, nowMs - age, 0, 1, BlmWindowFixture.DummyId);
+            fixture.Observe(hit with
+            {
+                Events = new CombatEventBatch(nowMs - age - 50, nowMs - age, default, new[] { effect })
+            });
+        }
+
+        var frame = PackFrame(level, mp, FireGauge, nowMs: nowMs, swiftcastOnCooldown: true);
+        var host = new BlmExecutionHost { TargetId = frame.Player.ObjectId };
+        BlmWindowScheduler.Execute(new CombatScheduler(), host, frame, fixture.Proxy, nowMs, gcdRemainingMs: 1_100f);
+        if (expectTranspose)
+            Assert.Equal("transpose", Assert.Single(host.RequestedKeys));
+        else
+            Assert.DoesNotContain("transpose", host.RequestedKeys);
+    }
+
+    [Theory]
     [InlineData(100u, 4_800, null)]
     [InlineData(100u, 3_800, null)]
     [InlineData(100u, 3_799, "blizzard-ii")]
@@ -267,7 +297,7 @@ public sealed class BlackMageLevelSyncRecoveryTests
     private static BlackMageGauge FireGauge => new(0, 0, 2, 0, 0, 0, false, false, true, false);
 
     private static CombatFrame PackFrame(byte level, uint mp, BlackMageGauge gauge, long cooldown = 0,
-        long manafontCooldown = 60_000, long nowMs = 5_000)
+        long manafontCooldown = 60_000, long nowMs = 5_000, bool swiftcastOnCooldown = false)
     {
         var neutral = !gauge.InAstralFire && !gauge.InUmbralIce;
         var frame = BlmWindowFixture.BuildFrame(gauge, mp, nowMs: nowMs, actionOverride: state =>
@@ -275,6 +305,7 @@ public sealed class BlackMageLevelSyncRecoveryTests
             {
                 "blizzard-ii" => state with { IsUsable = !neutral || mp >= 800, CastTimeMs = 3_000 },
                 "blizzard" when neutral && mp < 400 => state with { IsUsable = false },
+                "swiftcast" when swiftcastOnCooldown => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 60_000, CooldownRemainingMs = 55_000 },
                 "manafont" when manafontCooldown > 0 => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = manafontCooldown },
                 "transpose" when cooldown > 0 => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = cooldown },
                 _ => state
