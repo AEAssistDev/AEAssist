@@ -32,7 +32,7 @@ public readonly struct PerceptionFrameSnapshot
     public float NowSec { get; init; }
     /// <summary>当前单调帧时间戳（毫秒）。</summary>
     public long NowMs { get; init; }
-    /// <summary>当前配置的硬安全边距（雅尔姆）。</summary>
+    /// <summary>当前配置的硬安全边距（yalms）。</summary>
     public float SafetyMarginYalms { get; init; }
     /// <summary>玩家 3D 世界坐标。</summary>
     public Vector3 PlayerPos3D { get; init; }

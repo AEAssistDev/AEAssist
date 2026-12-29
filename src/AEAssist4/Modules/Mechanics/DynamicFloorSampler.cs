@@ -29,10 +29,10 @@ public sealed class DynamicFloorSampler
     /// <summary>收到 <c>MapEffect</c> 后延迟二次校验波次的间隔（秒，兼容动画延迟开关碰撞体）。</summary>
     public const float DelayedMapEffectVerifySec = 0.25f;
 
-    /// <summary>触发整张网格失效重置的玩家垂直高度变化阈值（雅尔姆）。</summary>
+    /// <summary>触发整张网格失效重置的玩家垂直高度变化阈值（yalms）。</summary>
     public const float ElevationResetDeltaYalms = 2.0f;
 
-    /// <summary>无界场地触发滚动重锚定的水平偏移阈值（雅尔姆）。</summary>
+    /// <summary>无界场地触发滚动重锚定的水平偏移阈值（yalms）。</summary>
     public const float UnboundedReanchorDistYalms = 12.0f;
 
     private const float ArenaReanchorDeltaYalms = 1.0f;

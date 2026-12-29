@@ -89,7 +89,7 @@ public sealed class TetherComponent : EncounterComponent
     public bool TanksOnlyIntercept { get; }
     /// <summary>关联伤害技能 ActionId（可选，用于归属注册）。</summary>
     public uint ActionId { get; }
-    /// <summary>锁链模式下相对初始连线间距的最小拉断增量（雅尔姆）。</summary>
+    /// <summary>锁链模式下相对初始连线间距的最小拉断增量（yalms）。</summary>
     public float RelativeBreakDeltaYalms { get; }
     /// <summary>锁链模式下是否始终按初始间距 + <see cref="RelativeBreakDeltaYalms"/> 计算拉断距离。</summary>
     public bool UseRelativeBreakDistance { get; }
