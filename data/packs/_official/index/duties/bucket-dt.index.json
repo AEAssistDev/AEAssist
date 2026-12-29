@@ -339,14 +339,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d08strayboroughdeadwalk/scripts",
-      "sha256": "b3ec075d97b371fe0bf0bddb9cc6baad6338ccfb13e521e76629de8230977d2a",
+      "sha256": "92f38548e05275cd13f7d3dcd1cdb31d864af84eb9be3f7d11d49c3809322556",
       "sourceId": "_official",
       "territoryId": 1204,
       "scriptDirectory": "duties/d08strayboroughdeadwalk/scripts",
       "files": [
         {
           "path": "duties/d08strayboroughdeadwalk/scripts/D08strayboroughdeadwalkEncounterScript.cs",
-          "sha256": "6cdfbcf83ad80d90729e976191ba24151cd9bc79a4f81c20be62e8891ae9e219"
+          "sha256": "63f284ab940de3490b56f237333e3a737bf1e427106dfe89af1e2a049aee666f"
         }
       ]
     },
@@ -575,14 +575,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex72/scripts",
-      "sha256": "89c7f00775d8a1849031c5c3b681987eaa9f3051322dcad5d56b6bc3df9db42c",
+      "sha256": "da97197351986e4e05a0ace0e9fb3ebd82055b30721016b7e0e0decf265e4288",
       "sourceId": "_official",
       "territoryId": 1271,
       "scriptDirectory": "duties/ex72/scripts",
       "files": [
         {
           "path": "duties/ex72/scripts/Ex72EncounterScript.cs",
-          "sha256": "c493aa469810e5749af65cabef02794e3b9916ff6b9eac948221c35462473850"
+          "sha256": "6f86a526caf2edd2eeccae4ad091b4bd1bff78ccf806b52d1e41e8078cf3483e"
         }
       ]
     },

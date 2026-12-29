@@ -945,8 +945,14 @@ internal sealed unsafe class MemApiCombatEventCapture(
         var saw34 = false;
         var saw50 = false;
 
+        var startOffset = 0;
+        if (code[0] == 0xE9)
+            startOffset = 5;
+        else if (code[0] == 0xFF && code[1] == 0x25)
+            startOffset = 14;
+
         // 扫描常见的 x64 disp8 内存寻址指令：movzx word/byte、mov byte、lea（显式排除栈帧 [rsp+disp8]）。
-        for (var i = 0; i < code.Length - 2; i++)
+        for (var i = startOffset; i < code.Length - 2; i++)
         {
             byte modrm;
             int dispOffset;
@@ -1799,10 +1805,22 @@ internal sealed unsafe class MemApiCombatEventCapture(
             nint addr4 = 0, addr8 = 0, addr12 = 0;
             var seenMask = 0;
             Span<byte> code = stackalloc byte[256];
+            var moduleBase = scanner.IsCopy && scanner.Module is { } mod ? mod.BaseAddress : 0;
+            var moduleSize = scanner.IsCopy && scanner.Module is { } modSize ? modSize.ModuleMemorySize : 0;
+            var searchBase = scanner.IsCopy ? scanner.SearchBase : 0;
             for (var i = 0; i < addresses.Length; i++)
             {
                 var addr = addresses[i];
-                if (!NativeCaptureMemory.IsExecutable(addr) || !NativeCaptureMemory.TryCopy((byte*)addr, code))
+                var readAddr = addr;
+                if (moduleBase != 0 && searchBase != 0 && addr >= moduleBase)
+                {
+                    var relOffset = addr - moduleBase;
+                    if (relOffset >= 0 && relOffset + code.Length <= moduleSize)
+                        readAddr = searchBase + relOffset;
+                }
+
+                if (!NativeCaptureMemory.IsExecutable(addr)
+                    || (!NativeCaptureMemory.TryCopy((byte*)readAddr, code) && (readAddr == addr || !NativeCaptureMemory.TryCopy((byte*)addr, code))))
                 {
                     WarnOnce(WarnFlag.MultiMapEffect, "Combat event capture MultiMapEffect fail-closed: unreadable handler.");
                     return;
