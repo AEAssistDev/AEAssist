@@ -909,11 +909,14 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             return null;
 
         var targetId = 0UL;
-        if ((ulong)cast.TargetId is not (0 or 0xE000_0000))
+        var rawTargetId = (ulong)cast.TargetId;
+        if (rawTargetId is not (0 or 0xE000_0000))
         {
-            targetId = _objectTable.SearchById(cast.TargetId) is { EntityId: > 0 and not 0xE000_0000 and var entityId }
-                ? entityId
-                : 0UL;
+            if (_objectTable.SearchById(cast.TargetId) is { EntityId: > 0 and not 0xE000_0000 and var entityId })
+                targetId = entityId;
+            else if (rawTargetId <= uint.MaxValue
+                && _objectTable.SearchByEntityId((uint)rawTargetId) is { EntityId: > 0 and not 0xE000_0000 and var fallbackId })
+                targetId = fallbackId;
         }
 
         return new BattleCastRead(

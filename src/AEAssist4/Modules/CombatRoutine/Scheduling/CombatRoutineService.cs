@@ -32,7 +32,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private const long MechanicCancelCastCooldownMs = 200;
     private const long CastVisualTailMs = 500;
     private const long TargetDeathEffectGraceMs = 15;
-    private static readonly FrozenSet<uint> RaiseActionIds = CollectRaiseActionIds();
+    private const long AutoRaiseEmergencyAbortMinRemainingMs = 1_200L;
+    private static readonly FrozenSet<uint> RaiseActionIds = FrameworkRaiseDecision.RaiseActionIds;
     private readonly CombatActivityFeed _activity = new();
     private readonly Action<CommittedActionNotice> _onActionCommitted;
     private uint _cachedNoCastingNameStatusId;
@@ -2234,18 +2235,27 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             {
                 cancelReason = CastCancelReason.MechanicForceCancelCast;
             }
-            else if (_configuration.CombatRoutine.CancelCastOnDeadTarget && castTargetId != 0)
+            else if (castTargetId != 0 && RaiseActionIds.Contains(currentCast.ActionId))
             {
-                if (RaiseActionIds.Contains(currentCast.ActionId))
+                if ((_configuration.CombatRoutine.CancelCastOnDeadTarget || _configuration.CombatRoutine.AutoRaise)
+                    && ((TryGetCastTargetDeadState(in frame, castTargetId, out var targetDead) && !targetDead)
+                        || HasRaiseStatus(in frame, castTargetId)))
                 {
-                    if ((TryGetCastTargetDeadState(in frame, castTargetId, out var targetDead) && !targetDead)
-                        || HasRaiseStatus(in frame, castTargetId))
-                        cancelReason = CastCancelReason.DuplicateRaise;
+                    cancelReason = CastCancelReason.DuplicateRaise;
                 }
-                else if (TryGetCastTargetDeadState(in frame, castTargetId, out var targetDead) && targetDead)
+                else if (_configuration.CombatRoutine.AutoRaise
+                    && FrameworkRaiseDecision.IsHealerPlayer(frame.Player)
+                    && _execution.IsActiveHostRaiseCast(currentCast.ActionId, castTargetId)
+                    && frame.Player.CastRemainingMs is > AutoRaiseEmergencyAbortMinRemainingMs
+                    && FrameworkRaiseDecision.HasHealerEmergency(in frame, _actions.GetActionRange(currentCast.ActionId)))
                 {
-                    cancelReason = CastCancelReason.TargetDead;
+                    cancelReason = CastCancelReason.HealingEmergency;
                 }
+            }
+            else if (_configuration.CombatRoutine.CancelCastOnDeadTarget && castTargetId != 0
+                && TryGetCastTargetDeadState(in frame, castTargetId, out var targetDead) && targetDead)
+            {
+                cancelReason = CastCancelReason.TargetDead;
             }
 
             // The same 15 ms effect delay can span several high-FPS frames.
@@ -2257,7 +2267,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
             if (cancelReason is { } reason)
             {
-                var alreadyConfirmedVisualTail = reason is CastCancelReason.MechanicForceCancelCast or CastCancelReason.TargetDead
+                var alreadyConfirmedVisualTail = reason is CastCancelReason.MechanicForceCancelCast or CastCancelReason.TargetDead or CastCancelReason.DuplicateRaise
                     && _trackedCastConfirmed
                     && frame.Player.CastRemainingMs is null or <= CastVisualTailMs;
                 if (!alreadyConfirmedVisualTail && !WaitingForDeadTargetEffect(nowMs)
@@ -2312,6 +2322,23 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
         else
         {
+            if (_configuration.CombatRoutine.CancelCastOnDeadTarget || _configuration.CombatRoutine.AutoRaise)
+            {
+                var queued = _actions.ReadActionQueue();
+                if (queued is { ActionId: > 0 } queuedValue && RaiseActionIds.Contains(queuedValue.ActionId))
+                {
+                    var queuedTargetId = ResolveEntityIdForQueuedTarget(in frame, queuedValue.ActionId, queuedValue.TargetObjectId);
+                    if (queuedTargetId != 0
+                        && ((TryGetCastTargetDeadState(in frame, queuedTargetId, out var queuedDead) && !queuedDead)
+                            || HasRaiseStatus(in frame, queuedTargetId)))
+                    {
+                        _actions.SuppressPendingCombatActions(frame.Player.ObjectId);
+                        _execution.NotifyCastCancelled(CastCancelReason.DuplicateRaise, queuedValue.ActionId, queuedTargetId, nowMs,
+                            in frame, _rotation?.Rotation, deliver: true);
+                    }
+                }
+            }
+
             _lastMechanicCancelCastMs = long.MinValue;
             _pendingHostCancelReason = null;
             _pendingHostCancelActionId = 0;
@@ -2594,12 +2621,30 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     /// <summary>通过宿主 <see cref="IMemApiStatus.CancelOwnStatus"/> 安全尝试取消自身指定状态。</summary>
     internal bool CancelOwnStatusIfNeeded(uint statusId) => TryCancelOwnStatusIfNeeded(statusId, _cancelOwnStatus);
 
-    private static ulong ResolveCastTargetId(in CombatFrame frame, in BattleCastRead cast)
-        => cast.TargetObjectId != 0
-            ? cast.TargetObjectId
-            : (FrameQuery.TryFindEntity(in frame, frame.Player.ObjectId, out var self)
-                ? self.CastTargetObjectId ?? 0UL
-                : 0UL);
+    private ulong ResolveCastTargetId(in CombatFrame frame, in BattleCastRead cast)
+    {
+        if (cast.TargetObjectId != 0)
+            return cast.TargetObjectId;
+        if (FrameQuery.TryFindEntity(in frame, frame.Player.ObjectId, out var self)
+            && self.CastTargetObjectId is > 0 and var selfCastTarget)
+            return selfCastTarget;
+        if (_execution.FindSubmittedCastTarget(cast.ActionId) is > 0 and var submittedTarget)
+            return submittedTarget;
+        return _trackedCastActionId == cast.ActionId ? _trackedCastTargetId : 0UL;
+    }
+
+    private ulong ResolveEntityIdForQueuedTarget(in CombatFrame frame, uint actionId, ulong rawTargetId)
+    {
+        if (rawTargetId != 0)
+        {
+            if (TryGetCastTargetDeadState(in frame, rawTargetId, out _))
+                return rawTargetId;
+            if (rawTargetId > uint.MaxValue && (uint)rawTargetId is > 0 and var lowEntityId
+                && TryGetCastTargetDeadState(in frame, lowEntityId, out _))
+                return lowEntityId;
+        }
+        return _execution.FindSubmittedCastTarget(actionId);
+    }
 
     private static bool TryGetCastTargetDeadState(in CombatFrame frame, ulong targetId, out bool isDead)
     {
@@ -2624,30 +2669,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private static bool HasRaiseStatus(in CombatFrame frame, ulong targetId) =>
         FrameworkRaiseDecision.HasPendingRaiseStatus(in frame, targetId);
-
-    private static FrozenSet<uint> CollectRaiseActionIds()
-    {
-        var ids = new HashSet<uint>();
-        foreach (var job in JobCatalog.All)
-        {
-            var actions = job.World.Actions;
-            for (var index = 0; index < actions.Count; index++)
-            {
-                var spec = actions[index];
-                if (!spec.RequiresDeadPlayer && !spec.RequiresDeadPartyMember)
-                    continue;
-                if (spec.ActionId != 0)
-                    ids.Add(spec.ActionId);
-                if (spec.CanonicalId != 0)
-                    ids.Add(spec.CanonicalId);
-                if (spec.ReplacementInto != 0)
-                    ids.Add(spec.ReplacementInto);
-            }
-        }
-        ids.UnionWith(VariantActionCatalog.RaiseActionIds);
-        ids.UnionWith(OccultCrescentCatalog.RaiseActionIds);
-        return ids.ToFrozenSet();
-    }
 
     private void ApplyTargetSelection(
         ICombatFrameTargetSelector selector,
