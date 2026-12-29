@@ -202,8 +202,10 @@ public sealed class ContentPacksUiTests
         var srcA = CreatePackSource(temp, "alpha", "alpha", "1.0.0", "{\"strategies\":[{\"v\":1}]}", "src-a");
         var srcB = CreatePackSource(temp, "beta", "beta", "1.0.0", "{\"strategies\":[{\"v\":2}]}", "src-b");
 
-        // Create legacy unmigrated folder without draft.json
-        Directory.CreateDirectory(Path.Combine(packsRoot, "local", "duties"));
+        // Create non-empty legacy unmigrated folder without draft.json
+        var legacyDutiesDir = Path.Combine(packsRoot, "local", "duties");
+        Directory.CreateDirectory(legacyDutiesDir);
+        File.WriteAllText(Path.Combine(legacyDutiesDir, "legacy.json"), "{}");
 
         using var lifecycle = new ContentPackLifecycleService(packsRoot, officialDir);
         Assert.True(lifecycle.InstallPack(srcA).Succeeded);

@@ -297,22 +297,6 @@ public sealed class ContentPacksViewModel : IDisposable
     /// <summary>匹配过滤条件的生效来源总数。</summary>
     public int TotalEffectiveSourceCount => _totalEffectiveSourceCount;
 
-    /// <summary>
-    /// 轻量只读检查是否存在旧版 <c>Packs/local/duties</c> 或 <c>Packs/local/timeline</c> 目录（无 <c>draft.json</c>）。
-    /// 不执行任何文件迁移或写入。
-    /// </summary>
-    public static bool DetectLegacyLocalFolders(string packsRoot)
-    {
-        if (string.IsNullOrWhiteSpace(packsRoot))
-            return false;
-
-        var localRoot = Path.Combine(packsRoot, "local");
-        var legacyDuties = Path.Combine(localRoot, "duties");
-        var legacyTimeline = Path.Combine(localRoot, "timeline");
-        return (Directory.Exists(legacyDuties) && !File.Exists(Path.Combine(legacyDuties, "draft.json")))
-               || (Directory.Exists(legacyTimeline) && !File.Exists(Path.Combine(legacyTimeline, "draft.json")));
-    }
-
     /// <summary>判断角色或授权作用域是否属于可执行 C# 脚本权限（<c>overworldScript</c> 仅官方包可用，不作为第三方授权项）。</summary>
     public static bool IsScriptRole(string role) => role is
         ContentPackRoles.EncounterScript or
@@ -329,7 +313,7 @@ public sealed class ContentPacksViewModel : IDisposable
         var lifecycle = _runtime.Lifecycle;
         _currentContentId = _characterIdentity?.CurrentContentId ?? snapshot.CharacterContentId;
         _tempReplayOverrideCount = lifecycle.ListTemporaryOverrides().Count;
-        _hasLegacyLocalFolders = DetectLegacyLocalFolders(lifecycle.PacksRoot);
+        _hasLegacyLocalFolders = LegacyLocalPacksMigration.HasLegacyLocalFolders(lifecycle.PacksRoot);
         if (_installService is not null)
             _jobStatus = _installService.JobStatus;
 
