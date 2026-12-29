@@ -255,14 +255,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03vanaspati/scripts",
-      "sha256": "39d33c0ce9d9d86228eb99339ea17510111aa9299358968ba133f2bdc1d83a10",
+      "sha256": "412a694008d87276a954e112b2bec1b0ba0b6ac86f85ec2fcd0e9566ccdb7885",
       "sourceId": "_official",
       "territoryId": 970,
       "scriptDirectory": "duties/d03vanaspati/scripts",
       "files": [
         {
           "path": "duties/d03vanaspati/scripts/D03vanaspatiEncounterScript.cs",
-          "sha256": "3771e5b40727801ec8051af31b567eee72370deaa65212d05cb450660c75ed24"
+          "sha256": "e79547a1f808a3eb6daa4a5e9f2cea7762cd9e36da5bcbbf926eec5694191544"
         }
       ]
     },
@@ -1464,14 +1464,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/v031quaqua/scripts",
-      "sha256": "b55b992d747dabf67a2f32b34aa6c1620b2aac326191cd4f0220286b2ebc1b9e",
+      "sha256": "4e73bd1b47b4415a37d02fff9723ab3d31757376b14ce703c3f97a9170e08264",
       "sourceId": "_official",
       "territoryId": 1176,
       "scriptDirectory": "duties/v031quaqua/scripts",
       "files": [
         {
           "path": "duties/v031quaqua/scripts/V031quaquaEncounterScript.cs",
-          "sha256": "8ac6eb39d2b2edbc3b727db8c7d5d2f22e58da2f6421be7a9575bed892304f4f"
+          "sha256": "b26095c6740d1b698aefcfa1f02adabb2d6f5412a57514b378e176dcb4f48b27"
         }
       ]
     },
@@ -1481,14 +1481,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/v1sildihnsubterrane/scripts",
-      "sha256": "906fb6ee1aa5eedf469eb490eb2d5af2b5a16902090f5a826a557dcad7684a6d",
+      "sha256": "d34ed9f42a639249baf06667c12c069f49995d679aaf433b47e87d9b9babedef",
       "sourceId": "_official",
       "territoryId": 1069,
       "scriptDirectory": "duties/v1sildihnsubterrane/scripts",
       "files": [
         {
           "path": "duties/v1sildihnsubterrane/scripts/V1sildihnsubterraneEncounterScript.cs",
-          "sha256": "85b4a72ec574fbccb681ce18d858ee4c86930670970c9e0ad03c99d1e9f21dac"
+          "sha256": "0de0beddb25a5d2dafa59e0a4e483a68286fcf0808192968a3feb4f6f9427091"
         }
       ]
     },

@@ -276,7 +276,8 @@ public sealed class EncounterHost : IDisposable
         in CombatFrame frame,
         float nowSec,
         long runtimeSessionId,
-        EncounterMechanicSink sink)
+        EncounterMechanicSink sink,
+        bool isAntiKnockbackPlanned = false)
     {
         if (_disposed)
             return false;
@@ -333,7 +334,7 @@ public sealed class EncounterHost : IDisposable
         }
 
         PushLiveFrameMarkersToWorld(in frame);
-        var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule);
+        var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule, isAntiKnockbackPlanned: isAntiKnockbackPlanned);
         var timeOffsetSec = nowSec - world.NowSec;
         _lastEncounterTimeOffsetSec = float.IsFinite(timeOffsetSec) ? timeOffsetSec : 0f;
         sink.SetEncounterTimeOffset(_lastEncounterTimeOffsetSec);

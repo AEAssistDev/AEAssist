@@ -63,14 +63,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/cll1brionac4thlegionhelldiver/scripts",
-      "sha256": "1296c003e4e43afd08f5369895b0ec4d1d725c0b2636829d7c8847cd11e98136",
+      "sha256": "e143aac95592b99a071d4ef74996c98e5cec81d870916465757cf0215aaa25f2",
       "sourceId": "_official",
       "territoryId": 920,
       "scriptDirectory": "duties/cll1brionac4thlegionhelldiver/scripts",
       "files": [
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.CEs.cs",
-          "sha256": "7ef04f3416c41daeed2a83d3c3c0b9531f62e6375e6a1ae33ce96dfbd055a435"
+          "sha256": "f0e5a5a6032c644cb3a029750dc9152bb7b3c0549fc1cc01421edd41c332ba68"
         },
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.Cll.cs",
@@ -78,7 +78,7 @@
         },
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.Duels.cs",
-          "sha256": "cd997005e80805a5ebe2db9533a2c04dde1504304b9a0b768ca0efcf73c4ae6c"
+          "sha256": "5a00ec768fe7988fee2415fae9bb9b0598041f0e197e0b22363faed800095996"
         },
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.Skirmishes.cs",
@@ -129,14 +129,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d01holminster/scripts",
-      "sha256": "ef7061dc26f843784d41016de7d51be938b50185c6b7c6a2a34983869c16c25c",
+      "sha256": "38de020cf4f0aa4b1897b7955fe38874835c7eba27e27c60a9870f23878a5839",
       "sourceId": "_official",
       "territoryId": 837,
       "scriptDirectory": "duties/d01holminster/scripts",
       "files": [
         {
           "path": "duties/d01holminster/scripts/D01holminsterEncounterScript.cs",
-          "sha256": "d7807e03216a025cf7accf35e62bde9aaba8ca2c9ef6c824462a4102e3ca3af1"
+          "sha256": "a733c5552fc47b43acc48740bab43e616e99c6da0056169e6557d0bc8f2be92d"
         }
       ]
     },
@@ -146,7 +146,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/d01holminster/flow.json",
-      "sha256": "b0bd235c42a853ee5144180c2ffed8e32f27f5b8262ed901b6724f2dea049786",
+      "sha256": "75c76fd0a44c51ad722aa780847d871360021351893fb500362eb5d157267129",
       "sourceId": "_official",
       "territoryId": 837,
       "cfcId": 676
@@ -387,14 +387,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d11heroes_gauntlet/scripts",
-      "sha256": "30ad0dc967d4b48cd24f8e31836d574b40aa1321581879214b73fafd015790e9",
+      "sha256": "806ebb1f723b7eb22d6444d7450a0b779ecbf114bb80f2fe1dc1819194c7c7ec",
       "sourceId": "_official",
       "territoryId": 916,
       "scriptDirectory": "duties/d11heroes_gauntlet/scripts",
       "files": [
         {
           "path": "duties/d11heroes_gauntlet/scripts/D11heroesGauntletEncounterScript.cs",
-          "sha256": "3f4b51f035c5607d7148d3b3314c6b9cf88813d665a6ac96c2822e4c19cd0dfd"
+          "sha256": "13912c88e6c45fc134e2c6b468da2891a1ac04200297575d9b51e9661013fb58"
         }
       ]
     },

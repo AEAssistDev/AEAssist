@@ -5,7 +5,7 @@
 ## 布局与当前规模（Pack v2）
 
 - **三层 Merkle 索引**（`_official/pack.json` + `_official/index/**`，共 **294** 份生成文件，两次 `index --pack` 字节一致）：
-  - **L0 `pack.json`**（`aeassist4-content-pack-v2` v2，**26,781 B**，SHA `c6cb74d411dbb107b1c8fc6d0cd6a5a8118dac804cf1b0c39a8d218b2aa915ea`）：`static[8]` + `dutyIndexes[13]` + `dutyBuckets[7]`。
+  - **L0 `pack.json`**（`aeassist4-content-pack-v2` v2，**26,781 B**，SHA `88f9468296c952e2e47a7f2afc1cc6e132a28953cd8460abdea2198d03b1c3fb`）：`static[8]` + `dutyIndexes[13]` + `dutyBuckets[7]`。
   - **L1 `index/duties/<dutyKey>.index.json`**（**13** 份高难副本索引，**96,800 B**，7,340–7,684 B/份）：副本直属条目 + 21 个 L2 `jobShards[]`。
   - **L1 `index/duties/bucket-<exp>.index.json`**（**7** 份大版本桶 `arr/hw/sb/shb/ew/dt/global`，**272,633 B**）：407 常规副本 `encounterScript`/`flow`/`flowScript`（`bucket-arr` 含 `scriptKeys: ["1036_sastasha","1062_snowcloak"]`）。
   - **L2 `index/timeline/<dutyKey>/<acrId>.shard.json`**（**273** 份 = 13×21，**542,963 B**，1,337–3,460 B/份）：`jobAxis` 折叠 **1,576** 份职业脚本至 `files[{path,sha256,phaseIds}]`。

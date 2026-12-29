@@ -425,14 +425,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d13sohr_khai/scripts",
-      "sha256": "13fcb9504cae8a98ad3bd0cba77073bb1118c92a65caa47482008357f5801689",
+      "sha256": "0c2a84131cbf3507a89cd0a148227412a06904ee7910c9413a53bb6fe94fa37e",
       "sourceId": "_official",
       "territoryId": 1112,
       "scriptDirectory": "duties/d13sohr_khai/scripts",
       "files": [
         {
           "path": "duties/d13sohr_khai/scripts/D13sohrKhaiEncounterScript.cs",
-          "sha256": "3c12b4f19b690f70518acbc3b152c7d0a1f134f6f403542af515c532e43a78ed"
+          "sha256": "d8bf6d520c6d49a7ad89069e6585cb6836addc8da6c41e05551e22911582cb29"
         }
       ]
     },
@@ -498,14 +498,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d16great_gubal_library_hard/scripts",
-      "sha256": "63d37f3bef89fffa7245fc57c15f6690596d1148c9812ae4872e5e36335ef0f2",
+      "sha256": "a9a2b6a78d1f5dbbb0c62a2cac71665d98c2c56d2bb36dd91e0d7bc69286839b",
       "sourceId": "_official",
       "territoryId": 578,
       "scriptDirectory": "duties/d16great_gubal_library_hard/scripts",
       "files": [
         {
           "path": "duties/d16great_gubal_library_hard/scripts/D16greatGubalLibraryHardEncounterScript.cs",
-          "sha256": "95a01a8baf00048ac19b3ed75062a7e64da135cf35002cfcad3d52437dd51c18"
+          "sha256": "2734c8979db66965cc1d9aa210dc45c2814ca9ddc98eae2415d005284797fbc7"
         }
       ]
     },
@@ -672,14 +672,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d_r2d2_1066/scripts",
-      "sha256": "5f5468d652880c2e79da193da01db9860dec1ea15e9a3bc6019db9b7558ae660",
+      "sha256": "039064f31f1f9137a75053de8bdf2654d642d7efdea0c9780c78c086a5025eb7",
       "sourceId": "_official",
       "territoryId": 1066,
       "scriptDirectory": "duties/d_r2d2_1066/scripts",
       "files": [
         {
           "path": "duties/d_r2d2_1066/scripts/DR2d21066EncounterScript.cs",
-          "sha256": "8edf76d1d0a843cc65200bff3a4552e6c726d893e251cbbcfd746c0f63a17111"
+          "sha256": "337d9f109e9fa267b3deca982c8b267157057e8ffcb506fafdd93c43dc27960d"
         }
       ]
     },

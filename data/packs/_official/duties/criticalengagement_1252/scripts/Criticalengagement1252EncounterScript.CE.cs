@@ -2984,14 +2984,11 @@ public sealed partial class Criticalengagement1252EncounterScript
                 TargetPartyMask = PartyBitMask.All8
             });
             // BMR uses a 23y safe radius inside the 25y arena for extra safety margin.
-            if (!world.HasKnockbackImmunity(world.Player.EntityId, MathF.Max(0f, _endSec - world.NowSec)))
+            var dir = _originXZ - Ce115Center;
+            if (dir.LengthSquared() > 0.25f)
             {
-                var dir = _originXZ - Ce115Center;
-                if (dir.LengthSquared() > 0.25f)
-                {
-                    var safeAnchor = _originXZ - MechanicsMath.NormalizeOrDefault(dir, Vector2.UnitX) * 2f;
-                    sink.SubmitGoal(new GoalHintSpec { Kind = GoalHintKind.PointAnchor, TargetXZ = safeAnchor, RadiusYalms = 4f, Weight = 1f, StartSec = _startSec, EndSec = _endSec, IsMandatory = false });
-                }
+                var safeAnchor = _originXZ - MechanicsMath.NormalizeOrDefault(dir, Vector2.UnitX) * 2f;
+                sink.SubmitGoal(new GoalHintSpec { Kind = GoalHintKind.PointAnchor, TargetXZ = safeAnchor, RadiusYalms = 4f, Weight = 1f, StartSec = _startSec, EndSec = _endSec, IsMandatory = false, KnockbackDependent = true });
             }
         }
     }

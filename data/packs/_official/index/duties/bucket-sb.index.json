@@ -63,7 +63,7 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ba1art/scripts",
-      "sha256": "4ca73ba5ce940726e1dfc00abe8e4a9457b3f1ad51d5c1b3f46e1dda01f0c685",
+      "sha256": "b051a60756aff0a7b6764da4aadda83e883a2654a58c13d05ee597bfed278864",
       "sourceId": "_official",
       "territoryId": 827,
       "scriptDirectory": "duties/ba1art/scripts",
@@ -86,7 +86,7 @@
         },
         {
           "path": "duties/ba1art/scripts/Ba1artEncounterScript.BA4ProtoOzma.cs",
-          "sha256": "5292525f28bc482dbd46af782d73190a49a25cf076e349f9c44a40ac0d2f42f4"
+          "sha256": "6f4b2d8e0629d60cfe477f810a8219ad759db085f0ae47953a54154600be6b13"
         },
         {
           "path": "duties/ba1art/scripts/Ba1artEncounterScript.HydatosNMs.cs",
@@ -250,14 +250,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d09drowned_city_of_skalla/scripts",
-      "sha256": "9003b2e248c04ef2d5b0d17fb548ea448901d7b0b4e3ab7a7362bd30dc47544c",
+      "sha256": "41cd647119cc50febe8b73c01769772d8ca97519207e13a8d644f5e42d575a40",
       "sourceId": "_official",
       "territoryId": 1172,
       "scriptDirectory": "duties/d09drowned_city_of_skalla/scripts",
       "files": [
         {
           "path": "duties/d09drowned_city_of_skalla/scripts/D09drownedCityOfSkallaEncounterScript.cs",
-          "sha256": "1fb344e21926e92f17ecbc0467991c663a5017681f3324166284d6a62eec876d"
+          "sha256": "87ad853c3726db34deef2dea35294d35262d78fdc664ee752d59cfae473abcbe"
         }
       ]
     },
@@ -764,14 +764,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/o10nmidgardsormr/scripts",
-      "sha256": "8db9efba8d4ac1702be01f63ee514f70a303be9cbe1c1e23cf8f9101fd54c11d",
+      "sha256": "0b508e79073ebce69757cc1abed5e1448221ad42fcc331a1fd2fa6b67d77f979",
       "sourceId": "_official",
       "territoryId": 799,
       "scriptDirectory": "duties/o10nmidgardsormr/scripts",
       "files": [
         {
           "path": "duties/o10nmidgardsormr/scripts/O10nmidgardsormrEncounterScript.cs",
-          "sha256": "97dcd2fb368e1898cfc11cc04a92178d42765fd7ee738f6f11d41753f54db57e"
+          "sha256": "9db4e208715a9e42847343081013845f7d489bcc46e031b6864985015f2ce317"
         }
       ]
     },

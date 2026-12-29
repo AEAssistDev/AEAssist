@@ -241,7 +241,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidAtomicRayAoe, 16f));
         ActivatePersistentComponent(new AbsoluteAuthorityComponent(this));
         ActivatePersistentComponent(new KnockbackComponent(this, AidAbsoluteAuthorityKnockback, 30f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
-        ActivatePersistentComponent(new StackWithCastComponent(this, AidAeroquell, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f));
+        ActivatePersistentComponent(new StackWithCastComponent(this, AidAeroquell, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f, suppressHeadmarkerId: IconAeroquell));
         ActivatePersistentComponent(new TwisterVoidzoneComponent(this));
         ActivatePersistentComponent(new TetherComponent(this, TetherMissingLink, TetherMechanicKind.Chains, distanceYalms: 25f));
         ActivatePersistentComponent(new WindOfChangeComponent(this));

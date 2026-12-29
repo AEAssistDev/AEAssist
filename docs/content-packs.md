@@ -54,7 +54,7 @@ data/packs/
 
 | 层级 | Schema / 版本 | 路径与 `_official` 规模 | 职责与 Merkle 承诺 |
 |---|---|---|---|
-| **L0 根** | `aeassist4-content-pack-v2` / `2` | `pack.json`（**26,781 B**，SHA-256 `c6cb74d411dbb107b1c8fc6d0cd6a5a8118dac804cf1b0c39a8d218b2aa915ea`） | 顶层 `packId`/`origin`/`sourceId`/`version`/`priority` + `static[8]` + `dutyIndexes[13]` + `dutyBuckets[7]`；承载全部 L1 路径、SHA-256 与路由键，是整包的密码学根承诺 |
+| **L0 根** | `aeassist4-content-pack-v2` / `2` | `pack.json`（**26,781 B**，SHA-256 `88f9468296c952e2e47a7f2afc1cc6e132a28953cd8460abdea2198d03b1c3fb`） | 顶层 `packId`/`origin`/`sourceId`/`version`/`priority` + `static[8]` + `dutyIndexes[13]` + `dutyBuckets[7]`；承载全部 L1 路径、SHA-256 与路由键，是整包的密码学根承诺 |
 | **L1 高难副本索引** | `aeassist4-content-pack-duty-v2` / `2` | `index/duties/<dutyKey>.index.json`（**13** 份，共 **96,800 B**，单份 7,340–7,684 B） | 13 个带时间轴高难副本（`dmad`/`dsw2`/`ex74`/`ex75`/`fru`/`m9s`–`m12s`/`tea`/`top`/`ucob`/`uwu`）：直属非 `jobAxis` 条目 `entries[]` + 21 个 L2 `jobShards[]` 描述符（含 L2 SHA-256） |
 | **L1 大版本分桶** | `aeassist4-content-pack-bucket-v2` / `2` | `index/duties/bucket-<exp>.index.json`（**7** 份，共 **272,633 B**） | 其余 407 个常规副本按 `metadata.json` `expansion` 确定性分桶：`arr`（45,141 B，62 副本/84 条，含 `scriptKeys: ["1036_sastasha","1062_snowcloak"]`）、`hw`（43,820 B，68/78）、`sb`（42,006 B，64/73）、`shb`（35,396 B，50/61）、`ew`（51,497 B，80/93）、`dt`（47,462 B，71/84）、`global`（7,311 B，12/12）；空桶不输出 |
 | **L2 职业轴分片** | `aeassist4-content-pack-job-shard-v2` / `2` | `index/timeline/<dutyKey>/<acrId>.shard.json`（**273** 份，共 **542,963 B**，单份 1,337–3,460 B） | 单 `(dutyKey, acrId)` 下的 `jobAxis` 条目，折叠 `files[{path,sha256,phaseIds}]` 共 **1,576** 份 `.cs` 脚本 |
@@ -206,7 +206,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 ## 7. 当前已核实基线与边界
 
 - **Pack v2 索引实测（`data/packs/_official/`）**：
-  - `DutyDataGen index --pack data/packs/_official` 连续两次运行：**294 / 294 索引文件字节一致**（L0 `pack.json` 26,781 B / SHA `c6cb74d411dbb107b1c8fc6d0cd6a5a8118dac804cf1b0c39a8d218b2aa915ea`；13 份 L1 副本索引 96,800 B；7 份 L1 大版本桶 272,633 B；273 份 L2 职业分片 542,963 B）。
+  - `DutyDataGen index --pack data/packs/_official` 连续两次运行：**294 / 294 索引文件字节一致**（L0 `pack.json` 26,781 B / SHA `88f9468296c952e2e47a7f2afc1cc6e132a28953cd8460abdea2198d03b1c3fb`；13 份 L1 副本索引 96,800 B；7 份 L1 大版本桶 272,633 B；273 份 L2 职业分片 542,963 B）。
   - `DutyDataGen validate-pack --pack data/packs/_official` → **Errors: 0**（`Entries: 870`，`foldedJobScripts=1576`）。
   - `DutyDataGen validate --data data/packs/_official --duty m10s,d01sastasha,d26snowcloak,dsw2` → **Errors: 0, Warnings: 0**（含 `--data data/packs/_official/duties` 自动归一验证）。
 - **现行边界**：

@@ -32,7 +32,7 @@ internal static class WalkAndFacingArbiterSystem
         float? effectiveLockedFacingRad,
         float safetyMarginYalms)
     {
-        var preferredDir = Vector2.Zero;
+        var orbitState = default(FreezingOrbitState);
         return BuildMicroRequest(
             in perception,
             in objective,
@@ -51,10 +51,10 @@ internal static class WalkAndFacingArbiterSystem
             holdPositionForPreFacing,
             effectiveLockedFacingRad,
             safetyMarginYalms,
-            ref preferredDir);
+            ref orbitState);
     }
 
-    /// <summary>计算单帧微移动与朝向锁定请求（支持持久化冻结防冻移动方向）。</summary>
+    /// <summary>计算单帧微移动与朝向锁定请求（支持持久化冻结防冻移动方向兼容重载）。</summary>
     public static MicroMovementRequest BuildMicroRequest(
         in PerceptionFrameSnapshot perception,
         in CombatObjectiveFrameOutput objective,
@@ -74,6 +74,51 @@ internal static class WalkAndFacingArbiterSystem
         float? effectiveLockedFacingRad,
         float safetyMarginYalms,
         ref Vector2 preferredDir)
+    {
+        var orbitState = new FreezingOrbitState { PreferredDir = preferredDir };
+        var req = BuildMicroRequest(
+            in perception,
+            in objective,
+            in solveOut,
+            in domain,
+            activeHazards,
+            forbiddenArcs,
+            in latencyBudget,
+            in gate,
+            in actuationOut,
+            controlMove,
+            takeoverActive,
+            hasActiveHazardOrBranch,
+            hasActiveBranchMask,
+            mobilityRequestedPreFacing,
+            holdPositionForPreFacing,
+            effectiveLockedFacingRad,
+            safetyMarginYalms,
+            ref orbitState);
+        preferredDir = orbitState.PreferredDir;
+        return req;
+    }
+
+    /// <summary>计算单帧微移动与朝向锁定请求（支持持久化冻结防冻局部绕圈状态）。</summary>
+    public static MicroMovementRequest BuildMicroRequest(
+        in PerceptionFrameSnapshot perception,
+        in CombatObjectiveFrameOutput objective,
+        in TacticalSolveFrameOutput solveOut,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> activeHazards,
+        ReadOnlySpan<ForbiddenFacingArc> forbiddenArcs,
+        in LatencyBudgetModel latencyBudget,
+        in GuardGateOutput gate,
+        in MechanicsActuationOutput actuationOut,
+        bool controlMove,
+        bool takeoverActive,
+        bool hasActiveHazardOrBranch,
+        bool hasActiveBranchMask,
+        bool mobilityRequestedPreFacing,
+        bool holdPositionForPreFacing,
+        float? effectiveLockedFacingRad,
+        float safetyMarginYalms,
+        ref FreezingOrbitState orbitState)
     {
         if (!controlMove)
             return MicroMovementRequest.None;
@@ -156,7 +201,7 @@ internal static class WalkAndFacingArbiterSystem
                 playerXZ,
                 nowSec,
                 safetyMarginYalms,
-                ref preferredDir,
+                ref orbitState,
                 out var freezeMoveTarget,
                 hasCombatTarget: objective.EffectiveCombatValue.IsActive && objective.EffectiveCombatValue.HasCombatTarget,
                 combatTargetXZ: objective.EffectiveCombatValue.TargetPositionXZ,

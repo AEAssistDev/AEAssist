@@ -15,7 +15,7 @@
 
 ## 本地约定
 
-- **三层 Merkle 与规模**：`data/packs/_official/pack.json`（26,781 B，SHA `c6cb74d4…`）+ `index/duties/`（13 份高难 L1 共 96,800 B + 7 份大版本桶 L1 共 272,633 B）+ `index/timeline/`（273 份 L2 职业分片共 542,963 B，折叠 1,576 份职业脚本）组成 **870** 条逻辑索引（9 角色，全部 `root=bundle`；2,610 内容文件 = 203 `global/` + 2,407 `duties/`；195 份 `global/overworld/` 不入索引）。`Pack` 命中时复核路径/重解析点/存在性/哈希，失效即 `NotFound`。
+- **三层 Merkle 与规模**：`data/packs/_official/pack.json`（26,781 B，SHA `88f94682…`）+ `index/duties/`（13 份高难 L1 共 96,800 B + 7 份大版本桶 L1 共 272,633 B）+ `index/timeline/`（273 份 L2 职业分片共 542,963 B，折叠 1,576 份职业脚本）组成 **870** 条逻辑索引（9 角色，全部 `root=bundle`；2,610 内容文件 = 203 `global/` + 2,407 `duties/`；195 份 `global/overworld/` 不入索引）。`Pack` 命中时复核路径/重解析点/存在性/哈希，失效即 `NotFound`。
 - **整包原子与隔离**：任一校验问题整包拒绝；重复 `packId` 或同 `sourceId` 冲突整组排除；不同 `sourceId` 同名同哈希并存不折叠；未指定 `sourceId` 多解返回 `ambiguous-sources`。`ContentPackLocator` 仅按 `pack.json` 实际存在定位，不命中仓库内临时目录。
 - **消费点**：
   - `EncounterTimelineLoader`：只读官方包 `duties/<dutyKey>/timeline/`；`jobAxis` 候选 `Name` = `<dutyKey>.job.json` stem，独立 `encounterAxis` 候选 `Name` = `encounterId ?? dutyKey`，内部 `RepositoryId = "_baseline"`；折叠脚本经 `TryResolveJobScriptByRelativePath` 核验并缓存于 `Packs/.cache`；`TimelineSessionCoordinator.EffectiveTimelinesDirectory = OfficialPackDirectory`。

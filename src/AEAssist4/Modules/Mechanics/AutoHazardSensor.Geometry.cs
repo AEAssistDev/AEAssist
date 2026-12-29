@@ -116,6 +116,9 @@ public sealed partial class AutoHazardSensor
             var chargeCertainty = chargeTargetId != 0UL && IsAllyTarget(chargeTargetId, playerId, entities, party)
                 ? HazardCertainty.AllyOwnedDynamic
                 : HazardCertainty.DeterministicStatic;
+            // 指向活跃直线分摊宿主（525/527/568/719）的 CastType 8 直线读条属于直线分摊而非规避冲锋，直接抑制避让矩形。
+            if (chargeCertainty == HazardCertainty.AllyOwnedDynamic && IsActiveLineStackCarrier(chargeTargetId, nowSec))
+                return false;
             var chargeOwnerId = chargeCertainty == HazardCertainty.AllyOwnedDynamic ? chargeTargetId : caster.ObjectId;
 
             Vector2 chargeEnd = default;
@@ -196,10 +199,8 @@ public sealed partial class AutoHazardSensor
                     origin = targetOrigin;
                     if (IsAllyTarget(resolvedTargetId, playerId, entities, party))
                     {
-                        // 仅对无显式 Omen 预警的目标跟随圆在圆形分摊宿主上抑制，保留有 Omen 的分散圈。
-                        if (IsActiveUniversalStackCarrier(resolvedTargetId, nowSec)
-                            && geom.OmenId == 0
-                            && !geom.HasOmenPath)
+                        // 活跃圆形分摊宿主上的 CastType 2 目标跟随圆（含显式 OmenId!=0 的分摊读条）属于分摊而非规避圈，直接抑制。
+                        if (IsActiveCircleStackCarrier(resolvedTargetId, nowSec))
                         {
                             return false;
                         }

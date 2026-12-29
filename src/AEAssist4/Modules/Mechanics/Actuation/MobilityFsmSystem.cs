@@ -52,7 +52,8 @@ internal static class MobilityFsmSystem
         CombatScheduler? combatScheduler,
         ref float? effectiveLockedFacingRad,
         out bool mobilityRequestedPreFacing,
-        out bool holdPositionForPreFacing)
+        out bool holdPositionForPreFacing,
+        bool suppressKbDrivenMobility = false)
     {
         mobilityRequestedPreFacing = false;
         holdPositionForPreFacing = false;
@@ -79,6 +80,7 @@ internal static class MobilityFsmSystem
             || isCombatStopped
             || gate.StillnessEnforced
             || sinkSuppressActions
+            || suppressKbDrivenMobility
             || gate.EffectiveSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic
             || settings.MobilityPolicy == MobilityExecutionPolicy.Disabled
             || gate.ManualOverrideActive;
