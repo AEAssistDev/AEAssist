@@ -20,7 +20,7 @@ internal static class ModuleSearchItems
         catalog.Add("actions", 0, "actions.cat_recovery_healing", "actions.auto_cleanse", "actions.living_dead_guard",
             "actions.second_wind_hp", "actions.bloodbath_hp", "actions.lucid_dreaming_mp");
         catalog.Add("actions", 0, "actions.cat_raise_control", "actions.auto_raise", "actions.raise_scope",
-            "actions.hardcast_raise");
+            "actions.hardcast_raise", "actions.pause_on_raise_danger");
 
         catalog.Add("targetselector", 0, "target_selector.tab_settings", "target_selector.enabled",
             "target_selector.prioritize_attack_markers", "target_selector.exclude_ignore_markers",

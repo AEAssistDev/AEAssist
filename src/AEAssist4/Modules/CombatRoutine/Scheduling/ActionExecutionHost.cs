@@ -59,6 +59,8 @@ public readonly record struct ExecutionHostState(
     internal bool SuppressActions { get; init; }
     // 外部插件（如 BMR）经 AEAssist4.TriggerNoCasting 触发的定时停手。
     internal bool ExternalNoCasting { get; init; }
+    // 复活起身无敌避险停手：持有「重生」（418）且站位危险或即将迎来 AoE 时暂缓出手。
+    internal bool RaiseInvulnHold { get; init; }
     // BMR 从当前副本帧预测的击退命中时刻，使用帧单调毫秒。
     internal long? KnockbackAtMs { get; init; }
     // 宿主设置已启用，且热栏请求可以交给当前 ACR。
