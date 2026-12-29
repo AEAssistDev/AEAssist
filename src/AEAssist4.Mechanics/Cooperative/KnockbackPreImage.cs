@@ -454,6 +454,12 @@ public readonly struct KnockbackPreImage
         var delta = launchPoint - OriginOrPushDirection;
         var len = delta.Length();
         var dir = len > 1e-5f ? delta / len : new Vector2(0f, 1f);
+        if (HazardPrimitive.IsDisjointMultiPartArena(in arena))
+        {
+            var effArena = arena.WithInset(arena.PlayerEdgeInsetYalms).WithPlayerEdgeInset(0f);
+            return HazardPrimitive.ProjectDisjointMultiPartRadialKnockback(
+                launchPoint, OriginOrPushDirection, dir, DistanceYalms, in effArena, safetyMarginYalms);
+        }
         var maxRayDist = HazardPrimitive.ComputeRaycastMaxDistance(in arena, OriginOrPushDirection, DistanceYalms);
         if (!arena.TryRaycastExit(OriginOrPushDirection, dir, maxRayDist, out var exitDist, out _, applyPlayerInset: true, extraMargin: safetyMarginYalms))
             return arena.ClampInside(OriginOrPushDirection, applyPlayerInset: true, extraMargin: safetyMarginYalms);
@@ -475,7 +481,7 @@ public readonly struct KnockbackPreImage
             };
 
         var facing = Kind == KnockbackKind.SplitLeftRight ? ReferenceFacingRad : arena.RotationRadians;
-        var hasExactArena = arena.Kind is ArenaBoundsKind.Composite or ArenaBoundsKind.ConvexPolygon;
+        var hasExactArena = arena.Kind is ArenaBoundsKind.Composite or ArenaBoundsKind.ConvexPolygon or ArenaBoundsKind.ComplexPolygon;
         var prim = HazardPrimitive.CreateKnockbackPreImage(mode, OriginOrPushDirection, arena.Center,
             DistanceYalms, MathF.Max(0f, arena.Param1 - arena.PlayerEdgeInsetYalms),
             MathF.Max(0f, arena.Param2 - arena.PlayerEdgeInsetYalms), facing,

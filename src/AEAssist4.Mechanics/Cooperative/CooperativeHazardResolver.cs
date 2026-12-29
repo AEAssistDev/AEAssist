@@ -314,8 +314,12 @@ public sealed class CooperativeHazardResolver
         };
     }
 
+    // 容忍世界时钟与协调器时钟换算（* 0.001f vs / 1000f）引入的浮点舍入微幅越界（如 +1 ULP），
+    // 避免 StartSec == nowSec 被误判为未来起效时刻而在剩余时间 > MultiAllyImmediateLeadSec 时单帧误升格。
+    private const float ActiveStartEpsilonSec = 0.01f;
+
     private static float ComputeActivationSec(in HazardPrimitive hazard, float nowSec) =>
-        hazard.StartSec > nowSec ? hazard.StartSec : hazard.EndSec;
+        hazard.StartSec > nowSec + ActiveStartEpsilonSec ? hazard.StartSec : hazard.EndSec;
 
     private static float ResolveEffectiveMultiAllyLeadSec(float configuredLeadSec) =>
         float.IsNaN(configuredLeadSec) || configuredLeadSec == 0f

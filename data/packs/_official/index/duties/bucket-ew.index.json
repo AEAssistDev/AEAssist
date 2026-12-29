@@ -1283,14 +1283,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t01zodiark/scripts",
-      "sha256": "8093b8a052d42d99b85406bb565408a627e98ec635c02f6826d2b4c07f4aa577",
+      "sha256": "f9b902605588f6d924f2dce9ce3077423d34bde98e0c850fe34d605b00105984",
       "sourceId": "_official",
       "territoryId": 992,
       "scriptDirectory": "duties/t01zodiark/scripts",
       "files": [
         {
           "path": "duties/t01zodiark/scripts/T01zodiarkEncounterScript.cs",
-          "sha256": "e72ec9fbcad279cb3b24ca7bd4ccb8ee669467293a02a20929c6a6f5a570e1f6"
+          "sha256": "9a4f331f30af1dba48a4224dc1c1d39379103fb8cc8d9324308b8e4cfa8028a0"
         }
       ]
     },
