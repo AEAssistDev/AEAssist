@@ -75,6 +75,8 @@ public readonly struct GoalSpec
     public float CorridorLengthYalms { get; init; }
     /// <summary>动态分摊锚点实体 ID（0 表示静态目标；非 0 时供运动学速度前瞻使用）。</summary>
     public ulong TargetEntityId { get; init; }
+    /// <summary>Explicit party stack eligible for an optional ally dash.</summary>
+    public bool IsPartyStack { get; init; }
 
     private readonly byte _requiredIslandIdPlusOne;
 

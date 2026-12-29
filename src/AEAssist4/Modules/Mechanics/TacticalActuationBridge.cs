@@ -560,7 +560,8 @@ public sealed class TacticalActuationBridge
                 5_000L,
                 5_000L,
                 null,
-                inPostManualTeleportWindow: inPostManualTeleportWindow);
+                inPostManualTeleportWindow: inPostManualTeleportWindow,
+                allowPartyStackTeleport: settings.MobilityPolicy != MobilityExecutionPolicy.Disabled && !isCombatStopped && !isCombatPaused);
 
             if (!_probesRegistered)
             {

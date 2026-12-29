@@ -1401,7 +1401,10 @@ public sealed partial class CombatObjectiveBuilder
                 effectiveGoal: goal,
                 goalIsMandatory: goalIsMandatory,
                 hardConstraints: hardConstraints,
-                selfPartyPosition: perception.LocalPartyPosition);
+                selfPartyPosition: perception.LocalPartyPosition,
+                suppressPartyStack: isCombatPaused || hasActiveUnexemptLocalKb || facingPreLockActive || choreographyBranchMask != 0
+                    || isUserManualOverride || inPostManualSettle || isCastingOutsideSlidecast || isMovementCancellingChannelActive
+                    || effectiveStillness.IsActive || misdirectionActive || forbiddenArcCount != 0 || hasRecentMobilityAction);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee
