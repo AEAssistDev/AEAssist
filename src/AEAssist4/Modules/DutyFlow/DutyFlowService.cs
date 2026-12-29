@@ -249,6 +249,18 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         return null;
     }
 
+    private string? _cachedCustomFlowsRaw;
+    private string? _cachedCustomDutiesRaw;
+    private string? _cachedBundledFlowsDir;
+    private string? _cachedUserFlowsDir;
+    private bool _hasCachedFlowsDirs;
+
+    /// <summary>当前循环状态（轻量只读，不构造调试快照）。</summary>
+    public DutyCycleState CurrentState => _cycle.State;
+
+    /// <summary>当前选中的副本键（轻量只读，不构造调试快照）。</summary>
+    public string SelectedDutyKey => _cycle.SelectedDutyKey;
+
     /// <summary>生成当前外层循环与内层引擎的只读调试快照。</summary>
     public DutyCycleDebugSnapshot GetDebugSnapshot() =>
         _cycle.GetDebugSnapshot(ResolveLivePlayerPosition(), _clock.ElapsedMs / 1000f);
@@ -2359,11 +2371,33 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     internal (string? BundledFlowsDir, string? UserFlowsDir) ResolveFlowsDirectories()
     {
         var custom = _configuration.DutyFlow.CustomFlowsDirectory;
-        if (!string.IsNullOrWhiteSpace(custom))
-            return (null, custom.Trim());
+        var customDuties = _configuration.Mechanics.CustomDutiesDirectory;
+        if (_hasCachedFlowsDirs
+            && string.Equals(_cachedCustomFlowsRaw, custom, StringComparison.Ordinal)
+            && string.Equals(_cachedCustomDutiesRaw, customDuties, StringComparison.Ordinal))
+        {
+            return (_cachedBundledFlowsDir, _cachedUserFlowsDir);
+        }
 
-        // Pack v2 布局下，流程文件直接位于 <dutiesRoot>/<dutyKey>/flow.json（不再附加旧 flows/ 子目录）。
-        return ResolveDutiesDirectories();
+        string? bundledFlows;
+        string? userFlows;
+        if (!string.IsNullOrWhiteSpace(custom))
+        {
+            bundledFlows = null;
+            userFlows = custom.Trim();
+        }
+        else
+        {
+            // Pack v2 布局下，流程文件直接位于 <dutiesRoot>/<dutyKey>/flow.json（不再附加旧 flows/ 子目录）。
+            (bundledFlows, userFlows) = ResolveDutiesDirectories();
+        }
+
+        _cachedCustomFlowsRaw = custom;
+        _cachedCustomDutiesRaw = customDuties;
+        _cachedBundledFlowsDir = bundledFlows;
+        _cachedUserFlowsDir = userFlows;
+        _hasCachedFlowsDirs = true;
+        return (bundledFlows, userFlows);
     }
 
     /// <summary>
