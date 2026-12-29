@@ -26,7 +26,7 @@
 - 预推进前 `SetPaused(IsPaused || IsStopped || !executionEnabled)`；`SyncPhaseStateBeforeFrameConsumers` 以 `TryPreAdvancePhase` 单次观测 + `PublishObservation` 原子发布（切 run/阶段清作用域）；`ResolveDecisionForecast` 投影 `DecisionView.Forecast`/`Constraints`。
 - 选敌前 `ApplyEarlyPolicies` 门控 启用且未暂停/停止/前置抑制、非 PvP/倒计时；仅静态策略（偏好/暂缓自动选敌/可撤销预站位）；按所有权撤销未被旧脚本覆写的输出；失败停用（`RuntimeFailure`）回退。
 - 优先级：`Forced` → 手动热栏 → 宿主 utility → 自动减伤 → 框架共通 → 自动盾姿 → 副本技能 → 激活 Plan → `High` → Resolver（`Always → Gcd → Ogcd`）。
-- Resolver 空闲时依次尝试 `TryAfterRotationTrueNorth`、特殊迷宫锐眼追击、`RequiresFreeWeave` 位移。未声明 `ManagesAutoTrueNorth()` 时受 `AutoTrueNorth` 控制，声明者仍受 `ICombatFrame.AutoTrueNorthEnabled` 约束。≥50 威力近战有 550ms 救场窗。多变复活且 ACR 声明即刻咏唱时保留 Swiftcast。
+- Resolver 空闲时依次尝试 `TryAfterRotationTrueNorth`、特殊迷宫锐眼追击、`RequiresFreeWeave` 位移。未声明 `ManagesAutoTrueNorth()` 时受 `AutoTrueNorth` 控制，声明者仍受 `ICombatFrame.AutoTrueNorthEnabled` 约束。≥50 威力近战有 550ms 救场窗。多变复活且 ACR 声明即刻咏唱时保留 Swiftcast。治疗硬读条复活让位于 ACR 治疗/减伤/辅助决策，仅在 ACR 准备输出进攻动作（或无动作）且满足坦克/队友/群伤/团伤/死刑安全门控时补位；对已起/持有 `148`/`1140` 的复活读条与队列主动取消，宿主自动硬读条复活遇急救且剩余 `>1200ms` 时主动断条（`HealingEmergency`）。
 - `Forced` 可打断 plan；上层抢占暂停扣步预算（`preempted: true`）；减伤/共通/盾姿/副本技能不推进也不打断 plan，对声明 `"auto-interrupt"`/`"esuna"` 的 ACR 让权。
 - `WeaveTiming.Asap` oGCD 在 `CanSubmitGcd` 为真时顺延一帧。
 

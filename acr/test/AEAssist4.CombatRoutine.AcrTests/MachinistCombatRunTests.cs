@@ -658,6 +658,57 @@ public sealed partial class MachinistCombatRunTests
         Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, 15_000, 15_100);
     }
 
+    [Theory]
+    [InlineData(DutyState.InProgress, true)]
+    [InlineData(DutyState.None, false)]
+    public void CountdownWithoutTargetPreparesReassembleOnlyInsideAnActiveDuty(DutyState dutyState, bool expectReassemble)
+    {
+        const int countdownMs = 15_000;
+        var trace = Run(20_000, enableBurst: true, stepMs: 100, prepare: world =>
+        {
+            PrepareCountdown(world, countdownMs);
+            world.SetEncounter(world.Encounter with { DutyState = dutyState });
+            world.SetCurrentTarget(null);
+            world.SetEntities([PlayerEntity()]);
+        }, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == countdownMs - 1_000)
+            {
+                world.SetEntities([PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 3))]);
+                world.SetCurrentTarget(DummyId);
+            }
+            if (elapsed == countdownMs)
+                world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+        });
+
+        Assert.Equal(expectReassemble, trace.Any(x => x.Ms < countdownMs && x.Id == Reassemble));
+        if (expectReassemble)
+            Assert.InRange(countdownMs - trace.First(x => x.Id == Reassemble).Ms, 4_000, 4_500);
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, countdownMs, countdownMs + 100);
+    }
+
+    [Fact]
+    public void CountdownWaitsForTransientReassembleLockThenPrepares()
+    {
+        const int countdownMs = 15_000;
+        const int lockEndMs = 11_000;
+        var trace = Run(20_000, enableBurst: true, stepMs: 100, prepare: world =>
+        {
+            PrepareCountdown(world, countdownMs);
+            world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress });
+        }, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == 10_400)
+                Assert.True(world.TryUseAction(Tactician, MemActionKind.Action, ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+            if (elapsed == countdownMs)
+                world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+        });
+
+        var prep = Assert.Single(trace, x => x.Ms < countdownMs && x.Id == Reassemble);
+        Assert.InRange(prep.Ms, lockEndMs, countdownMs - 1);
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, countdownMs, countdownMs + 100);
+    }
+
     [Fact]
     public void LosingTheCountdownTargetDoesNotKeepAStaleOpenerAfterCombatResumes()
     {
@@ -2104,6 +2155,55 @@ public sealed partial class MachinistCombatRunTests
         });
         Assert.Equal(useCrossbow, trace.Any(action => action.Id == AutoCrossbow));
         Assert.Contains(trace, action => action.Id == (useCrossbow ? AutoCrossbow : BlazingShot));
+    }
+
+    [Fact]
+    public void OverheatUsesBestReachableClusterInsteadOfAutoCrossbowOnIsolatedTarget()
+    {
+        const ulong bossId = DummyId;
+        const ulong coreId = DummyId + 1;
+        const ulong tailId = DummyId + 2;
+        var playerPos = new Vector3(13.428f, 0, -7.462f);
+        var bossPos = new Vector3(29.99f, 0, 0);
+        var corePos = new Vector3(36.99f, 0, 0.001f);
+        var tailPos = new Vector3(0, 0, 10f);
+
+        static SimEntity MakeEnemy(ulong id, Vector3 pos, float hitbox, bool isBoss = false) => new(
+            new EntitySnapshot(id, (uint)id, CombatEntityCategory.Hostile, pos, hitbox, 0,
+                false, false, null, null, true, true, false, true, 1_000_000, 1_000_000, 0, 0, null)
+            { IsBoss = isBoss },
+            $"Enemy-{id}");
+
+        var trace = Run(8_000, enableBurst: true, prepare: world =>
+        {
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+            world.SetEntities([
+                new(new EntitySnapshot(SimulatedPlayer.Default.ObjectId, 0, CombatEntityCategory.Friendly,
+                    playerPos, 0.5f, 0, false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+                MakeEnemy(bossId, bossPos, 22f, isBoss: true),
+                MakeEnemy(coreId, corePos, 15f),
+                MakeEnemy(tailId, tailPos, 17.94f),
+            ]);
+            world.SetCurrentTarget(bossId);
+            world.SetEnemyList([bossId, coreId, tailId]);
+            world.SetStatuses([
+                new StatusSnapshot(SimulatedPlayer.Default.ObjectId, OverheatedStatus, SimulatedPlayer.Default.ObjectId, 10_000, OverheatStacks),
+                new StatusSnapshot(bossId, WildfireStatus, SimulatedPlayer.Default.ObjectId, 9_000, 1),
+            ]);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { IsOverheated = true, OverheatRemainingMs = 10_000 }
+            });
+            world.PutOnRecast(AirAnchor, 30_000);
+            world.PutOnRecast(Drill, 15_000);
+            world.PutOnRecast(ChainSaw, 50_000);
+            world.PutOnRecast(Wildfire, 110_000);
+            world.PutOnRecast(BarrelStabilizer, 110_000);
+            world.PutOnRecast(Reassemble, 50_000);
+        });
+
+        Assert.DoesNotContain(trace, x => x.Id == AutoCrossbow);
+        Assert.Contains(trace, x => x.Id == BlazingShot);
     }
 
     [Theory]

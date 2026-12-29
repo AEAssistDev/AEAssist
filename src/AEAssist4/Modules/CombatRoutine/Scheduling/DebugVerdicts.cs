@@ -32,6 +32,8 @@ public enum CastCancelReason : byte
     TargetDead,
     /// <summary>复活读条期间目标已存活或已有待确认复活状态（148/1140）。</summary>
     DuplicateRaise,
+    /// <summary>宿主自动硬读条复活期间队伍出现急救需求而主动断条。</summary>
+    HealingEmergency,
     /// <summary>外部机制强断或停手抑制取消读条。</summary>
     MechanicForceCancelCast,
     /// <summary>手动取消或其他未知原因取消读条。</summary>

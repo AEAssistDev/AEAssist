@@ -546,6 +546,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         CastCancelReason.MechanicForceCancelCast => "MechanicForceCancelCast",
         CastCancelReason.TargetDead => "TargetDead",
         CastCancelReason.DuplicateRaise => "DuplicateRaise",
+        CastCancelReason.HealingEmergency => "HealingEmergency",
         CastCancelReason.ManualOrOther => "ManualOrOther",
         _ => "Unknown",
     };

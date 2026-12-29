@@ -1300,14 +1300,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t03endsinger/scripts",
-      "sha256": "bd1e6856aa1510b82134146e1ea81165e30555c81df5fc63410a327143e48dde",
+      "sha256": "e9258227e3f9cf1aaf61eddea797dc13e5c27444b10574e141f3568de99e6ebb",
       "sourceId": "_official",
       "territoryId": 997,
       "scriptDirectory": "duties/t03endsinger/scripts",
       "files": [
         {
           "path": "duties/t03endsinger/scripts/T03endsingerEncounterScript.cs",
-          "sha256": "18b30b4dd49976d70a48890aa8f40e6c9b7d4dbfd115baa32012381aa892df8f"
+          "sha256": "f701f650a9fa1ce7578e241e252a9d8765ead36c539d307bb8b754d438b5a8e7"
         }
       ]
     },

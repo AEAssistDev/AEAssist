@@ -528,13 +528,22 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         if (frame.Header.RuntimeSessionId == 0 || frame.Player.ObjectId == 0)
             return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
 
+        // 自定义热键以游戏真实硬目标为准，避免友方硬目标模式下误把后台虚拟敌对目标当作当前目标。
+        var hotkeyFrame = _realCurrentTargetId is { } realTargetId
+            ? frame with
+            {
+                CurrentTarget = new CurrentTargetSnapshot(realTargetId),
+                Player = frame.Player with { CurrentTargetObjectId = realTargetId }
+            }
+            : frame;
+
         var actualId = _actions.CheckActionChange(hotkey.ActionId);
         if (actualId == 0)
             actualId = hotkey.ActionId;
 
-        var actionInfo = ResolveCustomActionTargetInfo(in frame, actualId);
+        var actionInfo = ResolveCustomActionTargetInfo(in hotkeyFrame, actualId);
         var resolution = CustomHotkeyTargetResolver.Resolve(
-            in frame,
+            in hotkeyFrame,
             hotkey,
             actionInfo,
             _targets?.FocusTargetObjectId,
@@ -775,20 +784,27 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
     }
 
     // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
-    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
+    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget,
+        bool ignoreActionQueued = false)
         => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual)
             && ((checkExplicitTarget ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
-                    && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
+                    && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId, ignoreActionQueued)));
 
     ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target)
+        => ValidateManualActionCore(intent, actual, target, allowOverwriteQueuedGcd: false);
+
+    ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
+        => ValidateManualActionCore(intent, actual, target, allowOverwriteQueuedGcd);
+
+    private ContractErrorCode ValidateManualActionCore(ActionIntent intent, uint actual, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
     {
         if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
             || live.DataId != target.FrozenDataId)
             return ContractErrorCode.TargetUnavailable;
-        if (_actions.ReadActionQueue() is { ActionId: > 0 })
+        if (!allowOverwriteQueuedGcd && _actions.ReadActionQueue() is { ActionId: > 0 })
             return ContractErrorCode.WindowUnavailable;
-        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true, ignoreActionQueued: allowOverwriteQueuedGcd))
             return ContractErrorCode.ActionUnavailable;
         var rangeCheck = _actions.CheckActionRange(actual, target);
         if (rangeCheck != Framework.MemApi.ActionRangeCheck.Ok)
@@ -988,6 +1004,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
+                || (targetsDead && RaiseActionIds.Contains(actual) && FrameworkRaiseDecision.HasPendingRaiseStatus(_execution.LastFrame, live.ObjectId))
                 || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
                 || (dungeonTrashTarget && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))

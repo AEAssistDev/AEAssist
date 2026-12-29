@@ -24,7 +24,7 @@ internal static class ModuleSearchItems
         catalog.Add("targetselector", 0, "target_selector.tab_settings", "target_selector.enabled",
             "target_selector.prioritize_attack_markers", "target_selector.exclude_ignore_markers",
             "target_selector.exclude_training_dummies", "target_selector.deep_dungeon_unengaged",
-            "target_selector.keep_current_target", "target_selector.disable_on_death", "target_selector.priority");
+            "target_selector.keep_current_target", "target_selector.attack_while_targeting_ally", "target_selector.disable_on_death", "target_selector.priority");
 
         catalog.Add("mechanics", 0, "mechanics.core_card", "mechanics.enabled", "mechanics.control_movement",
             "mechanics.auto_sprint", "mechanics.auto_approach_target", "mechanics.enable_timeline_choreography",
