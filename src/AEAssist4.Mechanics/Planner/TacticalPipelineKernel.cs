@@ -392,7 +392,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         var effectiveMode = input.StillnessWindow.Mode != AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.None
             ? input.StillnessWindow.Mode
             : AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Pyretic;
-        var suppressActions = effectiveMode != AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.NoMovement;
+        var suppressActions = effectiveMode == AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Pyretic;
         var flags = TacticalSpecialModeFlags.Stillness | TacticalSpecialModeFlags.HoldCasts;
         if (effectiveMode == AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Pyretic)
             flags |= TacticalSpecialModeFlags.Pyretic;

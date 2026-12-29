@@ -1562,7 +1562,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && !IsStopped
             && _mechanicsActuation.PendingDutyActionRequest is { } pausedMechReq)
         {
-            var specialBlocks = effectiveWorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+            var specialBlocks = effectiveWorldHints.ImminentSpecialMode == WorldSpecialMode.Pyretic;
             if (TryExecutePausedMechanicActionDirect(in pausedMechReq, actionsSuppressed, specialBlocks))
                 _mechanicsActuation.ConfirmDutyActionSubmitted(pausedMechReq.ActionId, frame.Header.SampledAtMs);
         }
@@ -1635,6 +1635,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             CleansePartyMask = worldHintsOutput.ShouldCleanseMask,
             TankBusterPlayersMask = worldHintsOutput.TankBusterPlayersMask,
             SuppressTargetFacingActions = worldHintsOutput.SuppressTargetFacingActions,
+            ForbiddenDirectionsNextInMs = worldHintsOutput.ForbiddenDirectionsNextInMs,
             FacingGate = worldHintsOutput.FacingGate
         };
         _lastMotionConstraintSnapshot = state.MaxStationaryMs is { } knownStationary

@@ -33,7 +33,7 @@
       "variant": "deepdungeon/trash-casts",
       "root": "bundle",
       "path": "global/deepdungeon/trash-casts.json",
-      "sha256": "15a012fd88fa5b6228b86d3ca248afc477a67e7b0877ffc15d8e19703b57f92c",
+      "sha256": "23d52e2c62eb09407d7dcbd61daa0fe4cfa913732aa056a55b25b2dbd513d534",
       "sourceId": "_official",
       "tableId": "trash-casts"
     },
@@ -146,7 +146,7 @@
       "cfcId": 1116,
       "encounterId": "ex75",
       "path": "index/duties/ex75.index.json",
-      "sha256": "576b0679acabf34ad48e42ab90bb2fcbcc44c116c300b2fa2072f7a0f2d56162",
+      "sha256": "8c0ccb3f3d61043d53a640c124d4abe94cb63edbc5fe2f414537a47b14a6b450",
       "entryCount": 8,
       "jobShardCount": 21,
       "roles": [
@@ -316,7 +316,7 @@
       "id": "duties/bucket-arr",
       "expansion": "arr",
       "path": "index/duties/bucket-arr.index.json",
-      "sha256": "9caa903a6465d6a54faecdf74f886208676b465e450dd47102fa22d6e50edec5",
+      "sha256": "c3717030b59e973fd344c4223542c201fa38fe33f390965bf37cfd1f141ae402",
       "entryCount": 84,
       "roles": [
         "encounterScript",
@@ -460,7 +460,7 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "9402bf9cbb89ee64d0ef895888ebb9baef9f45be12a4fe533719f6b8ab0d5513",
+      "sha256": "5655ca1ec7987b1da57fe1056e7ec9bb5dd10ca08b0bd0a0069e285a69615226",
       "entryCount": 84,
       "roles": [
         "encounterScript",
@@ -617,7 +617,7 @@
       "id": "duties/bucket-ew",
       "expansion": "ew",
       "path": "index/duties/bucket-ew.index.json",
-      "sha256": "dd57973a800a42958a9c579191b887e5aacaf2798a2f977280273394a0adffa8",
+      "sha256": "f49c21e62cff05a3accb5378cc0e85cb296789408221c3fef1479d600f2772db",
       "entryCount": 93,
       "roles": [
         "encounterScript",

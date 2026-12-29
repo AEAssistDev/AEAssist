@@ -315,7 +315,7 @@ public sealed class EncounterHost : IDisposable
         {
             if (_activeDefaultArenaSpec is { } defaultArena && defaultArena.Shape != ArenaShape.Unbounded)
                 sink.SetArenaBounds(in defaultArena);
-            if (frame.Encounter.InDeepDungeon == true && _deepDungeonMechanics.MobRuleCount > 0)
+            if (frame.Encounter.InDeepDungeon == true && _deepDungeonMechanics.HasAnyRules)
                 return _deepDungeonMechanics.Emit(in frame, nowSec, sink) > 0;
             return false;
         }
@@ -341,6 +341,11 @@ public sealed class EncounterHost : IDisposable
         sink.SetActiveSource(HazardSourceKind.Script);
         script.Update(in world);
         script.Emit(in world, sink);
+        // 脚本提交结束后复位时钟偏移，避免后续按宿主 nowSec 发射的深宫/自动传感规约被二次偏移。
+        sink.SetEncounterTimeOffset(0f);
+        // 深层迷宫同一 TerritoryId 覆盖 X1–X9 小怪层与 X0 首领层；即便已加载 X0 首领脚本，仍同步发射非首领层小怪规则与已显露陷阱。
+        if (frame.Encounter.InDeepDungeon == true && _deepDungeonMechanics.HasAnyRules)
+            _deepDungeonMechanics.Emit(in frame, nowSec, sink);
         return true;
     }
 
@@ -1157,77 +1162,118 @@ public sealed class EncounterHost : IDisposable
         _lastActiveModule?.DispatchActorPlayActionTimelineSync(new EncounterActor { EntityId = actorObjectId }, timelineId, nowSec);
     }
 
-    private void LoadDeepDungeonRulesIfPresent()
+    private string? ResolveGlobalDeepDungeonFile(string fileName, string contentPackVariant)
     {
-        string? trashPath = null;
         var hasCustomOverride = !string.IsNullOrWhiteSpace(_configuration.Mechanics.CustomDutiesDirectory);
         var userPackRoot = ResolvePackRootFromCandidate(_dutiesDirectory);
         var bundledPackRoot = ResolvePackRootFromCandidate(_bundledDutiesDirectory);
 
         if (!string.IsNullOrWhiteSpace(userPackRoot))
         {
-            var candidate = Path.Combine(userPackRoot, "global", "deepdungeon", "trash-casts.json");
+            var candidate = Path.Combine(userPackRoot, "global", "deepdungeon", fileName);
             if (File.Exists(candidate))
-                trashPath = candidate;
+                return candidate;
         }
 
-        if (trashPath is null
-            && !hasCustomOverride
+        if (!hasCustomOverride
             && GetContentPackResolver() is { } contentPackResolver
-            && contentPackResolver.TryResolve("@global", ContentPackRoles.Static, "deepdungeon/trash-casts", out var ddResolution)
+            && contentPackResolver.TryResolve("@global", ContentPackRoles.Static, contentPackVariant, out var ddResolution)
             && ddResolution.Kind == ContentPackResolutionKind.Pack
             && !string.IsNullOrWhiteSpace(ddResolution.AbsolutePath))
         {
-            trashPath = ddResolution.AbsolutePath;
+            return ddResolution.AbsolutePath;
         }
 
-        if (trashPath is null && !string.IsNullOrWhiteSpace(bundledPackRoot))
+        if (!string.IsNullOrWhiteSpace(bundledPackRoot))
         {
-            var candidate = Path.Combine(bundledPackRoot, "global", "deepdungeon", "trash-casts.json");
+            var candidate = Path.Combine(bundledPackRoot, "global", "deepdungeon", fileName);
             if (File.Exists(candidate))
-                trashPath = candidate;
+                return candidate;
         }
 
-        if (trashPath is null)
+        return null;
+    }
+
+    private void LoadDeepDungeonRulesIfPresent()
+    {
+        var trashPath = ResolveGlobalDeepDungeonFile("trash-casts.json", "deepdungeon/trash-casts");
+        var trapsPath = ResolveGlobalDeepDungeonFile("traps.json", "deepdungeon/traps");
+
+        if (trashPath is null && trapsPath is null)
         {
             _deepDungeonMechanics.Reset();
             return;
         }
 
-        try
+        if (trashPath is null)
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(trashPath));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("casts", out var castsElem)
-                || castsElem.ValueKind != JsonValueKind.Array)
-                return;
-
-            var rules = new List<DeepDungeonMobRule>(castsElem.GetArrayLength());
-            foreach (var item in castsElem.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-                if (!item.TryGetProperty("actionId", out var idElem)
-                    || idElem.ValueKind != JsonValueKind.Number
-                    || !idElem.TryGetUInt32(out var actionId)
-                    || actionId == 0u)
-                    continue;
-                var isGaze = item.TryGetProperty("isGaze", out var g) && g.ValueKind == JsonValueKind.True;
-                var reqInt = item.TryGetProperty("requiresInterrupt", out var ri) && ri.ValueKind == JsonValueKind.True;
-                var reqStun = item.TryGetProperty("requiresStun", out var rs) && rs.ValueKind == JsonValueKind.True;
-                var isDonut = item.TryGetProperty("isDonut", out var d) && d.ValueKind == JsonValueKind.True;
-                var innerR = item.TryGetProperty("innerRadiusYalms", out var ir) && ir.ValueKind == JsonValueKind.Number && ir.TryGetSingle(out var irv) ? irv : 0f;
-                var outerR = item.TryGetProperty("outerRadiusYalms", out var or) && or.ValueKind == JsonValueKind.Number && or.TryGetSingle(out var orv) ? orv : 0f;
-                var reqLos = item.TryGetProperty("requiresLineOfSight", out var rl) && rl.ValueKind == JsonValueKind.True;
-                var isKb = item.TryGetProperty("isKnockback", out var kb) && kb.ValueKind == JsonValueKind.True;
-                var kbDist = item.TryGetProperty("knockbackDistanceYalms", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.TryGetSingle(out var kdv) ? kdv : 0f;
-                rules.Add(new DeepDungeonMobRule(actionId, isGaze, reqInt, reqStun, isDonut, innerR, outerR, reqLos, isKb, kbDist));
-            }
-            _deepDungeonMechanics.LoadMobRules(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rules));
+            _deepDungeonMechanics.LoadMobRules(ReadOnlySpan<DeepDungeonMobRule>.Empty);
         }
-        catch (Exception ex)
+        else
         {
-            CoreLogger.Warning($"Failed to load deep dungeon trash casts '{trashPath}': {ex.Message}");
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(trashPath));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("casts", out var castsElem)
+                    && castsElem.ValueKind == JsonValueKind.Array)
+                {
+                    var rules = new List<DeepDungeonMobRule>(castsElem.GetArrayLength());
+                    foreach (var item in castsElem.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object)
+                            continue;
+                        if (!item.TryGetProperty("actionId", out var idElem)
+                            || idElem.ValueKind != JsonValueKind.Number
+                            || !idElem.TryGetUInt32(out var actionId)
+                            || actionId == 0u)
+                            continue;
+                        var isGaze = item.TryGetProperty("isGaze", out var g) && g.ValueKind == JsonValueKind.True;
+                        var reqInt = item.TryGetProperty("requiresInterrupt", out var ri) && ri.ValueKind == JsonValueKind.True;
+                        var reqStun = item.TryGetProperty("requiresStun", out var rs) && rs.ValueKind == JsonValueKind.True;
+                        var isDonut = item.TryGetProperty("isDonut", out var d) && d.ValueKind == JsonValueKind.True;
+                        var innerR = item.TryGetProperty("innerRadiusYalms", out var ir) && ir.ValueKind == JsonValueKind.Number && ir.TryGetSingle(out var irv) ? irv : 0f;
+                        var outerR = item.TryGetProperty("outerRadiusYalms", out var or) && or.ValueKind == JsonValueKind.Number && or.TryGetSingle(out var orv) ? orv : 0f;
+                        var reqLos = item.TryGetProperty("requiresLineOfSight", out var rl) && rl.ValueKind == JsonValueKind.True;
+                        var isKb = item.TryGetProperty("isKnockback", out var kb) && kb.ValueKind == JsonValueKind.True;
+                        var kbDist = item.TryGetProperty("knockbackDistanceYalms", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.TryGetSingle(out var kdv) ? kdv : 0f;
+                        rules.Add(new DeepDungeonMobRule(actionId, isGaze, reqInt, reqStun, isDonut, innerR, outerR, reqLos, isKb, kbDist));
+                    }
+                    _deepDungeonMechanics.LoadMobRules(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rules));
+                }
+            }
+            catch (Exception ex)
+            {
+                CoreLogger.Warning($"Failed to load deep dungeon trash casts '{trashPath}': {ex.Message}");
+            }
+        }
+
+        if (trapsPath is null)
+        {
+            _deepDungeonMechanics.LoadRevealedTrapOids(ReadOnlySpan<uint>.Empty);
+        }
+        else
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(trapsPath));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("revealedTrapOids", out var oidsElem)
+                    && oidsElem.ValueKind == JsonValueKind.Array)
+                {
+                    var oids = new List<uint>(oidsElem.GetArrayLength());
+                    foreach (var item in oidsElem.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Number && item.TryGetUInt32(out var oid) && oid != 0u)
+                            oids.Add(oid);
+                    }
+                    _deepDungeonMechanics.LoadRevealedTrapOids(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(oids));
+                }
+            }
+            catch (Exception ex)
+            {
+                CoreLogger.Warning($"Failed to load deep dungeon trap OIDs '{trapsPath}': {ex.Message}");
+            }
         }
     }
 

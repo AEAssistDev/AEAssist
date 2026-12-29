@@ -238,8 +238,15 @@ internal static class SprintReservationSystem
         var hasTightDeadline = float.IsFinite(slackSec)
             ? slackSec <= 0.15f
             : float.IsFinite(remainingToThreatSec) && (result.RequiredMoveDistanceYalms / NormalMoveSpeedYalmsPerSec) > remainingToThreatSec;
+        var suppressShortUnavoidableSprint = result.RequiredMoveDistanceYalms < UnavoidableSurvivalSprintMinDistanceYalms
+            && result.ArenaReturnThreatSec is null
+            && (result.Tier == SolveTier.Unavoidable
+                || (result.Tier == SolveTier.L0Stay
+                    && result.UrgencyTier == GuideUrgencyTier.Unavoidable
+                    && remainingToThreatSec <= 0.05f));
         var walkMissesMandatoryDeadline = result.PlanNeedsMove
             && result.RequiredMoveDistanceYalms > 0.1f
+            && !suppressShortUnavoidableSprint
             && hasTightDeadline
             && float.IsFinite(remainingToThreatSec)
             && (result.RequiredMoveDistanceYalms / NormalMoveSpeedYalmsPerSec) > remainingToThreatSec + 0.10f

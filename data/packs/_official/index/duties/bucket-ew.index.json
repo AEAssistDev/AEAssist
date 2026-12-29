@@ -1402,14 +1402,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t_k5fa_995/scripts",
-      "sha256": "30d504580ee4a302ce584094758505bcc6d8b677f56e0ff5d4331bda0f3c2111",
+      "sha256": "cd021a70d054314ff2cac0d9f988c0d874fda5cb0a3e1bc7dbccfeab81b3a3c0",
       "sourceId": "_official",
       "territoryId": 995,
       "scriptDirectory": "duties/t_k5fa_995/scripts",
       "files": [
         {
           "path": "duties/t_k5fa_995/scripts/TK5fa995EncounterScript.cs",
-          "sha256": "3a9761af612c27ded9ceb7529756f95617b78fb4842893975c18c63aabf85e08"
+          "sha256": "5a129e04f1cea604ef671f45c439b7b56d7bfedc6bd6f490484990671fc60692"
         }
       ]
     },

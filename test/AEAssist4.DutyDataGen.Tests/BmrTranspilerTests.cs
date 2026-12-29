@@ -358,6 +358,19 @@ public sealed class BmrTranspilerTests
                     };
                 }
                 """);
+            File.WriteAllText(Path.Combine(ddDir, "EOFloorModule.cs"), """
+                namespace BossMod.Global.DeepDungeon;
+                public enum AID : uint { TerrorTouch = 32389, DragonVoice = 32444, StoneGaze = 32667 }
+                public sealed class EOFloorModule {
+                    void OnCastStarted(uint id) {
+                        switch (id) {
+                            case (uint)AID.TerrorTouch: Interrupts.Add(null); break;
+                            case (uint)AID.DragonVoice: AddDonut(null, 6f, 24f); break;
+                            case (uint)AID.StoneGaze: AddGaze(null); break;
+                        }
+                    }
+                }
+                """);
 
             var rpDir = Path.Combine(bmrDir, "BossMod", "Automation", "Actions", "Definitions");
             Directory.CreateDirectory(rpDir);
@@ -387,10 +400,22 @@ public sealed class BmrTranspilerTests
             Assert.True(File.Exists(Path.Combine(tlDir, "README.md")));
 
             var exSummary = BmrExtrasExporter.ExportExtras(bmrDir, dataDir);
+            Assert.Equal(3, exSummary.TrashCasts);
             Assert.Equal(1, exSummary.TrapCoords);
             Assert.Equal(1, exSummary.FloorSets);
             Assert.Equal(1, exSummary.RoleplayAids);
             Assert.Equal(1, exSummary.RoleplaySids);
+
+            using var trashDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dataDir, "global", "deepdungeon", "trash-casts.json")));
+            var castsArr = trashDoc.RootElement.GetProperty("casts").EnumerateArray().ToList();
+            var terror = castsArr.Single(e => e.GetProperty("actionId").GetUInt32() == 32389u);
+            Assert.True(terror.GetProperty("requiresInterrupt").GetBoolean());
+            var donut = castsArr.Single(e => e.GetProperty("actionId").GetUInt32() == 32444u);
+            Assert.True(donut.GetProperty("isDonut").GetBoolean());
+            Assert.Equal(6f, donut.GetProperty("innerRadiusYalms").GetSingle());
+            Assert.Equal(24f, donut.GetProperty("outerRadiusYalms").GetSingle());
+            var gaze = castsArr.Single(e => e.GetProperty("actionId").GetUInt32() == 32667u);
+            Assert.True(gaze.GetProperty("isGaze").GetBoolean());
         }
         finally
         {

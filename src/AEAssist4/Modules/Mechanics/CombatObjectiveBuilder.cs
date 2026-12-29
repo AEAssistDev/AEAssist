@@ -1002,12 +1002,17 @@ public sealed partial class CombatObjectiveBuilder
             out var hasPreferredAm,
             out var preferredAmHint);
 
+        var stillnessEnforcedNow = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget);
+        var movementSuppressedNow = stillnessEnforcedNow
+            || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
+
         // 9b. 声明式阶段编排规划（SoftDrift 软引力 / HardCommit 硬目标 / BranchMinimax 多分支前瞻）。
         var choreography = EvaluatePhaseChoreographyStage(
             in frame,
             in perception,
             sink,
             hasSlotGoal,
+            isStillnessActiveOrImminent: movementSuppressedNow || effectiveStillness.IsActive,
             in domain,
             activeHazards,
             settings,
@@ -1030,10 +1035,6 @@ public sealed partial class CombatObjectiveBuilder
             || sink.Affordances.Length > 0
             || !hardConstraints.IsEmpty;
         var hasActiveAvoidanceContext = hasActiveMechanicOrConstraint || sink.FutureHazardCount > 0;
-
-        var stillnessEnforcedNow = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget);
-        var movementSuppressedNow = stillnessEnforcedNow
-            || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
         var slidecastWindowActive = isCasting && castRemainingMs is > 0 and <= SlidecastWindowMaxMs;
         var isCastingOutsideSlidecast = effectiveIsCasting && !slidecastWindowActive;
         var isUserManualOverride = _movementArbiter?.Owner == MovementOwner.UserManualOverride;

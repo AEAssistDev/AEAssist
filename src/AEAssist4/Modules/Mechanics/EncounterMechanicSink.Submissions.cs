@@ -126,7 +126,9 @@ public sealed partial class EncounterMechanicSink
         if (goal.Kind is GoalHintKind.StackOnAlly or GoalHintKind.LineStack
             || (goal.Kind == GoalHintKind.SoakDisk && goal.IsMandatory))
         {
-            if (goal.Kind is GoalHintKind.StackOnAlly or GoalHintKind.LineStack && goal.TargetEntityId != 0UL)
+            if (goal.Kind is GoalHintKind.StackOnAlly or GoalHintKind.LineStack
+                && goal.TargetEntityId != 0UL
+                && ActiveStackGoalTargetId == 0UL)
                 ActiveStackGoalTargetId = goal.TargetEntityId;
             var soakEnd = float.IsFinite(GoalDeadlineSec) ? MathF.Max(GoalDeadlineSec, _nowSec) : _nowSec;
             var expiry = soakEnd + 1.0f;

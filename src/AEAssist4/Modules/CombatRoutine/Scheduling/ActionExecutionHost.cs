@@ -73,6 +73,8 @@ public readonly record struct ExecutionHostState(
     internal ulong TankBusterPlayersMask { get; init; }
     // BMR ForbiddenDirectionsNextActivation 临近时阻止面向目标的敌对技能提交（规避凝视判定）。
     internal bool SuppressTargetFacingActions { get; init; }
+    // 外部/BMR 方向约束下一次生效的剩余毫秒；与 StartDelayMs 联合拦截会落入凝视窗的排队 GCD。
+    internal long? ForbiddenDirectionsNextInMs { get; init; }
     // 面向目标阻断是否来自机制层以外的显式来源（如宿主 FaceAwayController/外部背对）；为 true 时机制快照安全也不解除。
     internal bool ExternalSuppressTargetFacingActions { get; init; }
     // 本帧有效方向约束快照（多眼/反向/薄冰/强制移动/显式锁向/格挡/全局禁向），供候选预检与正式提交门同源使用。

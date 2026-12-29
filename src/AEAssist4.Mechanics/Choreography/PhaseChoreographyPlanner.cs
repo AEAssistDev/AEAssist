@@ -55,6 +55,8 @@ public readonly struct PhaseChoreographyInput
     public bool HasDynamicSlotOrGoal { get; init; }
     /// <summary>运行时动态分支掩码（非 0 表示传感器正在管理随机分支）。</summary>
     public byte ActiveDynamicBranchMask { get; init; }
+    /// <summary>当前是否存在生效中或即将生效的静止/热病（NoMovement/Pyretic）窗口（命中时必须交权，禁止驱动走位）。</summary>
+    public bool IsStillnessActiveOrImminent { get; init; }
 }
 
 /// <summary>阶段编排规划器单帧输出（纯值类型，零堆分配）。</summary>
@@ -94,7 +96,8 @@ public static class PhaseChoreographyPlanner
         DutyStrategyRuntime? strategy,
         in PhaseChoreographyInput input,
         in WalkableDomain domain,
-        ReadOnlySpan<HazardPrimitive> activeHazards)
+        ReadOnlySpan<HazardPrimitive> activeHazards,
+        ReadOnlySpan<uint> activeActionIds = default)
     {
         if (strategy is null || !strategy.HasChoreographyCues || input.LocalPartyPosition == PartyPosition.None)
             return default;
@@ -156,8 +159,11 @@ public static class PhaseChoreographyPlanner
 
         ref readonly var activeCue = ref cues[bestIdx];
 
-        // 运行时传感器交权闸门：动态槽位/目标或匹配交权动作 ID 时立即让权。
+        // 运行时传感器交权闸门：动态槽位/目标、静止/热病窗口或匹配交权动作 ID 时立即让权。
         if (activeCue.YieldOnDynamicSlot && (input.HasDynamicSlotOrGoal || input.ActiveDynamicBranchMask != 0))
+            return Yielded(activeCue.Id, bestTtr);
+
+        if (input.IsStillnessActiveOrImminent)
             return Yielded(activeCue.Id, bestTtr);
 
         if (activeCue.HandoffActionIdCount > 0)
@@ -165,6 +171,13 @@ public static class PhaseChoreographyPlanner
             for (var h = 0; h < activeHazards.Length; h++)
             {
                 if (activeCue.ContainsHandoffActionId(activeHazards[h].Id))
+                    return Yielded(activeCue.Id, bestTtr);
+            }
+
+            for (var a = 0; a < activeActionIds.Length; a++)
+            {
+                var actionId = activeActionIds[a];
+                if (actionId != 0u && activeCue.ContainsHandoffActionId(actionId))
                     return Yielded(activeCue.Id, bestTtr);
             }
         }

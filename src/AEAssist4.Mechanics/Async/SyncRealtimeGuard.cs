@@ -192,7 +192,7 @@ public sealed class SyncRealtimeGuard
         if (stillness.IsEnforcedAt(input.NowSec, in latencyBudget))
         {
             var effectiveMode = stillness.Mode != WorldSpecialMode.None ? stillness.Mode : WorldSpecialMode.Pyretic;
-            var suppressActions = effectiveMode != WorldSpecialMode.NoMovement;
+            var suppressActions = effectiveMode == WorldSpecialMode.Pyretic;
             return new RealtimeGuardDecision
             {
                 Reason = RealtimeGuardReason.StillnessEmergencyStop, NeedsMove = false,
