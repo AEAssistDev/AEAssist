@@ -56,7 +56,10 @@ public sealed record RuntimePathLayout(
     /// <summary>官方内容包内的 duties 根（<c>Packs/_official/duties</c>）。</summary>
     public string OfficialDutiesDirectory => Path.Combine(ResolveOfficialPackDirectory(), "duties");
 
-    /// <summary>用户本地可写 duties 根（<c>Packs/local/duties</c>；仅在写入或显式打开目录时创建，不随插件更新覆盖）。</summary>
+    /// <summary>独立编辑器（Studio）与默认录制的可写工作区根目录（<c>{DataRoot}/StudioWorkspace</c>）。</summary>
+    public string StudioWorkspaceDirectory => Path.Combine(EffectiveDataRootDirectory, "StudioWorkspace");
+
+    /// <summary>旧版用户本地可写 duties 根（<c>Packs/local/duties</c>）；仅用于迁移检测，运行时不再自动加载。</summary>
     public string LocalDutiesDirectory => Path.Combine(PacksDirectory, "local", "duties");
 
     /// <summary>解析官方包目录（见 <see cref="OfficialPackDirectory"/>）。</summary>

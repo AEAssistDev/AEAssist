@@ -71,7 +71,7 @@
 |---|---|---|
 | 单一真源索引 | `data/packs/_official/global/duties/manifest.json` | **422** 条 `entries`（**420** 条 `hasCustomScript: true` + 2 条深宫末层无专属脚本条目：PotD F191–200 `T607/C218`、HoH F91–100 `T785/C549`；全部相对包根路径，零 `..`） |
 | 副本元数据 | `data/packs/_official/global/duties/metadata.json` | **422** 个副本（420 脚本副本 + 死宫 `T607/C218` 与天之御柱 `T785/C549`；全量五语官方名，0 碰撞、0 死引用） |
-| 野外/任务/移除幻巧索引 | `data/packs/_official/global/overworld/overworld.json` | **194** 条（66 恶名精英 + 9 世界 Boss FATE + 1 金碟 + 111 任务战 + 7 `RemovedUnreal`；`Un1Ultima` CFC `825` 由 `d05origenics` 复用，其余 6 个在国服 Lumina 为 `Terr=0`；连同 `global/overworld/scripts/*.cs` 共 195 文件显式不入包索引） |
+| 野外/任务/移除幻巧索引 | `data/packs/_official/global/overworld/overworld.json` | **194** 条（66 恶名精英 + 9 世界 Boss FATE + 1 金碟 + 111 任务战 + 7 `RemovedUnreal`；`Un1Ultima` CFC `825` 由 `d05origenics` 复用，其余 6 个在国服 Lumina 为 `Terr=0`；以官方专属 `static:overworld/registry` + `bucket-overworld` 194 条 `overworldScript` 索引，运行时受 `EnableOverworldEncounters`/`PreferBuiltInHunts`/`OverworldMaturity` 默认 `VerifiedOnly` 门控，`removed_*` 恒拒绝） |
 | 深层迷宫静态数据 | `data/packs/_official/global/deepdungeon/*.json` | `trash-casts.json`（**90** 条精校小怪读条）、`traps.json`（**14,176** 条 PalacePal 陷阱坐标 + **8** 个显形陷阱 OID + 6 `badTraps`，`bronzeChestOids: []`）、`floors.json`（**40** 组 floorsets / **3,920** 条陷阱圈条目） |
 | 单人任务战静态数据 | `data/packs/_official/global/quest-battles/*.json` | `quest-flows.json`（**119** 条流程 / **137** 个 `interactableIds`）、`roleplay-ids.json`（**187** 个 Roleplay `actionIds` / **20** 个 `statusIds`） |
 | 高难多攻略 presets | `data/packs/_official/duties/<dutyKey>/strategies.json` | **13** 份（全部在 `manifest.json` 启用：7 绝本 + `m9s`–`m12s` + `ex74`–`ex75`，每份 3 预设 = 39 条；24 份未索引空 BMR 脚手架已移除） |
@@ -95,7 +95,7 @@
 - `dmu` 因未能核实无碰撞真实 `TerritoryId` 已从索引排除；`dsw1`（同处 `968/788`）已并入 `dsw2` 的 `P1_Door` 阶段。
 - `TacticalPipelineKernel` 已扩展为多阶段轨迹内核（含 Stage +1/+2 `AppendFutureLookaheadStages` 前瞻段与 `TacticalTransitionPlanner` 3-hop 宏观转场规划）；`TacticalInputSlot.HasResolvedBranch` 显式区分已锁定分支 `0` 与未锁定状态。
 
-**内容包索引现状（Pack v2）**：`data/packs/_official/pack.json`（L0，26,781 B）与 `index/`（13 份 L1 副本索引 + 7 份 L1 大版本桶 + 273 份 L2 职业分片）构成三层 Merkle 只读索引，共 **870** 条逻辑条目、**9** 种角色（`static` 8、`encounterAxis` 13、`encounterScript` 420、`jobAxis` 273［`files[]` 折叠 1,576 份职业脚本］、`forecast` 0、`flow` 76、`flowScript` 2、`strategy` 39、`waymark` 39；`packId=_official`、`sourceId=_official`），全部 `root=bundle`、`path=global|duties/...`；`global/overworld/`（195 文件）显式不入索引，`TryResolve` 恒 `NotFound("overworld-legacy-only")`，`DutyDataCatalog` 从包根读取可选 `global/overworld/overworld.json`（激活未验证）。详见 [content-packs.md](content-packs.md)。
+**内容包索引现状（Pack v2）**：`data/packs/_official/pack.json`（L0，33,356 B）与 `index/`（13 份 L1 副本索引 + 8 份 L1 分桶［含官方专用 `bucket-overworld`］+ 273 份 L2 职业分片）构成三层 Merkle 只读索引，共 **1,065** 条逻辑条目、**10** 种角色（`static` 9、`encounterAxis` 13、`encounterScript` 420、`overworldScript` 194、`jobAxis` 273［`files[]` 折叠 1,576 份职业脚本］、`forecast` 0、`flow` 76、`flowScript` 2、`strategy` 39、`waymark` 39；`packId=_official`、`sourceId=_official`），全部 `root=bundle`、`path=global|duties/...`；`removed_*` 恒拒绝（`overworld-removed`），运行时按 `EnableOverworldEncounters`/`PreferBuiltInHunts`/`OverworldMaturity`（默认 `VerifiedOnly`）门控激活。详见 [content-packs.md](content-packs.md)。
 
 ## 4. 配套工具与热更新分发
 

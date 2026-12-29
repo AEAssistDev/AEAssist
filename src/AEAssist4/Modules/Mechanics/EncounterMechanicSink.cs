@@ -450,8 +450,15 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
     public void SetEncounterTimeOffset(float offsetSec) =>
         _timeOffsetSec = float.IsFinite(offsetSec) ? offsetSec : 0f;
 
-    private float ShiftTime(float timeSec) =>
-        float.IsFinite(timeSec) ? timeSec + _timeOffsetSec : timeSec;
+    private float ShiftTime(float timeSec)
+    {
+        if (!float.IsFinite(timeSec))
+            return timeSec;
+        var shifted = timeSec + _timeOffsetSec;
+        // 消除 world.NowSec（* 0.001f）与 coordinatorNowSec（/ 1000f）之间的浮点 1-ULP 舍入越界；
+        // 严格小于 1ms（< 1e-3f）才对齐至 _nowSec，避免影响任何 >= 1ms 的真实时间偏移。
+        return MathF.Abs(shifted - _nowSec) < 1e-3f ? _nowSec : shifted;
+    }
 
     private float ShiftOptionalTime(float timeSec) =>
         timeSec > 0f && float.IsFinite(timeSec) ? timeSec + _timeOffsetSec : timeSec;

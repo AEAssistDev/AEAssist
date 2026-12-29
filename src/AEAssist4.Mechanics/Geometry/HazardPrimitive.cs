@@ -1385,6 +1385,8 @@ public readonly struct HazardPrimitive
                         : arena.ClampInside(SecondaryPoint, applyPlayerInset: false, extraMargin: margin);
                 }
                 var dir = len > 1e-5f ? delta / len : new Vector2(0f, 1f);
+                if (IsDisjointMultiPartArena(in arena))
+                    return ProjectDisjointMultiPartRadialKnockback(p, Origin, dir, Param1, in arena, margin);
                 var maxRayDist = ComputeRaycastMaxDistance(in arena, Origin, Param1);
                 if (!arena.TryRaycastExit(Origin, dir, maxRayDist, out var exitDist, out _, applyPlayerInset: false, extraMargin: margin))
                     return Origin;
@@ -1394,6 +1396,57 @@ public readonly struct HazardPrimitive
             default:
                 return p;
         }
+    }
+
+    internal static bool IsDisjointMultiPartArena(in ArenaBounds arena) =>
+        arena.Kind == ArenaBoundsKind.ComplexPolygon
+        && arena.ComplexPolygon is { OuterPartCount: > 1 };
+
+    // 分离多外环场地（如带间隙的岛屿/荆棘格）上无停墙径向击退会越过间隙落向远端岛屿，
+    // 不能用首次射线出口截断；直接搜索距离当前点最近的合法起跳-落点对（零堆分配）。
+    internal static Vector2 ProjectDisjointMultiPartRadialKnockback(
+        Vector2 p,
+        Vector2 origin,
+        Vector2 currentDir,
+        float pushDist,
+        in ArenaBounds arena,
+        float margin)
+    {
+        if (arena.SignedDistanceInside(p, applyPlayerInset: false, extraMargin: margin) >= 0f
+            && arena.SignedDistanceInside(p + (currentDir * pushDist), applyPlayerInset: false, extraMargin: margin) >= 0f)
+            return p;
+
+        var bestPos = origin;
+        var bestDistSq = float.PositiveInfinity;
+        var found = false;
+        const int angleSteps = 32;
+        const int radialSteps = 8;
+
+        for (var ri = 0; ri < radialSteps; ri++)
+        {
+            var r = 1.5f + (ri * 1.4f);
+            for (var ai = 0; ai < angleSteps; ai++)
+            {
+                var ang = ai * ((MathF.PI * 2f) / angleSteps);
+                var (sin, cos) = MathF.SinCos(ang);
+                var dir = new Vector2(sin, cos);
+                var launch = origin + (dir * r);
+                if (arena.SignedDistanceInside(launch, applyPlayerInset: false, extraMargin: margin) < 0f)
+                    continue;
+                if (arena.SignedDistanceInside(launch + (dir * pushDist), applyPlayerInset: false, extraMargin: margin) < 0f)
+                    continue;
+
+                var dSq = Vector2.DistanceSquared(p, launch);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestPos = launch;
+                    found = true;
+                }
+            }
+        }
+
+        return found ? bestPos : origin;
     }
 
     internal static float ComputeRaycastMaxDistance(in ArenaBounds arena, Vector2 sourceOrigin, float pushDist)
@@ -1421,20 +1474,31 @@ public readonly struct HazardPrimitive
                 : p - ((delta / distFromOrigin) * pullDist);
             return effectiveArena.SignedDistanceInside(landing, applyPlayerInset: false);
         }
-        var maxRayDist = ComputeRaycastMaxDistance(in effectiveArena, sourceOrigin, pushDist);
         if (distFromOrigin < 1e-5f)
         {
             var worst = float.PositiveInfinity;
             Span<Vector2> dirs = [new(1f, 0f), new(-1f, 0f), new(0f, 1f), new(0f, -1f)];
+            var isDisjoint = IsDisjointMultiPartArena(in effectiveArena);
+            var maxRayDistZero = isDisjoint ? 0f : ComputeRaycastMaxDistance(in effectiveArena, sourceOrigin, pushDist);
             for (var i = 0; i < dirs.Length; i++)
             {
-                if (effectiveArena.TryRaycastExit(sourceOrigin, dirs[i], maxRayDist, out var exitD, out _, applyPlayerInset: false))
+                if (isDisjoint)
+                {
+                    worst = MathF.Min(worst, effectiveArena.SignedDistanceInside(sourceOrigin + (dirs[i] * pushDist), applyPlayerInset: false));
+                }
+                else if (effectiveArena.TryRaycastExit(sourceOrigin, dirs[i], maxRayDistZero, out var exitD, out _, applyPlayerInset: false))
+                {
                     worst = MathF.Min(worst, exitD - pushDist);
+                }
             }
             return float.IsFinite(worst) ? worst : -pushDist;
         }
 
         var dir = delta / distFromOrigin;
+        if (IsDisjointMultiPartArena(in effectiveArena))
+            return effectiveArena.SignedDistanceInside(p + (dir * pushDist), applyPlayerInset: false);
+
+        var maxRayDist = ComputeRaycastMaxDistance(in effectiveArena, sourceOrigin, pushDist);
         if (!effectiveArena.TryRaycastExit(sourceOrigin, dir, maxRayDist, out var exitDist, out _, applyPlayerInset: false))
             return effectiveArena.SignedDistanceInside(p + (dir * pushDist), applyPlayerInset: false);
         return (exitDist - pushDist) - distFromOrigin;
