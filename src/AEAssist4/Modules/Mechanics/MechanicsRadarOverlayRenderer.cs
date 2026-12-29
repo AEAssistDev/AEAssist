@@ -50,6 +50,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     private readonly ILocalization? _localization;
     private readonly HudEditModeService? _hudEditMode;
     private readonly IDalamudPluginInterface? _pluginInterface;
+    private readonly MechanicsPluginConflictGuard? _conflictGuard;
 
     private string? _cachedTitleBase;
     private string _cachedWindowTitle = "Tactical Radar###ae4_mechanics_radar";
@@ -66,7 +67,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         HudEditModeService? hudEditMode = null,
         IDalamudPluginInterface? pluginInterface = null,
         IMemApiDuty? duty = null,
-        IMemApiAura? aura = null)
+        IMemApiAura? aura = null,
+        MechanicsPluginConflictGuard? conflictGuard = null)
     {
         _combat = combat;
         _configuration = configuration;
@@ -77,6 +79,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         _localization = localization;
         _hudEditMode = hudEditMode;
         _pluginInterface = pluginInterface;
+        _conflictGuard = conflictGuard;
         if (_hudEditMode is not null)
             _hudEditMode.ResetAllRequested += OnHudEditResetAll;
     }
@@ -155,6 +158,9 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     /// <inheritdoc />
     public void Draw()
     {
+        if (_conflictGuard?.EnforceAutoDisableIfBlocked(_configuration) == true)
+            return;
+
         if (_configuration.ShouldDisableInPvp(_combat.IsPvpArea))
             return;
 
@@ -740,7 +746,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
             hoverColor: isAutoMoveRunning ? UiColors.IslandPaused : UiColors.IslandRunning);
         UiTooltip.ForLast(toggleHint);
 
-        if (clicked && !clickThrough)
+        if (clicked && !clickThrough && _conflictGuard?.IsBlocked != true)
         {
             ToggleAutoMove(settings);
             settings.Normalize();
