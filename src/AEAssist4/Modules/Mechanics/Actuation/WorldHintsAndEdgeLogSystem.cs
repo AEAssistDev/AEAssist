@@ -161,7 +161,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
         long tankBusterLeadMs,
         IReadOnlySet<uint>? skipDashSafetyActionIds = null,
         bool inPostManualTeleportWindow = false,
-        bool allowPartyStackTeleport = true)
+        bool allowPartyStackTeleport = true,
+        bool autoWalking = false)
     {
         var nowSec = perception.NowSec;
         var nowMs = perception.NowMs;
@@ -543,6 +544,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
             IsTurretMode = objective.IsTurretMode,
             EffectiveMoveSpeedYalmsPerSec = objective.MoveSpeedYalmsPerSec,
             RecommendedTeleportAllyObjectId = recAllyId,
+            IsAutoStackApproach = partyStack && teleportSafe && autoWalking,
             TeleportGainYalms = teleportGain,
             IsTeleportLandingSafe = teleportSafe,
             HasActiveStationAnchor = hasStationAnchor,

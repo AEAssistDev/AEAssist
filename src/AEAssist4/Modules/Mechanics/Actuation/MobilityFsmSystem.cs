@@ -379,7 +379,10 @@ internal static class MobilityFsmSystem
         var ponrMs = planned.IsSurvivalMandatory ? nowMs : checked(nowMs + 800L);
         var deadlineMs = planned.IsSurvivalMandatory ? checked(nowMs + 1_500L) : checked(nowMs + 2_000L);
         if (stackDash)
+        {
             deadlineMs = nowMs + (long)(MathF.Min(2f, stackWindowSec) * 1000f);
+            ponrMs = Math.Min(ponrMs, deadlineMs);
+        }
         var minReserve = hasMatchingLease
             ? objective.ActiveMobilityLease.MinChargesToReserve
             : (hasSpec ? abilitySpec.DefaultMinReserveCharges : (byte)0);

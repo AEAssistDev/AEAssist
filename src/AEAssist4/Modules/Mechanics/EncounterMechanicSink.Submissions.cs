@@ -129,13 +129,23 @@ public sealed partial class EncounterMechanicSink
 
     private void SetGoalCore(in GoalHintSpec goal)
     {
-        // Preserve normal goal selection, but only authorize a dash for an unambiguous stack.
+        // Walk immediately. Let staggered group markers arrive before authorizing an ally dash.
+        const float stackConfirmationSec = 0.2f;
         var submittedPartyStack = goal.IsPartyStack && goal.Kind == GoalHintKind.StackOnAlly
             && goal.IsMandatory && goal.TargetEntityId != 0UL
             && (goal.TargetPartyMask.IsEmpty || goal.TargetPartyMask == PartyBitMask.All8)
-            && goal.StartSec <= _nowSec && float.IsFinite(goal.EndSec) && goal.EndSec > _nowSec;
+            && float.IsFinite(goal.EndSec) && goal.EndSec > _nowSec;
+        // Block generic teleport scoring even if clock translation rounds the start into the next frame.
         HasPartyStackSubmission |= submittedPartyStack;
-        var isPartyStack = submittedPartyStack && !HasGoal && _slotAssignmentCount == 0
+        // A delayed event may already be older than the confirmation window on its first frame.
+        if (submittedPartyStack && goal.TargetEntityId != _observedPartyStackTarget)
+        {
+            _observedPartyStackTarget = goal.TargetEntityId;
+            _partyStackFirstSeenSec = _nowSec;
+        }
+        var isPartyStack = submittedPartyStack && float.IsFinite(goal.StartSec)
+            && _nowSec >= MathF.Max(_partyStackFirstSeenSec, goal.StartSec) + stackConfirmationSec
+            && !HasGoal && _slotAssignmentCount == 0
             && (_partySoakHintCount == 0 || (_partySoakHintCount == 1 && ActiveStackGoalTargetId == goal.TargetEntityId));
         HasGoal = true;
         GoalIsMandatory = goal.IsMandatory;

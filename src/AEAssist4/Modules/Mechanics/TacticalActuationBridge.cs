@@ -561,7 +561,10 @@ public sealed class TacticalActuationBridge
                 5_000L,
                 null,
                 inPostManualTeleportWindow: inPostManualTeleportWindow,
-                allowPartyStackTeleport: settings.MobilityPolicy != MobilityExecutionPolicy.Disabled && !isCombatStopped && !isCombatPaused);
+                allowPartyStackTeleport: settings.MobilityPolicy != MobilityExecutionPolicy.Disabled && !isCombatStopped && !isCombatPaused
+                    && (!objective.EffectiveGoal.IsPartyStack || _movementArbiter?.HasLiveManualInput() != true),
+                autoWalking: LatestMicroRequest.IsActive && _movementArbiter is
+                    { Owner: MovementOwner.MicroSolver, IsAutoDriving: true, LastDecision.LocalMovementActive: true });
 
             if (!_probesRegistered)
             {
