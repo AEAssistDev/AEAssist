@@ -299,6 +299,16 @@ internal static class WalkAndFacingArbiterSystem
             // 仅对无危险平静身位/贴近/软漂移保持冻结。
             if (objective.IsMovementCancellingChannelActive && !isNonHazardApproachOrDrift && willMoveThisFrame)
                 microRequest = microRequest with { AllowEmergencyBreak = true };
+            if (microRequest.IsActive && !microRequest.AllowEmergencyBreak
+                && objective.IsTurretMode && objective.IsCasting
+                && gate.EffectiveSpecialMode != WorldSpecialMode.Freezing
+                && (domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(playerXZ))
+                && CanFinishCastBeforeWalk(objective.PlayerState, in result, activeHazards, nowSec,
+                    safetyMarginYalms + solveOut.EffectiveExtraClearanceYalms, in latencyBudget))
+            {
+                // Keep ownership so the arbiter stops a walk left over from the previous frame.
+                microRequest = microRequest with { IsActive = false, AllowMoveWhileCasting = false, HoldPosition = true };
+            }
             return microRequest;
         }
 
@@ -343,6 +353,32 @@ internal static class WalkAndFacingArbiterSystem
         }
 
         return MicroMovementRequest.None;
+    }
+
+    private static bool CanFinishCastBeforeWalk(
+        in SolverPlayerState player, in SolverResult result, ReadOnlySpan<HazardPrimitive> hazards,
+        float nowSec, float margin, in LatencyBudgetModel latencyBudget)
+    {
+        var remaining = player.RemainingCastSec;
+        if (!player.SlidecastWindowActive || !(remaining > 0f) || !(player.CurrentCastTotalSec >= remaining)
+            || !(player.MoveSpeedYalmsPerSec > 0f) || result.SlidecastStepsPlanned > 1
+            || !(result.SlackToDeadlineSec > remaining) || !(result.TimeUntilMandatoryMoveSec > remaining))
+            return false;
+
+        // Spend only the gap after the cast. Longer routes still need the slidecast window.
+        var stopMargin = MathF.Max(player.StopFlushMarginSec, MovementArbiter.DefaultStopFlushMarginMs * 0.001f);
+        var gap = player.EffectiveGcdSec - player.CurrentCastTotalSec - stopMargin;
+        var distance = MathF.Max(result.PathLengthYalms, Vector2.Distance(player.Position, result.TargetPoint));
+        var travel = MathF.Max(result.EstimatedTravelSec, distance / player.MoveSpeedYalmsPerSec);
+        if (!(travel <= gap))
+            return false;
+
+        // Solver slack already includes travel. Check fresh hazards independently through arrival.
+        var exitMargin = latencyBudget.ComputeExitMarginSec(willStopAtGoal: true);
+        if (result.EarliestThreatSec <= nowSec + remaining + travel + exitMargin)
+            return false;
+        return !CombatObjectiveBuilder.IsPointInsideAnyHazard(hazards, player.Position, nowSec, margin,
+            horizonSec: remaining + travel, snapshotCushionSec: exitMargin);
     }
 
     private static bool IsIdleCorridorFloorConflict(in WalkableDomain domain, Vector2 playerXZ, float nowSec) =>
