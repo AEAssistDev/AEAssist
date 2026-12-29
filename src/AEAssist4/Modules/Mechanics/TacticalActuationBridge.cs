@@ -556,10 +556,10 @@ public sealed class TacticalActuationBridge
                 takeoverActive,
                 isNonHazardApproachOrDrift,
                 stationDisplacedDurationMs,
-                Math.Max(3_000L, _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs),
-                Math.Max(5_000L, _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs),
-                Math.Max(5_000L, _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs),
-                _configuration.CombatRoutine.BossModSkipDashSafetyActionIds,
+                3_000L,
+                5_000L,
+                5_000L,
+                null,
                 inPostManualTeleportWindow: inPostManualTeleportWindow);
 
             if (!_probesRegistered)

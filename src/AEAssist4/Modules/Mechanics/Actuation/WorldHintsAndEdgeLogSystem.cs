@@ -320,7 +320,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
         }
 
         // 与执行门 ValidateActionLive / ProbeIsDashSafe 同源同视界（1.5s）计算单帧突进/定距位移/后跳安全性，
-        // 避免内置机制激活时 WorldHints.IsDashSafe 恒为 null 导致全职业突进误提交后被 sched.bmr.dash_blocked 拦截。
+        // 避免内置机制激活时 WorldHints.IsDashSafe 恒为 null 导致全职业突进误提交后被 sched.mechanic.dash_blocked 拦截。
         bool? isDashSafe = null;
         bool? isFixedDashSafe = null;
         bool? isBackdashSafe = null;

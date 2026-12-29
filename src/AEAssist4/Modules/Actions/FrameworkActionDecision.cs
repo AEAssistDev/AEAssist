@@ -24,6 +24,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint PelotonStatusId = 1199;
     internal const uint ArmsLengthId = 7548;
     internal const uint SurecastId = 7559;
+    internal const long DefaultKnockbackLeadMs = 3_000L;
     internal const float AntiKnockbackConfirmWindowSec = 1.2f;
     private const float AntiKnockbackInFlightCooldownFloorMs = 117_000f;
     private const long AntiKnockbackInFlightHistoryWindowMs = 2_000L;
@@ -369,9 +370,6 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return false;
         }
 
-        if (settings.EffectiveBossModKnockbackLeadMs <= (long)MathF.Ceiling(AntiKnockbackConfirmWindowSec * 1000f))
-            return false;
-
         if (frame.Encounter is not { DutyState: DutyState.InProgress, InCombat: true, IsPvp: false }
             || frame.Player is not { InCombat: true, IsDead: false, Role: var role })
         {
@@ -431,7 +429,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
 
         var now = frame.Header.SampledAtMs;
         var remainingMs = impactAtMs - now;
-        if (now < _antiKnockbackRetryAtMs || remainingMs <= AntiKnockbackApplicationMarginMs || remainingMs > settings.EffectiveBossModKnockbackLeadMs)
+        if (now < _antiKnockbackRetryAtMs || remainingMs <= AntiKnockbackApplicationMarginMs || remainingMs > DefaultKnockbackLeadMs)
             return null;
 
         if (frame.Encounter is not { DutyState: DutyState.InProgress, InCombat: true, IsPvp: false }

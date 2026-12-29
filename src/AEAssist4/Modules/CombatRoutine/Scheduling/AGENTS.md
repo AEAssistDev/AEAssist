@@ -14,9 +14,9 @@
 - `IActionExecutionHost` / `IManualActionExecutionHost` / `IExactActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`、`ExecutionWindowGates`、`CombatActionToggleGate`。
 - `FacingGateEvaluator` — 预检与提交门共享 `FacingGate` 弧/锁向与可能朝向；未知回退 `SuppressTargetFacingActions`，外部/手操背对阻断。
 - `ManualActionQueue` / `HotbarPressSequence` — 插队容量 4；GCD 每 `140ms` 续播。
-- `DamageMarkerTracker` / `IncomingDamageMitigation` — 合并读条/BossMod/时间轴减伤；`mit.*` 已接管不重复响应；阶段 `Knockback` 回填 `KnockbackAtMs`。
+- `DamageMarkerTracker` / `IncomingDamageMitigation` — 合并读条/世界提示/时间轴减伤；`mit.*` 已接管不重复响应；阶段 `Knockback` 回填 `KnockbackAtMs`。
 - `AttemptLedger` / `GcdCycleTracker` / `ActionConfirmationRules` — attempt 生命周期、GCD 周期与三段式确认。
-- `BossModRebornIpc` / `BossModRebornReflectionFallback` / `MovementActionCatalog` — 非 PvP 帧经 `ICallGateSubscriber` 读 `BossModReborn.*`（IPC V2 优先）/`BossMod.*` 的 `Movement`/`Hints`/`Timeline`/`HasActiveModule`；状态优先 `AI.IsEnabled`/`AI.IsMovementPaused`，回退 `Config.Get`、反射探测与 `Presets.GetActive`；无 Preset 时经 `Config.SetTemporary` 桥接身位，兼容未修改 BMR 临时让权、热病强断与 `ActionManagerEx` 兜底。
+- `MovementActionCatalog` — 位移技能几何参数、路径安全与距离上限目录。
 - 契约与诊断：`ICombatRoutineService`、`CombatRoutineOverviewState`、`ICombatRoutineHost`、`CombatRoutineSnapshot`、`SchedulerDiagnostics`。
 
 ## 每帧顺序与优先级

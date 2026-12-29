@@ -704,8 +704,8 @@ public sealed class CombatScheduler
 
     public void InterruptPlan(long nowMs) => _plan.Interrupt(nowMs);
 
-    internal void SetCastSettleHold(bool castSettleHold, bool bossModHoldCasts)
-        => _diagnostics.SetCastSettleHoldOnly(castSettleHold && !bossModHoldCasts);
+    internal void SetCastSettleHold(bool castSettleHold, bool worldHoldCasts)
+        => _diagnostics.SetCastSettleHoldOnly(castSettleHold && !worldHoldCasts);
 
     internal void NotifyCastCancelled(CastCancelReason reason, uint actionId, ulong targetObjectId, long nowMs,
         in CombatFrame frame, IRotationCallbackHost? rotation, bool deliver)
@@ -2494,9 +2494,7 @@ public sealed class CombatScheduler
             allowDuty ? IncomingDamageMitigation.PhantomLeadMs : IncomingDamageMitigation.LeadMs,
             hostState.RaidwideAtMs, hostState.TankBusterAtMs,
             allowTankBuster ? IncomingDamageMitigation.TankBusterLeadMs : (allowDuty ? IncomingDamageMitigation.PhantomLeadMs : IncomingDamageMitigation.LeadMs),
-            hostState.TankBusterPlayersMask,
-            allowDuty ? null : _settings?.EffectiveBossModRaidwideLeadMs,
-            allowDuty && !allowTankBuster ? null : _settings?.EffectiveBossModTankbusterLeadMs);
+            hostState.TankBusterPlayersMask);
         var aoeFirst = aoe is { } party && (tankBuster is not { } personal || party.Request.ImpactAtMs < personal.Request.ImpactAtMs);
         return ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? aoe : tankBuster, allowAoe, allowTankBuster, allowDuty, castGate)
             ?? ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? tankBuster : aoe, allowAoe, allowTankBuster, allowDuty, castGate)
@@ -2514,14 +2512,7 @@ public sealed class CombatScheduler
             ? allowTankBuster && (request.TargetObjectId == frame.Player.ObjectId || rotation?.IncludePartyTankBusterTargets == true)
             : allowAoe;
         var rotationLeadMs = tankBuster ? IncomingDamageMitigation.TankBusterLeadMs : IncomingDamageMitigation.LeadMs;
-        var configuredBmrLeadMs = tankBuster
-            ? _settings?.EffectiveBossModTankbusterLeadMs
-            : _settings?.EffectiveBossModRaidwideLeadMs;
-        var effectiveRotationLeadMs = incoming.Source == (tankBuster ? MitigationHintSource.BossModTankBuster : MitigationHintSource.BossModRaidwide)
-            && configuredBmrLeadMs is { } bmrLead
-            ? Math.Max(rotationLeadMs, bmrLead)
-            : rotationLeadMs;
-        if (allowRotation && rotation is not null && request.ImpactAtMs - frame.Header.SampledAtMs <= effectiveRotationLeadMs)
+        if (allowRotation && rotation is not null && request.ImpactAtMs - frame.Header.SampledAtMs <= rotationLeadMs)
         {
             // 本地玩家会受到这次命中时才预测；预测值随请求交给循环，供其判断是否需要补盾/无敌。
             if (_damageForecast is not null && (request.TargetObjectId == 0 || request.TargetObjectId == frame.Player.ObjectId)
@@ -3688,8 +3679,8 @@ public sealed class CombatScheduler
     {
         MitigationHintSource.EnemyCast => "EnemyCast",
         MitigationHintSource.DamageMarker => "DamageMarker",
-        MitigationHintSource.BossModRaidwide => "BossModRaidwide",
-        MitigationHintSource.BossModTankBuster => "BossModTankBuster",
+        MitigationHintSource.WorldRaidwide => "WorldRaidwide",
+        MitigationHintSource.WorldTankBuster => "WorldTankBuster",
         MitigationHintSource.TimelineEvent => "TimelineEvent",
         MitigationHintSource.BossCast => "BossCast",
         _ => "Unknown",

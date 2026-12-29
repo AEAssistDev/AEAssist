@@ -33,7 +33,7 @@ public enum CastCancelReason : byte
     /// <summary>复活读条期间目标已存活或已有待确认复活状态（148/1140）。</summary>
     DuplicateRaise,
     /// <summary>外部机制强断或停手抑制取消读条。</summary>
-    BossModForceCancelCast,
+    MechanicForceCancelCast,
     /// <summary>手动取消或其他未知原因取消读条。</summary>
     ManualOrOther
 }
@@ -45,7 +45,7 @@ public readonly record struct CastCancelVerdict(
     ulong TargetObjectId,
     long AtMs);
 
-// 新读条被 BMR 走位信号、强断读条提示、最长读条时限或断条防抖窗暂缓。
+// 新读条被机制走位信号、强断读条提示、最长读条时限或断条防抖窗暂缓。
 internal readonly record struct CastBlockVerdict(ActionCatalogKey ActionKey, uint? ActualId, long CastTimeMs,
     long? MaxCastTimeMs, bool Movement, long AtMs, bool ForceCancelCast = false, bool CastSettleHold = false);
 

@@ -1,5 +1,4 @@
 using AEAssist4.Automation;
-using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Automation;
 using AEAssist4.SystemData;
 
@@ -55,16 +54,6 @@ internal static class ModuleSearchItems
             "config.waymark_peers_enabled", "config.waymark_peers_auto_query_on_duty_start");
         catalog.Add("system", SystemDataModule.TabSystem, "config.storage_section", "config.storage_override_label");
         catalog.Add("system", SystemDataModule.TabOnlineData, "online_data.recordings", "online_data.record_enemy_aoes");
-
-        catalog.Add("integrations", 0, "integrations.tab_bmr", "actions.bmr_enabled", "integrations.bmr_preset_positional",
-            "actions.bmr_raidwide_lead", "actions.bmr_tankbuster_lead", "actions.bmr_knockback_lead",
-            "actions.bmr_manual_dash_safety", "actions.bmr_skip_dash_safety_section");
-        if (catalog.Client?.CurrentJob is { } job)
-        {
-            foreach (var spec in MovementActionCatalog.ForJob(job))
-                catalog.AddItem("integrations", 0, "actions.bmr_skip_dash_safety_section", ActionKey(spec.ActionId),
-                    keywords: catalog.Data?.GetActionName(spec.ActionId));
-        }
 
         RegisterAutomation(catalog);
     }
