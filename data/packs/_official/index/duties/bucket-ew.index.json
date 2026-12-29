@@ -339,14 +339,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d05origenics/scripts",
-      "sha256": "b5c661a9f6079ff7755aff4feb3dbb38be093a6e75aca0612e3a129aa96bc79c",
+      "sha256": "37d60f706924936ead6d34321fedbace464c51e0e40abbeb15b9b7bfa33bef3d",
       "sourceId": "_official",
       "territoryId": 1208,
       "scriptDirectory": "duties/d05origenics/scripts",
       "files": [
         {
           "path": "duties/d05origenics/scripts/D05OrigenicsEncounterScript.cs",
-          "sha256": "99ec4f2c85cebd4ccd32f53f9efa2bb2e0f30f99227d5c2ca89225e5731eee5a"
+          "sha256": "4da2905a51610264e39445a6666c758087e51db89554c74df6b7f31626fe7719"
         }
       ]
     },

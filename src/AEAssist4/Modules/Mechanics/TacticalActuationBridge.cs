@@ -688,7 +688,7 @@ public sealed class TacticalActuationBridge
                 playerState.HasObservedAntiKnockbackImmunity,
                 playerState.AntiKnockbackImmunityRemainingSec,
                 kbRemSec,
-                latencyBufferSec: 0f);
+                latencyBufferSec: 0.30f);
             if (state != KnockbackImmunityState.ImmuneCovered)
                 return true;
         }
