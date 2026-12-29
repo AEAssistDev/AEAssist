@@ -37,6 +37,12 @@
         },
         {
           "phaseId": "p4",
+          "offsetMs": 0,
+          "tag": "ex75_p4_naught_hunts_sprint_default",
+          "isMandatory": true
+        },
+        {
+          "phaseId": "p4",
           "offsetMs": 21300,
           "tag": "ex75_p4_passage_sprint_default",
           "isMandatory": false
@@ -47,6 +53,43 @@
           "id": "ex75_p1_meltdown_center_stack",
           "phaseId": "p1",
           "resolveOffsetMs": 44500,
+          "preMoveLeadMs": 5500,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.2,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [
+            50040,
+            50041,
+            50042
+          ],
+          "assignments": [
+            {
+              "roles": [
+                "MT",
+                "ST",
+                "H1",
+                "H2",
+                "D1",
+                "D2",
+                "D3",
+                "D4"
+              ],
+              "anchor": {
+                "frame": "ArenaCenter",
+                "x": 0,
+                "z": 0,
+                "toleranceYalms": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "ex75_p3_meltdown_center_stack",
+          "phaseId": "p3",
+          "resolveOffsetMs": 117900,
           "preMoveLeadMs": 5500,
           "hardCommitLeadMs": 1500,
           "holdAfterResolveMs": 400,
@@ -158,6 +201,12 @@
         },
         {
           "phaseId": "p4",
+          "offsetMs": 0,
+          "tag": "ex75_p4_naught_hunts_sprint_game8",
+          "isMandatory": true
+        },
+        {
+          "phaseId": "p4",
           "offsetMs": 21300,
           "tag": "ex75_p4_passage_sprint_game8",
           "isMandatory": false
@@ -168,6 +217,43 @@
           "id": "ex75_p1_meltdown_center_stack",
           "phaseId": "p1",
           "resolveOffsetMs": 44500,
+          "preMoveLeadMs": 5500,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.2,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [
+            50040,
+            50041,
+            50042
+          ],
+          "assignments": [
+            {
+              "roles": [
+                "MT",
+                "ST",
+                "H1",
+                "H2",
+                "D1",
+                "D2",
+                "D3",
+                "D4"
+              ],
+              "anchor": {
+                "frame": "ArenaCenter",
+                "x": 0,
+                "z": 0,
+                "toleranceYalms": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "ex75_p3_meltdown_center_stack",
+          "phaseId": "p3",
+          "resolveOffsetMs": 117900,
           "preMoveLeadMs": 5500,
           "hardCommitLeadMs": 1500,
           "holdAfterResolveMs": 400,
@@ -279,6 +365,12 @@
         },
         {
           "phaseId": "p4",
+          "offsetMs": 0,
+          "tag": "ex75_p4_naught_hunts_sprint_cn_moogle",
+          "isMandatory": true
+        },
+        {
+          "phaseId": "p4",
           "offsetMs": 21300,
           "tag": "ex75_p4_passage_sprint_cn_moogle",
           "isMandatory": false
@@ -289,6 +381,43 @@
           "id": "ex75_p1_meltdown_center_stack",
           "phaseId": "p1",
           "resolveOffsetMs": 44500,
+          "preMoveLeadMs": 5500,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.2,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [
+            50040,
+            50041,
+            50042
+          ],
+          "assignments": [
+            {
+              "roles": [
+                "MT",
+                "ST",
+                "H1",
+                "H2",
+                "D1",
+                "D2",
+                "D3",
+                "D4"
+              ],
+              "anchor": {
+                "frame": "ArenaCenter",
+                "x": 0,
+                "z": 0,
+                "toleranceYalms": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "ex75_p3_meltdown_center_stack",
+          "phaseId": "p3",
+          "resolveOffsetMs": 117900,
           "preMoveLeadMs": 5500,
           "hardCommitLeadMs": 1500,
           "holdAfterResolveMs": 400,

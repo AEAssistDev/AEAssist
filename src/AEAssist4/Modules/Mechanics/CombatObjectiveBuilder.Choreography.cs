@@ -143,7 +143,8 @@ public sealed partial class CombatObjectiveBuilder
             in choreoInput,
             in domain,
             activeHazards,
-            activeActionIds[..activeActionCount]);
+            activeActionIds[..activeActionCount],
+            sink.FutureHazards);
 
         if (choreography.Stage == ChoreographyStage.HardCommit)
         {

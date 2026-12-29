@@ -41,7 +41,13 @@ public sealed partial class HybridAvoidanceSolver
         return bonus;
     }
 
-    private static void EvaluateRelaxationTriggers(
+    private bool _relaxSuppressOuterRim;
+    private GoalKind _relaxGoalKind;
+    private Vector2 _relaxGoalTarget;
+    private bool _relaxHasSoftDriftOuterTarget;
+    private Vector2 _relaxSoftDriftCenter;
+
+    private void EvaluateRelaxationTriggers(
         in SolverResult res,
         in SolverPlayerState player,
         in GoalSpec legacyGoal,
@@ -57,6 +63,32 @@ public sealed partial class HybridAvoidanceSolver
         out bool abandonedAnchor,
         out bool tightDeadline)
     {
+        _relaxSuppressOuterRim = false;
+        _relaxGoalKind = legacyGoal.Kind;
+        _relaxGoalTarget = legacyGoal.TargetPosition;
+        if (legacyGoal.Kind == GoalKind.StayOutside)
+            _relaxSuppressOuterRim = true;
+        if (useLayeredObjective && !hardConstraints.IsEmpty)
+        {
+            var primary = hardConstraints.PrimaryGoal;
+            if (primary.Kind != GoalKind.None)
+            {
+                _relaxGoalKind = primary.Kind;
+                _relaxGoalTarget = primary.TargetPosition;
+                if (primary.Kind == GoalKind.StayOutside)
+                    _relaxSuppressOuterRim = true;
+            }
+        }
+        if (combatValue.IsActive && combatValue.ValueZones.TryGetSoftDriftZone(out var sdZone))
+        {
+            _relaxHasSoftDriftOuterTarget = true;
+            _relaxSoftDriftCenter = sdZone.CenterXZ;
+        }
+        else
+        {
+            _relaxHasSoftDriftOuterTarget = false;
+            _relaxSoftDriftCenter = Vector2.Zero;
+        }
         abandonedHard = useLayeredObjective
             ? !hardConstraints.IsAllSatisfiedAt(res.TargetPoint, player.HasActiveStationAnchor, nowSec)
             : (legacyGoal.Kind is GoalKind.SoakDisk or GoalKind.SoakCorridor or GoalKind.StayOutside && !legacyGoal.IsSatisfiedAt(res.TargetPoint, player.HasActiveStationAnchor));
@@ -101,15 +133,56 @@ public sealed partial class HybridAvoidanceSolver
             || (!curAbandonedAnchor && candAbandonedAnchor)
             || (!curTightDeadline && candTightDeadline);
 
-    private static bool RegressesIntoOuterRimSliver(in WalkableDomain domain, Vector2 currentTarget, Vector2 candidateTarget)
+    private bool RegressesIntoOuterRimSliver(in WalkableDomain domain, Vector2 currentTarget, Vector2 candidateTarget)
     {
-        if (domain.Arena.IsUnbounded)
+        if (domain.Arena.IsUnbounded || IsRelaxationOuterRimAllowed(in domain))
             return false;
         var candEdgeDist = domain.Arena.SignedDistanceInside(candidateTarget, applyPlayerInset: true);
         if (candEdgeDist >= DetourRelaxMinRimClearanceYalms)
             return false;
         var currentEdgeDist = domain.Arena.SignedDistanceInside(currentTarget, applyPlayerInset: true);
         return candEdgeDist < currentEdgeDist - DetourRelaxRimRegressionToleranceYalms;
+    }
+
+    /// <summary>供测试及调用方显式校验外圈窄带退化判定（活跃追踪波或外圈目标生效时允许贴边绕行）。</summary>
+    internal static bool RegressesIntoOuterRimSliver(
+        in WalkableDomain domain,
+        Vector2 currentTarget,
+        Vector2 candidateTarget,
+        in GoalSpec legacyGoal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        bool hasTrailingWaveHazard = false)
+    {
+        if (domain.Arena.IsUnbounded
+            || hasTrailingWaveHazard
+            || MultiWaveLookahead.ShouldSuppressOuterRimAvoidance(in domain, in legacyGoal, in hardConstraints, in combatValue, useLayeredObjective))
+        {
+            return false;
+        }
+        var candEdgeDist = domain.Arena.SignedDistanceInside(candidateTarget, applyPlayerInset: true);
+        if (candEdgeDist >= DetourRelaxMinRimClearanceYalms)
+            return false;
+        var currentEdgeDist = domain.Arena.SignedDistanceInside(currentTarget, applyPlayerInset: true);
+        return candEdgeDist < currentEdgeDist - DetourRelaxRimRegressionToleranceYalms;
+    }
+
+    private bool IsRelaxationOuterRimAllowed(in WalkableDomain domain)
+    {
+        if (_relaxSuppressOuterRim)
+            return true;
+        if (_relaxGoalKind is GoalKind.PointAnchor or GoalKind.SoakDisk or GoalKind.SoakCorridor
+            && domain.Arena.SignedDistanceInside(_relaxGoalTarget, applyPlayerInset: true) < MultiWaveLookahead.OuterRimGoalSuppressMarginYalms)
+        {
+            return true;
+        }
+        if (_relaxHasSoftDriftOuterTarget
+            && domain.Arena.SignedDistanceInside(_relaxSoftDriftCenter, applyPlayerInset: true) < MultiWaveLookahead.OuterRimGoalSuppressMarginYalms)
+        {
+            return true;
+        }
+        return false;
     }
 
     private static bool IsContinuingSoakPullIn(

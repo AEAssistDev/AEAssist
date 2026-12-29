@@ -365,6 +365,21 @@ public sealed class StackWithCastComponent : EncounterComponent
         var slots = default(SlotCandidateBuffer8);
         var slotAllowed = allowedMask;
         var earliestEndSec = float.PositiveInfinity;
+
+        var lpMask0 = PartyPositionMask.None;
+        var lpMask1 = PartyPositionMask.None;
+        if (validCount == 2)
+        {
+            if (world.TryFindActor(stackTargetIds[0], out var carrier0))
+                lpMask0 = ResolveLightPartyMask(carrier0.PartyPosition);
+            if (world.TryFindActor(stackTargetIds[1], out var carrier1))
+                lpMask1 = ResolveLightPartyMask(carrier1.PartyPosition);
+        }
+        var hasOppositeLightParties = validCount == 2
+            && lpMask0 != PartyPositionMask.None
+            && lpMask1 != PartyPositionMask.None
+            && lpMask0 != lpMask1;
+
         for (var v = 0; v < validCount; v++)
         {
             ref readonly var s = ref _stacks[validIndices[v]];
@@ -378,10 +393,24 @@ public sealed class StackWithCastComponent : EncounterComponent
                 SlotIndex = (byte)v,
                 AnchorXZ = stackTargetPos[v],
                 CoreRadiusYalms = goalRadius,
-                AllowedPositions = PartyPositionMask.All,
+                AllowedPositions = hasOppositeLightParties ? (v == 0 ? lpMask0 : lpMask1) : PartyPositionMask.All,
                 ForbiddenPartyMask = ForbiddenPlayers,
                 IsVitalSlot = true
             };
+        }
+
+        if (hasOppositeLightParties)
+        {
+            var selfLpMask = ResolveLightPartyMask(world.Player.PartyPosition);
+            if (selfLpMask != PartyPositionMask.None)
+            {
+                var oppIdx = lpMask0 == selfLpMask ? 1 : 0;
+                ref readonly var opp = ref _stacks[validIndices[oppIdx]];
+                var oppStart = MathF.Max(world.NowSec, opp.EndSec - 0.35f);
+                sink.SubmitHazard(HazardSpec.Circle(
+                    stackTargetPos[oppIdx], RadiusYalms, oppStart, opp.EndSec,
+                    HazardCertainty.DeterministicStatic, opp.TargetId, ActionId ^ unchecked((uint)opp.TargetId), dangerWeight: 2f, actionId: ActionId));
+            }
         }
 
         sink.SubmitSlotAssignment(new SlotAssignmentSpec
@@ -394,6 +423,18 @@ public sealed class StackWithCastComponent : EncounterComponent
             ResolveAtSec = earliestEndSec,
             AllowedPartyMask = slotAllowed
         });
+    }
+
+    private static PartyPositionMask ResolveLightPartyMask(PartyPosition pos)
+    {
+        if (pos == PartyPosition.None)
+            return PartyPositionMask.None;
+        var bit = pos.ToMask();
+        if ((ChoreographyParsing.Group1Mask & bit) != PartyPositionMask.None)
+            return ChoreographyParsing.Group1Mask;
+        if ((ChoreographyParsing.Group2Mask & bit) != PartyPositionMask.None)
+            return ChoreographyParsing.Group2Mask;
+        return PartyPositionMask.None;
     }
 
     private void RemoveByActor(ulong actorId)
