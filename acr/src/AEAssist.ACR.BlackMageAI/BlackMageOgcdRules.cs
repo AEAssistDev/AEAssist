@@ -1179,9 +1179,15 @@ internal static class BlackMageOgcdRules
         }
 
         if (ctx.Gauge.InAstralFire && ctx.Mp < FireMpCost * 2)
-            return SelfOgcd(Transpose);
+        {
+            var recoverPack = ctx.NeedsLowLevelAoeIceEntry;
+            if (recoverPack && (ctx.TransposePending || !ctx.CanTransposeIntoLowLevelAoeIce))
+                return ResolverResult.NoDecision;
+
+            return SelfOgcd(Transpose, allowIdle: recoverPack);
+        }
         if (ctx.Gauge.InUmbralIce && ctx.EffectiveIceMp >= 9_000)
-            return SelfOgcd(Transpose);
+            return SelfOgcd(Transpose, allowIdle: ctx.Aoe && ctx.Level >= FireIILevel);
 
         return ResolverResult.NoDecision;
     }
