@@ -48,7 +48,7 @@
 - **THEN** 不使用错误预报，记录原因并清除失效旧值；不从其他来源或旧根挑选相似预报，不影响原本合法的轴
 
 ### Requirement: 官方、远端托管与本地稿读写隔离
-宿主和编辑器 SHALL 保持官方原件只读，缓存落在可写区（时间轴/流程脚本缓存写用户 `Packs/.cache`）。编辑官方或托管资源默认产生独立本地稿，记录基包身份、版本及内容哈希。受管包更新（本地源目录安装核心；远端下载与 UI 未接，未验证）只替换托管原件，绑定失效的本地稿 SHALL 保留并停用，直至用户重新绑定并启用。显式自定义流程目录继续完全代替默认流程来源。
+宿主和编辑器 SHALL 保持官方原件只读，缓存落在可写区（时间轴/流程脚本缓存写用户 `Packs/.cache`）。独立编辑器（`AEAssist4.Studio` 与 `Timeline Studio`）及默认实采录制器的日常 WIP 写入 SHALL 落在独立可写工作区 `{DataRoot}/StudioWorkspace/`（由 `runtime-paths.json` schemaVersion=3 的 `studioWorkspaceDir` 传递，兼容读取 v2），不得直写 `Packs/_official` 或占用保留名 `local`；只有用户显式发布本地稿（`Packs/local/<draftId>/draft.json`，绑定基包版本与哈希且不自动授权）或导出受管内容包（校验通过并生成确定性 Pack v2 `pack.json` 或 `.zip`，拒绝 `_official` 与 `local`）时才进入内容包域。旧版 `Packs/local/{duties,timeline}` 自由目录 SHALL 经 `LegacyLocalPacksMigration` 非破坏迁移至 `StudioWorkspace/migrated-local/`，绝不误伤含 `draft.json` 的合法本地稿，也不再由运行时自动叠加加载。编辑官方或托管资源默认产生独立本地稿，记录基包身份、版本及内容哈希。受管包更新（本地源目录安装核心；远端下载与 UI 未接，未验证）只替换托管原件，绑定失效的本地稿 SHALL 保留并停用，直至用户重新绑定并启用。显式自定义流程目录继续完全代替默认流程来源。
 
 #### Scenario: 用户编辑后升级或卸载
 - **WHEN** 用户编辑远端托管资源并保存，随后更新或卸载该包

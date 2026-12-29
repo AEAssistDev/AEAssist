@@ -2185,21 +2185,25 @@ public sealed class TimelineSessionCoordinator : IDisposable
         [
             Path.Combine(_pluginConfigDirectory, "Timelines"),
             Path.Combine(_pluginConfigDirectory, "Duties"),
-            Path.Combine(_pluginConfigDirectory, "Packs", "local", "timeline"),
         ];
 
         List<string>? nonEmpty = null;
         for (var i = 0; i < legacyDirs.Length; i++)
         {
             if (DirectoryContainsFiles(legacyDirs[i]))
-                (nonEmpty ??= new List<string>(3)).Add(legacyDirs[i]);
+                (nonEmpty ??= new List<string>(4)).Add(legacyDirs[i]);
         }
+
+        var packsRoot = Path.Combine(_pluginConfigDirectory, "Packs");
+        var legacyLocalFolders = LegacyLocalPacksMigration.FindLegacyLocalFolders(packsRoot);
+        for (var i = 0; i < legacyLocalFolders.Count; i++)
+            (nonEmpty ??= new List<string>(4)).Add(legacyLocalFolders[i]);
 
         if (nonEmpty is { Count: > 0 })
         {
             CoreLogger.Warning(
-                $"Legacy or local timeline directories contain files that are not auto-loaded at runtime ({string.Join(", ", nonEmpty)}). " +
-                "Runtime loads timelines exclusively from the official content pack (Packs/_official).");
+                $"Legacy directories contain files that are not auto-loaded at runtime ({string.Join(", ", nonEmpty)}). " +
+                "Move working copies to StudioWorkspace and publish a draft or content pack via Studio for explicit authorization.");
         }
     }
 

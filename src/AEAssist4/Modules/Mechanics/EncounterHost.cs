@@ -2724,9 +2724,9 @@ public sealed class EncounterHost : IDisposable
         if (layout is null)
             return (null, null);
 
-        // 官方内容来自当前官方包的 duties/；用户本地可写层（录制、覆盖）落在 Packs/local/duties。
+        // 官方内容来自当前官方包的 duties/；默认不再回退加载未授权的 Packs/local/duties。
         // 显式 CustomDutiesDirectory 已在上方作为完全替代。
-        return (layout.OfficialDutiesDirectory, layout.LocalDutiesDirectory);
+        return (layout.OfficialDutiesDirectory, null);
     }
 
     /// <summary>
