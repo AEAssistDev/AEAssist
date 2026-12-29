@@ -316,7 +316,7 @@
       "id": "duties/bucket-arr",
       "expansion": "arr",
       "path": "index/duties/bucket-arr.index.json",
-      "sha256": "c3717030b59e973fd344c4223542c201fa38fe33f390965bf37cfd1f141ae402",
+      "sha256": "69f2f4174c798916af32ed2d36b65fb612cd0ad5fa2612488b2737e2f9001790",
       "entryCount": 84,
       "roles": [
         "encounterScript",
@@ -617,7 +617,7 @@
       "id": "duties/bucket-ew",
       "expansion": "ew",
       "path": "index/duties/bucket-ew.index.json",
-      "sha256": "f49c21e62cff05a3accb5378cc0e85cb296789408221c3fef1479d600f2772db",
+      "sha256": "8f4b777635d8516137b57f1b72057d3420f6b36babf2e8a5d5071e544b2eec4d",
       "entryCount": 93,
       "roles": [
         "encounterScript",
@@ -792,7 +792,7 @@
       "id": "duties/bucket-global",
       "expansion": "global",
       "path": "index/duties/bucket-global.index.json",
-      "sha256": "815d5a069a1f845b43ebd3da41fb875c885af1b046a8f9ef04fedf929eae38fc",
+      "sha256": "a3c398e25e1c276f9455f2c69dfa9341e96e9cb253e42c1aa6938e5dc1018b18",
       "entryCount": 12,
       "roles": [
         "encounterScript"
@@ -830,7 +830,7 @@
       "id": "duties/bucket-hw",
       "expansion": "hw",
       "path": "index/duties/bucket-hw.index.json",
-      "sha256": "71434046320ddccabb0d48a5bf301190ed9dc3f67402a50d0ed0581ca784873e",
+      "sha256": "5680fb134bb9bde8694d187dcbad8839f75c6a683493291577c00de86fff10b0",
       "entryCount": 78,
       "roles": [
         "encounterScript",
@@ -981,7 +981,7 @@
       "id": "duties/bucket-sb",
       "expansion": "sb",
       "path": "index/duties/bucket-sb.index.json",
-      "sha256": "1b90b58326b5e982fceca03b732a947b86c40407381e8cec743460809f0a11eb",
+      "sha256": "6b6ea461cef2e45f4da7fa8a3c0f0de5427d4d285d95a6b1d94e2d182d2c4f8f",
       "entryCount": 73,
       "roles": [
         "encounterScript",
@@ -1124,7 +1124,7 @@
       "id": "duties/bucket-shb",
       "expansion": "shb",
       "path": "index/duties/bucket-shb.index.json",
-      "sha256": "59902a4984d104315306e821ad2ce45ac53f40c57cf4b5d560a81d750e28f45e",
+      "sha256": "286ec3d410bf2d32a467d41de1fa3120086fe8d4289f0590e200f1af2e510e07",
       "entryCount": 61,
       "roles": [
         "encounterScript",

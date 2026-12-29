@@ -201,6 +201,7 @@ public sealed class BmrTranspilerTests
             public enum IconID : uint { StackI = 100, SpreadI = 101, Bait1 = 102, Bait2 = 103, Together = 104 }
             public enum TetherID : uint { ChainT = 200 }
             sealed class MyCleave(BossModule m) : Components.Cleave(m, (uint)AID.Cleave1, new AOEShapeCone(15f, 45f.Degrees()));
+            sealed class MyPausedCleave(BossModule m) : Components.Cleave(m, (uint)AID.Cleave1, new AOEShapeCone(12f, 45f.Degrees()), activeWhileCasting: false);
             sealed class MyExa(BossModule m) : Components.SimpleExaflare(m, new AOEShapeCircle(6f), (uint)AID.Exa1, (uint)AID.Exa2, 8f, 1.5f, 5, 2, true);
             sealed class MyChase(BossModule m) : Components.StandardChasingAOEs(m, new AOEShapeCircle(5f), (uint)AID.Chase1, (uint)AID.Chase2, 4f, 1.2f, 4);
             sealed class MyWeak(BossModule m) : Components.CastWeakpoint(m, (uint)AID.Weak1, new AOEShapeCircle(30f), 0u, 999u, 0u, 0u);
@@ -229,6 +230,7 @@ public sealed class BmrTranspilerTests
                 {
                     TrivialPhase()
                         .ActivateOnEnter<MyCleave>()
+                        .ActivateOnEnter<MyPausedCleave>()
                         .ActivateOnEnter<MyExa>()
                         .ActivateOnEnter<MyChase>()
                         .ActivateOnEnter<MyWeak>()
@@ -250,7 +252,8 @@ public sealed class BmrTranspilerTests
 
         Assert.Contains("b.MapEffect(3, 0x20001u,", code);
         Assert.Contains(".SetArenaModifier(1, 10, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(new Vector2(100f, 100f), 15f));", code);
-        Assert.Contains("new CleaveComponent(this, 10u, HazardShape.Cone, 15f,", code);
+        Assert.Contains("new CleaveComponent(this, 10u, HazardShape.Cone, 15f, 0.785f, activeOnlyDuringCast: false, originAtTarget: false)", code);
+        Assert.Contains("new CleaveComponent(this, 10u, HazardShape.Cone, 12f, 0.785f, activeOnlyDuringCast: false, originAtTarget: false, activeWhileCasting: false)", code);
         Assert.DoesNotContain("b.SimpleAoe(10u,", code);
         Assert.Contains("new ExaflareComponent(this, 11u, 12u,", code);
         Assert.Contains("new ChasingAoeComponent(this, 13u, 14u,", code);

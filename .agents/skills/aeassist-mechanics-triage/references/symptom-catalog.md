@@ -68,6 +68,12 @@
 - **日志信号**　矩形的 `StartSec` 为 0，`Param3` 却与结算秒数相同。同波施法者本体位于同侧，技能落点分布在中线两侧。
 - **核查不变量**　用非零战斗时间核对 `HazardSpec.Rect` 的起止时间和反向长度。区分决定半场的施法者位置与每个圆的落点，正序、反序和缺失施法者坐标分别验证。见 `DutyRectangleSnapshotTests`。
 
+### 1.12 无读条顺劈缺常驻开关与非地面 `ActionEffect` 零坐标污染毒池
+- **现象特征**：(a) 脚本已声明 `CleaveComponent`，但小怪/首领无读条顺劈命中非主坦队员时 `activeHazardCount=0` 且报 `script_owned_not_active`；(b) 非地面目标技能结算时在 `(0,0)` 生成持久幽灵毒池，或同时配置 `entityDataId` 与 `dropActionId` 时叠加双倍毒池。
+- **日志信号**：`CleaveComponent` 构造未传 `activeOnlyDuringCast: false`（默认为 `true` 仅咏唱期激活）；`trust.move.plan` 或雷达出现原点 `ox=0, oz=0` 且远离有界场地中心的 `Voidzone`。
+- **易踩陷阱**：开启 `activeOnlyDuringCast: false` 时必须确保主坦（`TargetId == selfId`）不生成躲避危险区（防拉转 Boss），未仇恨目标（`TargetId == 0`）不发幽灵扇形，且不在每帧持续发高危死刑提示；过滤 `(0,0,0)` 时不得误伤真实 `TargetArea=true` 且场地以 `(0,0)` 为中心的地面技能。
+- **核查不变量**：BMR `Components.Cleave` 固定发射 `activeOnlyDuringCast: false` 并透传 `activeWhileCasting`；`MemApiCombatEventCapture.OnActionEffect` 结合 `IMemApiData.TryGetActionGeometry` 的 `TargetArea` 裁决 `EffectPositionYalms`；`Voidzone.OnEventCast` 拒绝显著越出有界场地的 `(0,0)`、对同点投放去重，并在真实 `EObj`/实体毒池出现时清理被接管的旧投放区。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层
@@ -106,6 +112,12 @@
 - **现象特征**　角色已经站在塔内，走位或位移仍指向另一座塔。连续两轮同一技能时更明显。
 - **日志信号**　按每轮读条的结束时间分组，对照 `frame.actors`、`trust.slot.assign`、`trust.slot.rebind` 与 `trust.move.plan`。队友进塔后按塔心坐标追踪剩余目标，检查最后半秒内角色是否在塔边丢失目标。
 - **核查不变量**　同轮普通单人圆塔按全队位置分配，排除缺少坐标、禁踩和赶不到的队员。塔的顺序或数量变化时，归属和驻留跟随塔心。原踩塔者仍能进塔或贴边回正时保留目标，只有新补位者需要额外时间余量。换轮后重新分配，指定攻略沿用原策略。见 `SingleSoakerTowerAssignmentTests`、`ThordanAvoidanceTests` 与 `M9nVampFataleTests`。
+
+### 2.7 长读条大范围危险视界截断与双核 `Wait` 承诺失配乒乓
+- **现象特征**：(a) 10s+ 覆盖半场/全场的大范围读条开始后前 3–4s 求解器一直输出 `L0Stay`，角色原地不动直到临近截止才起跑；(b) 多波激光/红圈错峰重叠期间，求解器每 ~250ms 在立即走 `L0Analytic` 与原地等 `L2AnalyticRefined(Wait)` 间反复交替，触发 `takeover=None` 原地急停卡死。
+- **日志信号**：`CastStarted` 剩余时长 `> 6.8s` 且玩家已在矩形/大圆内部，但 `trust.move.plan` 长时间保持 `L0Stay`；或 `trust.move.plan` 以 ~250ms 周期在 `L0Analytic` 与 `L2AnalyticRefined(takeover=None)` 间来回跳变、角色位移几乎为零。
+- **易踩陷阱**：不可无条件拉大所有场景的 `L0HorizonSafeSec`（会破坏 `Wave 0` 降级与法系短步滑步保护）；`ApplyExternalCommitment` 在同步/异步双核间透传承诺时绝不能丢弃 `hasWait` 与 `tier` 标志。
+- **核查不变量**：仅对命中当前站位的 `DeterministicStatic` 长读条危险（`6s..MaxLongCastHorizonSec`，默认 12s，且受 SIPP 64-bit 时间位图封顶）动态扩展驻留感知视界，法系仍经 `BuildResult` 的 `TurretHold`/`SlidecastRatchet` 保护不早断条；`TacticalInputSlot` / `MechanicsSolveDispatcher.Snapshot` / `ApplyExternalCommitment` 必须完整透传 `CommittedTargetHasWait` 与 `CommittedTargetTier`，且在已承诺非等待逃生且死线临近时禁止 Aftermath `Wait` 反向抢占急停。
 
 ---
 
@@ -172,6 +184,11 @@
 - **现象特征**　结算时朝向安全，玩家未受伤也没有新增负面状态。
 - **日志信号**　`trust.hit.unplanned` 将对应凝视的零伤害效果记为受击。
 - **核查不变量**　按施法者、动作和结算时间匹配凝视，区分正视与背对要求。`CastFinished` 可能早于效果回执。实际伤害与负面状态独立记录。
+
+### 6.3 全盾吸收零伤害命中误记为 `status_only`
+- **现象特征**：玩家套盾吃下距离衰减全屏或普通技能，`damage=0` 且未获得任何负面状态，却被记为 `trust.hit.unplanned`。
+- **日志信号**：`hitKind="status_only"`、`damage=0`，且同帧及短窗内无对应敌方负面 `StatusApplied`。
+- **核查不变量**：`ActionEffect` 零伤害命中仅在属于未规避凝视（`cast.HasGaze`）或同帧伴随敌方非有益 `StatusApplied` 时才按 `status_only` 记账；延迟抵达的负面状态由 `StatusApplied` 分支独立准确捕获。
 
 ---
 

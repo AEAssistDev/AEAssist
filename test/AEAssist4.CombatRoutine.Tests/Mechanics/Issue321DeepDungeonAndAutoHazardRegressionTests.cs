@@ -356,13 +356,28 @@ public sealed class Issue321DeepDungeonAndAutoHazardRegressionTests : IDisposabl
             [new CombatEvent(CombatEventKind.CastCancelled, MobAId, aidTerrorTouch, 10_399_521L, 0, seq++)]);
         tracker.ObserveFrame(in cancelFrameA, playerThoughtSafe: true);
 
+        const uint statusTerror = 66u;
+        var recentBuf = new UnplannedHitRecord[16];
+        int CountCastActionHits()
+        {
+            var n = tracker.CopyRecent(recentBuf);
+            var matched = 0;
+            for (var i = 0; i < n; i++)
+                if (recentBuf[i].ActionId == aidTerrorTouch)
+                    matched++;
+            return matched;
+        }
+
         var staleHitFrameA = MakeEventFrame(
             10_406_965L,
             playerPos,
             [MakeMob(MobAId, mobPos, castActionId: 0u, castRemainingMs: 0L)],
-            [new CombatEvent(CombatEventKind.ActionEffect, MobAId, aidTerrorTouch, 10_406_965L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true }]);
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, MobAId, aidTerrorTouch, 10_406_965L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true },
+                new CombatEvent(CombatEventKind.StatusApplied, MobAId, statusTerror, 10_406_965L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 1u)
+            ]);
         tracker.ObserveFrame(in staleHitFrameA, playerThoughtSafe: true);
-        Assert.Equal(0, tracker.TotalHitCount);
+        Assert.Equal(0, CountCastActionHits());
 
         // B. 中途被打断（1200ms < 3700 - 250ms）：立即清槽，即便 50ms 后到达也不会命中读条缓存。
         var startFrameB = MakeEventFrame(
@@ -383,9 +398,12 @@ public sealed class Issue321DeepDungeonAndAutoHazardRegressionTests : IDisposabl
             21_250L,
             playerPos,
             [MakeMob(MobBId, mobPos, castActionId: 0u, castRemainingMs: 0L)],
-            [new CombatEvent(CombatEventKind.ActionEffect, MobBId, aidTerrorTouch, 21_250L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true }]);
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, MobBId, aidTerrorTouch, 21_250L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true },
+                new CombatEvent(CombatEventKind.StatusApplied, MobBId, statusTerror, 21_250L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 1u)
+            ]);
         tracker.ObserveFrame(in afterEarlyCancelB, playerThoughtSafe: true);
-        Assert.Equal(0, tracker.TotalHitCount);
+        Assert.Equal(0, CountCastActionHits());
 
         // C. 复现 Fight 5：读条末尾取消后 100ms（<= 350ms 宽限窗）内到达的结算仍保留读条归属。
         var startFrameC = MakeEventFrame(
@@ -406,9 +424,12 @@ public sealed class Issue321DeepDungeonAndAutoHazardRegressionTests : IDisposabl
             34_040L,
             playerPos,
             [MakeMob(MobCId, mobPos, castActionId: 0u, castRemainingMs: 0L)],
-            [new CombatEvent(CombatEventKind.ActionEffect, MobCId, aidTerrorTouch, 34_040L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true }]);
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, MobCId, aidTerrorTouch, 34_040L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true },
+                new CombatEvent(CombatEventKind.StatusApplied, MobCId, statusTerror, 34_040L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 1u)
+            ]);
         tracker.ObserveFrame(in nearEndHitC, playerThoughtSafe: true);
-        Assert.Equal(1, tracker.TotalHitCount);
+        Assert.Equal(1, CountCastActionHits());
 
         // D. 未收到 CastCancelled 时，超过 CastTotalMs + 3s 的陈旧读条同样自动失效。
         var startFrameD = MakeEventFrame(
@@ -422,9 +443,12 @@ public sealed class Issue321DeepDungeonAndAutoHazardRegressionTests : IDisposabl
             58_000L,
             playerPos,
             [MakeMob(MobAId, mobPos, castActionId: 0u, castRemainingMs: 0L)],
-            [new CombatEvent(CombatEventKind.ActionEffect, MobAId, aidTerrorTouch, 58_000L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true }]);
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, MobAId, aidTerrorTouch, 58_000L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 0u) { TargetsLocalPlayer = true },
+                new CombatEvent(CombatEventKind.StatusApplied, MobAId, statusTerror, 58_000L, 0, seq++, TargetObjectId: PlayerId, AuxiliaryValue: 1u)
+            ]);
         tracker.ObserveFrame(in expiredHitD, playerThoughtSafe: true);
-        Assert.Equal(1, tracker.TotalHitCount);
+        Assert.Equal(1, CountCastActionHits());
     }
 
     private string CreateDeepDungeonTestPack(bool includeTrashAndTraps)

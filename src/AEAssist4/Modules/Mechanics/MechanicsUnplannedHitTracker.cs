@@ -332,6 +332,12 @@ public sealed partial class MechanicsUnplannedHitTracker
                     if (!hasCastTelegraph || IsPartyOrFriendlyOwnedEntity(ev.ActorObjectId, in frame)
                         || IsAvoidedGaze(in frame, in ev, in cast, context.NowSec))
                         continue;
+
+                    // 零伤害命中仅在属于未规避凝视或同帧伴随敌方负面 StatusApplied 时按 status_only 记账；
+                    // 盾全吸收且无负面状态（如学者盾全吸距离衰减全屏）不误报为意外受击。
+                    if (cast.Gaze.Kind != KinematicsKind.Gaze
+                        && !HasSameFrameHostileDetrimentalStatusApplied(events, playerId, in frame))
+                        continue;
                 }
                 else if (!hasCastTelegraph && IsBasicAutoAttack(in frame, in context, in ev))
                 {
@@ -458,6 +464,28 @@ public sealed partial class MechanicsUnplannedHitTracker
 
         var avoidThreshold = GameGazeHalfAngleRad + GazeArcLatencyToleranceRad;
         return MathF.Abs(MechanicsMath.AngleDelta(angleToOrigin, facing)) > avoidThreshold;
+    }
+
+    private bool HasSameFrameHostileDetrimentalStatusApplied(ReadOnlySpan<CombatEvent> events, ulong playerId, in CombatFrame frame)
+    {
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var other = ref events[i];
+            if (other.Kind != CombatEventKind.StatusApplied)
+                continue;
+            if (other.TargetObjectId != playerId && !other.TargetsLocalPlayer)
+                continue;
+            if (other.ActionId == 0u
+                || other.ActionId == StatusCutsceneDownForTheCount
+                || other.ActorObjectId == 0UL
+                || IsPartyOrFriendlyOwnedEntity(other.ActorObjectId, in frame)
+                || IsBeneficialStatus(other.ActionId))
+            {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     private void RecordHit(in CombatFrame frame, uint actionId, ulong sourceEntityId, long damage, string hint)

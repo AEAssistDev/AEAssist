@@ -168,6 +168,26 @@ public sealed class Voidzone : EncounterComponent
     {
         if (!MatchesDropActionId(cast.ActionId) || _count >= MaxZones) return;
         var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+
+        // 防御非地面技能全零默认坐标污染：当 (0,0) 显著落于有界场地外（如 E1N (100,100) 场地上的 (0,0)）时拒绝生成幽灵毒池。
+        if (cast.HasLocation && origin == Vector2.Zero)
+        {
+            var arena = Module.CurrentBounds.ToArenaBounds();
+            if (!arena.IsUnbounded && arena.SignedDistanceInside(Vector2.Zero, applyPlayerInset: false) < -MathF.Max(RadiusYalms + 5f, 15f))
+                return;
+        }
+
+        // 同点去重：若该位置已存在实测实体毒池或同点投放毒池（<= 0.5y），仅刷新持续时间而非重复叠加。
+        for (var i = 0; i < _count; i++)
+        {
+            if (Vector2.DistanceSquared(_zones[i].OriginXZ, origin) <= 0.25f)
+            {
+                if (_zones[i].EntityId == 0UL && !_zones[i].IsSentinelEventObj)
+                    _zones[i].EndSec = MathF.Max(_zones[i].EndSec, nowSec + DropDurationSec);
+                return;
+            }
+        }
+
         var stableId = cast.ActionId ^ (_nextDropSeq++ * 2654435761u);
         _zones[_count++] = new ZoneEntry
         {
@@ -292,6 +312,7 @@ public sealed class Voidzone : EncounterComponent
 
     private void UpsertSentinelZone(ulong entityId, uint dataId, Vector2 posXZ, float facingRad, float nowSec, uint gen)
     {
+        RemoveSupersededDropZonesNear(posXZ);
         for (var i = 0; i < _count; i++)
         {
             ref var z = ref _zones[i];
@@ -331,6 +352,7 @@ public sealed class Voidzone : EncounterComponent
 
     private void UpsertEntityZone(ulong entityId, uint dataId, Vector2 posXZ, float facingRad, float startSec, float endSec)
     {
+        RemoveSupersededDropZonesNear(posXZ);
         for (var i = 0; i < _count; i++)
         {
             if (_zones[i].EntityId == entityId)
@@ -353,6 +375,21 @@ public sealed class Voidzone : EncounterComponent
                 StartSec = startSec,
                 EndSec = endSec
             };
+        }
+    }
+
+    private void RemoveSupersededDropZonesNear(Vector2 entityPosXZ)
+    {
+        var matchRadius = MathF.Max(1.5f, RadiusYalms * 0.5f);
+        var matchRadiusSq = matchRadius * matchRadius;
+        for (var i = _count - 1; i >= 0; i--)
+        {
+            if (_zones[i].EntityId == 0UL
+                && !_zones[i].IsSentinelEventObj
+                && Vector2.DistanceSquared(_zones[i].OriginXZ, entityPosXZ) <= matchRadiusSq)
+            {
+                RemoveAt(i);
+            }
         }
     }
 

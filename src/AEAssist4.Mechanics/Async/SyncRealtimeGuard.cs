@@ -226,9 +226,21 @@ public sealed class SyncRealtimeGuard
                 ? cfgCushion.SnapshotCushionSec
                 : SolverConfig.Default.SnapshotCushionSec,
             input.LatencyBudget.ComputeExitMarginSec(willStopAtGoal: true));
-        var completionHorizonSec = input.SolverConfig is { L0HorizonSafeSec: > 0f } cfgHorizon
+        var baseCompletionHorizonSec = input.SolverConfig is { L0HorizonSafeSec: > 0f } cfgHorizon
             ? cfgHorizon.L0HorizonSafeSec
             : SolverConfig.Default.L0HorizonSafeSec;
+        var maxLongCastHorizonSec = input.SolverConfig is { MaxLongCastHorizonSec: > 0f } cfgMaxLong
+            ? cfgMaxLong.MaxLongCastHorizonSec
+            : SolverConfig.Default.MaxLongCastHorizonSec;
+        var completionHorizonSec = HybridAvoidanceSolver.ComputeEffectiveHorizonSecForSpan(
+            frameHazards,
+            input.SelfPositionXZ,
+            input.NowSec,
+            baseCompletionHorizonSec,
+            maxLongCastHorizonSec,
+            effectiveSafetyMargin,
+            effectiveCushionSec,
+            in traversalState);
         var selfUnsafe = !traversalState.IsAirborneOrLocked
             && HasImminentHazardViolation(frameHazards, input.SelfPositionXZ, input.NowSec, input.LatencyBudget, effectiveSafetyMargin, in traversalState);
 

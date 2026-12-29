@@ -61,7 +61,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             return;
         }
 
-        // M-03: 消费外部显式承诺提示，使同步核与异步核共享唯一权威目标承诺源。
+        // M-03: 消费外部显式承诺提示，使同步核与异步核共享唯一权威目标承诺源（含 Wait 与层级状态）。
         if (input.HasCommittedTarget || input.HasCommittedEmergencyTarget)
         {
             _solver.ApplyExternalCommitment(
@@ -70,7 +70,9 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
                 input.CommittedTargetTimestampSec,
                 input.HasCommittedEmergencyTarget,
                 input.CommittedEmergencyTargetXZ,
-                input.CommittedEmergencyTimestampSec);
+                input.CommittedEmergencyTimestampSec,
+                input.CommittedTargetHasWait,
+                input.CommittedTargetTier);
         }
 
         var player = input.ToSolverPlayerState(useExtrapolatedPosition: true);

@@ -236,7 +236,8 @@ public sealed partial class HybridAvoidanceSolver
         }
 
         // 独立复查硬安全裕度：不修改 workspace 已有航点与活跃威胁状态。
-        var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, hardCfg.L0HorizonSafeSec, in hardCfg, out _);
+        var effHorizonSec = ComputeEffectiveHorizonSec(workspace, player.Position, nowSec, in hardCfg, allowLongCastExpansion: true);
+        var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, effHorizonSec, in hardCfg, out _);
         return float.IsNaN(stayMinSdf) || stayMinSdf < 0f;
     }
 
@@ -265,7 +266,8 @@ public sealed partial class HybridAvoidanceSolver
         var activeCount = LoadActiveHazards(workspace, hazards, nowSec, in traversalState);
         if (!IsCombatValueSatisfiedAtSelf(in combatValue, player.Position, includeSoftDrift: false, allowPositionalBreak: activeCount == 0))
             return false;
-        var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, hardCfg.L0HorizonSafeSec, in hardCfg, out _);
+        var effHorizonSec = ComputeEffectiveHorizonSec(workspace, player.Position, nowSec, in hardCfg, allowLongCastExpansion: true);
+        var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, effHorizonSec, in hardCfg, out _);
         return stayMinSdf >= 0f;
     }
 
@@ -367,10 +369,14 @@ public sealed partial class HybridAvoidanceSolver
 
         var inMinCommitWindow = (nowSec - _lastSafeSwitchSec) >= 0f
             && (nowSec - _lastSafeSwitchSec) < SafeTargetMinCommitSec;
+        var waitOverridesNonWait = candHasWait && !_lastSafeHadWait;
+        var imminentDeadline = float.IsFinite(earliestThreatSec)
+            && (earliestThreatSec - nowSec) <= SafeTargetImminentWaitBlockSec;
 
         // 绝不因稳定门控阻断对攻击距离或主锚点（如黑魔纹）的即时恢复；
-        // 带等待（Aftermath/SIPP wait）候选仅在最小承诺窗外才允许借攻击距离恢复破锁，防止跨过 2.2s 边界引发 28 帧 L0↔L2 乒乓。
-        if (!(candHasWait && inMinCommitWindow) && combatValue.IsActive)
+        // 带等待（Aftermath/SIPP wait）候选在最小承诺窗内或临近快照死线（<=1.6s）时禁止借攻击距离恢复抢占已承诺的立即逃生，
+        // 防止在多波激光/红圈期反复从 L0Analytic 切回原地 Wait（takeover=None）触发 250ms 周期急停乒乓。
+        if (!(waitOverridesNonWait && (inMinCommitWindow || imminentDeadline)) && combatValue.IsActive)
         {
             if (combatValue.HasCombatTarget
                 && !combatValue.IsWithinAttackRange(prevClamped)
@@ -405,8 +411,10 @@ public sealed partial class HybridAvoidanceSolver
             : (inMinCommitWindow
                 ? SafeTargetCommitOverrideCostYalms
                 : MathF.Max(
-                    isLargeJump ? SafeTargetLargeJumpMarginYalms : 0f,
-                    isCrossTier ? SafeTargetCrossTierMarginYalms : 0f));
+                    waitOverridesNonWait ? SafeTargetWaitOverrideNonWaitMarginYalms : 0f,
+                    MathF.Max(
+                        isLargeJump ? SafeTargetLargeJumpMarginYalms : 0f,
+                        isCrossTier ? SafeTargetCrossTierMarginYalms : 0f)));
 
         if (candCost < prevCost - requiredMargin)
             return false;
