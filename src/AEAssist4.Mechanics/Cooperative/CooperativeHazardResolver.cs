@@ -185,12 +185,15 @@ public sealed class CooperativeHazardResolver
             var hasKin = kinematicsTracker.TryGetKinematics(h.OwnerEntityId, out var ownerKin);
             var ownerIncap = hasKin && ownerKin.IsIncapacitated;
             var ownerIsTank = hasKin && ownerKin.Role == JobRole.Tank;
-            // 仅坦克圆圈型死刑（如 5y 顺劈死刑）立即升级为确定性障碍；
-            // 坦克引导的大范围定向扇形/矩形/扇环（如青之冲击 100° 大三角）交由 SRD 与队友运动学解析，避免开局误判方向折返。
+            // 坦克圆形死刑（如 5y 顺劈死刑）立即升级为确定性障碍；
+            // 坦克引导的大范围定向扇形/矩形/扇环（如青之冲击 100° 大三角）在远期交由 SRD 与队友运动学解析，避免开局误判方向折返，
+            // 进入撤离前置窗后无论玩家位于内外均升级为确定性障碍，防止其他位置走位时踩进致死扇形。
             var ownerIsTankCircle = ownerIsTank && h.Kind == HazardKind.Circle;
+            var tankDirectionalLeadSec = MathF.Max(0f, options.AlertLeadSec) + MathF.Max(0f, options.SnapshotCushionSec) + 1.0f;
+            var ownerIsTankDirectionalActive = ownerIsTank && !ownerIsTankCircle && remainingSec <= tankDirectionalLeadSec;
             var ownerMissingOrNonAlly = h.OwnerEntityId == 0UL || (hasTrackedAllies && !hasKin);
             var multiAllyImmediate = multiAllySimultaneous && remainingSec <= multiAllyLeadSec;
-            var immediateDeterministic = ownerIsTankCircle || multiAllyImmediate || ownerMissingOrNonAlly;
+            var immediateDeterministic = ownerIsTankCircle || ownerIsTankDirectionalActive || multiAllyImmediate || ownerMissingOrNonAlly;
             var clearingRate = hasKin ? kinematicsTracker.ComputeClearingRate(in h, h.OwnerEntityId, selfPos) : 0f;
             var predictedClear = hasKin && kinematicsTracker.PredictWillClear(in h, h.OwnerEntityId, selfPos, MathF.Max(0f, remainingSec), safetyMarginYalms);
 
