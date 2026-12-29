@@ -233,6 +233,9 @@ public sealed class MovementArbiter
     public bool IsManualTakeoverActive => LastDecision.Owner == MovementOwner.UserManualOverride
         || LastLockReason is MovementLockReason.ManualOverride or MovementLockReason.ManualHysteresis;
 
+    // Combat actions can run before this frame's movement arbitration.
+    internal bool HasLiveManualInput() => _movement.IsManualMovementActive();
+
     /// <summary>最近一次玩家手动移动接管（含释放迟滞）结束时的单调时间戳（秒；未发生过时为负无穷）。</summary>
     public float LastManualOverrideEndedSec => _lastManualOverrideEndedSec;
 

@@ -244,6 +244,31 @@ public sealed class ViperAllyEscapeTests
     [Theory]
     [InlineData(JobId.Monk)]
     [InlineData(JobId.Viper)]
+    public void PendingStackCannotUseGenericAllyOptionsWithoutAnEnemyTarget(JobId job)
+    {
+        var frame = Frame(2, [Member(2, 19f)], job) with { CurrentTarget = default };
+        var sink = new EncounterMechanicSink();
+        sink.BeginFrame(10f);
+        sink.SubmitGoal(new GoalHintSpec
+        {
+            Kind = GoalHintKind.StackOnAlly, IsMandatory = true, IsPartyStack = true,
+            TargetEntityId = 2, TargetPartyMask = PartyBitMask.All8, TargetXZ = new(19f, 0f),
+            RadiusYalms = 4.8f, StartSec = 10f, EndSec = 15f
+        });
+
+        var lease = MobilityLease.Grant(frame.ActionStates.Span[0].CanonicalId, MobilityUsageFlags.AllySnap, 1000, 10_000);
+        foreach (var objective in new[] { StackObjective(frame, sink), StackObjective(frame, sink, lease) })
+        {
+            Assert.False(SolveStack(objective).PlannedMobility.HasAction);
+            for (var i = 0; i < objective.MobilityOptions.Count; i++)
+                if (objective.MobilityOptions[i].TargetMode == MobilityEdgeTargetMode.TargetAlly)
+                    Assert.True(objective.MobilityOptions[i].IsSurvivalOnly);
+        }
+    }
+
+    [Theory]
+    [InlineData(JobId.Monk)]
+    [InlineData(JobId.Viper)]
     public void PendingPartyStackRechecksOwnerLandingAndDeadline(JobId job)
     {
         var frame = Frame(2, [Member(2, 19f)], job);
@@ -252,7 +277,9 @@ public sealed class ViperAllyEscapeTests
         var result = SolveStack(objective);
         var expiring = MobilitySessionState.CreateDefault();
         TickStack(ref expiring, frame, objective with { GoalDeadlineSec = 11.25f }, result);
-        Assert.InRange(expiring.LastRequest?.DeadlineMs ?? 0L, 10_449L, 10_450L);
+        var request = Assert.IsType<MobilityScheduleRequest>(expiring.LastRequest);
+        Assert.InRange(request.DeadlineMs, 10_449L, 10_450L);
+        Assert.InRange(request.PonrMs, request.EarliestMs, request.DeadlineMs);
         var switched = Frame(2, [Member(2, 19f), Member(3, 20.5f)], job);
         Cancel(switched, StackObjective(switched, PartyStack(owner: 3, x: 20.5f)));
         var lastCharge = Frame(1, [Member(2, 19f)], job);
@@ -283,13 +310,16 @@ public sealed class ViperAllyEscapeTests
     private static EncounterMechanicSink PartyStack(ulong owner = 2, float x = 19f, bool marked = true)
     {
         var sink = new EncounterMechanicSink();
-        sink.BeginFrame(10f);
-        sink.SubmitGoal(new GoalHintSpec
+        var stack = new GoalHintSpec
         {
             Kind = GoalHintKind.StackOnAlly, IsMandatory = true, IsPartyStack = marked,
             TargetEntityId = owner, TargetPartyMask = PartyBitMask.All8, TargetXZ = new(x, 0f),
-            RadiusYalms = 4.8f, StartSec = 10f, EndSec = 15f
-        });
+            RadiusYalms = 4.8f, StartSec = 9.5f, EndSec = 15f
+        };
+        sink.BeginFrame(stack.StartSec);
+        sink.SubmitGoal(in stack);
+        sink.BeginFrame(10f);
+        sink.SubmitGoal(in stack);
         return sink;
     }
 

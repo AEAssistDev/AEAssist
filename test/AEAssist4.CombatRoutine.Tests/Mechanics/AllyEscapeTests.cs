@@ -134,8 +134,10 @@ public sealed class AllyEscapeTests
     public void AmbiguousPartyStackCannotFallBackToAnOrdinaryTeleport(bool stackFirst, bool slot, bool enabled)
     {
         var sink = new EncounterMechanicSink();
+        var stack = PartyStackHint(Ally, Now - 0.5f, Now + 5f);
+        sink.BeginFrame(stack.StartSec);
+        sink.SubmitGoal(in stack);
         sink.BeginFrame(Now);
-        var stack = PartyStackHint(Ally, Now, Now + 5f);
         if (stackFirst)
             sink.SubmitGoal(in stack);
         if (slot)
@@ -156,6 +158,28 @@ public sealed class AllyEscapeTests
         var hints = Evaluate(GoalObjective(sink), sink: sink, hazards: [], walkTarget: Ally, allowPartyStackTeleport: enabled);
         Assert.True(hints.IsMovingToSafety);
         Reject(hints);
+    }
+
+    [Fact]
+    public void PendingStackDoesNotFallBackToGenericTeleportWhenStartRoundsForward()
+    {
+        var sink = new EncounterMechanicSink();
+        var start = MathF.BitIncrement(Now);
+        var stack = PartyStackHint(Ally, start - 64f, Now + 5f - 64f);
+        MechanicsSolverHintsContext At(float now)
+        {
+            sink.BeginFrame(now);
+            sink.SetEncounterTimeOffset(64f);
+            sink.SubmitGoal(in stack);
+            return Evaluate(GoalObjective(sink), sink: sink, hazards: [], walkTarget: Ally, nowSec: now);
+        }
+        Reject(At(Now));
+        Reject(At(Now + 0.199f));
+        Assert.Equal(AllyId, At(Now + 0.21f).RecommendedTeleportAllyObjectId);
+
+        sink.BeginFrame(Now + 0.25f);
+        Reject(At(Now + 0.27f));
+        Assert.Equal(AllyId, At(Now + 0.48f).RecommendedTeleportAllyObjectId);
     }
 
     [Fact]
@@ -765,8 +789,11 @@ public sealed class AllyEscapeTests
         float now = Now, float end = Now + 5f)
     {
         sink = new EncounterMechanicSink();
+        var stack = PartyStackHint(center, now - 0.5f, end);
+        sink.BeginFrame(stack.StartSec);
+        sink.SubmitGoal(in stack);
         sink.BeginFrame(now);
-        sink.SubmitGoal(PartyStackHint(center, now, end));
+        sink.SubmitGoal(in stack);
         return GoalObjective(sink);
     }
 

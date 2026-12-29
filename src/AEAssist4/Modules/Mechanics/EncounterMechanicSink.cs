@@ -121,6 +121,8 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
     private int _radarMarkerCount;
     private int _slotAssignmentCount;
     private int _partySoakHintCount;
+    private ulong _observedPartyStackTarget;
+    private float _partyStackFirstSeenSec;
     private int _knockbackCount;
     private int _gazeCount;
     private int _forcedMarchCount;
@@ -714,6 +716,8 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
             }
         }
 
+        if (!HasPartyStackSubmission || nowSec < _nowSec)
+            _observedPartyStackTarget = 0UL;
         _nowSec = nowSec;
         _timeOffsetSec = 0f;
         _hazardCount = 0;

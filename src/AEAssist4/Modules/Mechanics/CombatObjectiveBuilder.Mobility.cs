@@ -268,7 +268,8 @@ public sealed partial class CombatObjectiveBuilder
                 var explicitAllyLease = lease.IsActive
                     && (lease.ActionId == 0u || lease.ActionId == spec.ActionId)
                     && (lease.AllowedUsage & (MobilityUsageFlags.Evade | MobilityUsageFlags.AllySnap)) != 0;
-                var effectiveSurvivalOnly = isSurvivalOnly || (spec.ActionId == 155u && !explicitAllyLease);
+                var effectiveSurvivalOnly = isSurvivalOnly || (spec.ActionId == 155u && !explicitAllyLease)
+                    || sink is { HasPartyStackSubmission: true, Goal.IsPartyStack: false };
                 var minAllyDist = effectiveSurvivalOnly ? 1.5f : 5.0f;
                 var raw = rawHazards.IsEmpty ? activeHazards : rawHazards;
                 var future = sink is null ? default : sink.FutureHazards;
@@ -327,7 +328,9 @@ public sealed partial class CombatObjectiveBuilder
                 var hasAttackableTargetForMeleeUptime = spec.Job == JobId.Monk
                     && combatValue.IsActive
                     && TryGetCurrentAttackableTarget(in frame, out _, out _, out _, sink, rejectInvincible: true);
-                var meleeStack = effectiveGoal.IsPartyStack && goalIsMandatory && spec.Job is JobId.Viper or JobId.Monk;
+                // A pending stack must not fall through to unrestricted ally options, even without a boss target.
+                var meleeStack = (effectiveGoal.IsPartyStack || sink?.HasPartyStackSubmission == true)
+                    && goalIsMandatory && spec.Job is JobId.Viper or JobId.Monk;
                 var allyLease = candidate.Authorization.UsedLease && lease.MatchesUsage(MobilityUsageFlags.Evade | MobilityUsageFlags.AllySnap);
                 if (meleeStack || ((spec.Job == JobId.Viper || hasAttackableTargetForMeleeUptime) && !allyLease))
                 {
