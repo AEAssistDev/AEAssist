@@ -528,13 +528,22 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         if (frame.Header.RuntimeSessionId == 0 || frame.Player.ObjectId == 0)
             return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
 
+        // 自定义热键以游戏真实硬目标为准，避免友方硬目标模式下误把后台虚拟敌对目标当作当前目标。
+        var hotkeyFrame = _realCurrentTargetId is { } realTargetId
+            ? frame with
+            {
+                CurrentTarget = new CurrentTargetSnapshot(realTargetId),
+                Player = frame.Player with { CurrentTargetObjectId = realTargetId }
+            }
+            : frame;
+
         var actualId = _actions.CheckActionChange(hotkey.ActionId);
         if (actualId == 0)
             actualId = hotkey.ActionId;
 
-        var actionInfo = ResolveCustomActionTargetInfo(in frame, actualId);
+        var actionInfo = ResolveCustomActionTargetInfo(in hotkeyFrame, actualId);
         var resolution = CustomHotkeyTargetResolver.Resolve(
-            in frame,
+            in hotkeyFrame,
             hotkey,
             actionInfo,
             _targets?.FocusTargetObjectId,

@@ -224,6 +224,8 @@
   "target_selector.deep_dungeon_unengaged_hint": "Select the nearest unengaged enemy only when no eligible enemy is in combat. Enabling Proactive Attack as well may start combat automatically.",
   "target_selector.keep_current_target": "Keep current target while selected",
   "target_selector.keep_current_target_hint": "Keeps your target until cleared. Auto-targeting can still switch to your cell's Hellmaker in the Meso Terminal or to flames while Tangata is invulnerable in Halatali.",
+  "target_selector.attack_while_targeting_ally": "Auto-attack enemies while targeting allies",
+  "target_selector.attack_while_targeting_ally_hint": "Keeps your ally or friendly hard target unchanged while automatically resolving an enemy target for the rotation. Healing and custom hotkeys targeting your current target continue to use your real hard target.",
   "target_selector.priority": "Fixed target priority",
   "target_selector.priority_hint": "Applies to ordinary duties only; duty-specific rules and attack markers take precedence. Switch via /ae target priority.",
   "target_selector.subtitle": "Automatically manages your hard target using scene strategies and built-in duty rules.",

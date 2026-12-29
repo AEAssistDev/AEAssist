@@ -107,6 +107,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     // 目标准入的只读计数（按结论分桶 + 列表不可用帧数）。
     private TargetSelectionDiagnostics _targetSelectionDiagnostics;
     private LoadedRotation? _rotation;
+    private ulong? _realCurrentTargetId;
     private CombatFrame? _activeTimelineFrame;
     private TimelineInterpreter? _lastTimelineInterpreter;
     private bool _inTimelineDispatch;
@@ -1042,6 +1043,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var framePublished = _frames.TryPublish((timeline, dispatcher), _runFrameHandler);
             if (!framePublished)
             {
+                _realCurrentTargetId = null;
                 _aoeRecorder?.Idle();
                 _damageForecast?.Idle();
                 _damageMarkers?.Reset();
@@ -1381,6 +1383,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 };
             }
             ApplyTargetSelection(selector, ref frame, preTargetHints, preWorldHintsOutput.HoldCasts, gcdRemMsForPonr, gcdDurationMs, previousTargetId);
+        }
+        else
+        {
+            _realCurrentTargetId = null;
         }
 
         // 在空间求解等下游消费者运行前发布基于已确认新目标的身位评估快照，供同帧直接复用。
@@ -2672,12 +2678,27 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var effectiveAoe = frame.AoeDisabled ? default : aoe;
             if (!switched)
             {
+                _realCurrentTargetId = null;
                 if (effectiveAoe != frame.AoeTargeting)
                     frame = frame with { AoeTargeting = effectiveAoe };
                 return;
             }
 
             ulong? confirmedTarget = objectId == 0 ? null : objectId;
+            if (selector.LastSelectionIsVirtualTarget)
+            {
+                // 虚拟攻击目标：仅覆盖本帧供循环与选敌下游消费的攻击目标，不改动游戏硬目标，也不触发程序化硬目标回写跟踪。
+                _realCurrentTargetId = previousTargetId;
+                frame = frame with
+                {
+                    AoeTargeting = effectiveAoe,
+                    CurrentTarget = new CurrentTargetSnapshot(confirmedTarget),
+                    Player = frame.Player with { CurrentTargetObjectId = confirmedTarget }
+                };
+                return;
+            }
+
+            _realCurrentTargetId = null;
             frame = frame with
             {
                 AoeTargeting = effectiveAoe,
