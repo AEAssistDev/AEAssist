@@ -120,6 +120,7 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
     private int _futureHazardCount;
     private int _radarMarkerCount;
     private int _slotAssignmentCount;
+    private int _partySoakHintCount;
     private int _knockbackCount;
     private int _gazeCount;
     private int _forcedMarchCount;
@@ -313,6 +314,9 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
 
     /// <summary>Whether any explicit goal hint was submitted this frame.</summary>
     public bool HasGoal { get; private set; }
+
+    /// <summary>Tracks a party stack even if another assignment replaces or disqualifies it this frame.</summary>
+    internal bool HasPartyStackSubmission { get; private set; }
 
     /// <summary>Latest goal specification emitted this frame.</summary>
     public GoalSpec Goal { get; private set; } = GoalSpec.None();
@@ -716,6 +720,7 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
         _futureHazardCount = 0;
         _radarMarkerCount = 0;
         _slotAssignmentCount = 0;
+        _partySoakHintCount = 0;
         _knockbackCount = 0;
         _gazeCount = 0;
         _forcedMarchCount = 0;
@@ -750,6 +755,7 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
         HasArenaBounds = false;
         ArenaBounds = ArenaBounds.CreateUnbounded();
         HasGoal = false;
+        HasPartyStackSubmission = false;
         Goal = GoalSpec.None();
         GoalDeadlineSec = float.PositiveInfinity;
         GoalIsMandatory = false;

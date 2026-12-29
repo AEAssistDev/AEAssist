@@ -129,6 +129,14 @@ public sealed partial class EncounterMechanicSink
 
     private void SetGoalCore(in GoalHintSpec goal)
     {
+        // Preserve normal goal selection, but only authorize a dash for an unambiguous stack.
+        var submittedPartyStack = goal.IsPartyStack && goal.Kind == GoalHintKind.StackOnAlly
+            && goal.IsMandatory && goal.TargetEntityId != 0UL
+            && (goal.TargetPartyMask.IsEmpty || goal.TargetPartyMask == PartyBitMask.All8)
+            && goal.StartSec <= _nowSec && float.IsFinite(goal.EndSec) && goal.EndSec > _nowSec;
+        HasPartyStackSubmission |= submittedPartyStack;
+        var isPartyStack = submittedPartyStack && !HasGoal && _slotAssignmentCount == 0
+            && (_partySoakHintCount == 0 || (_partySoakHintCount == 1 && ActiveStackGoalTargetId == goal.TargetEntityId));
         HasGoal = true;
         GoalIsMandatory = goal.IsMandatory;
         GoalIsKnockbackDependent = goal.KnockbackDependent;
@@ -183,6 +191,7 @@ public sealed partial class EncounterMechanicSink
         }) with
         {
             DeadlineSec = deadline,
+            IsPartyStack = isPartyStack,
             RequiredIslandIdPlusOne = goal.RequiredIslandIdPlusOne,
             RequiredStateMask = goal.RequiredStateMask,
             ForbiddenStateMask = goal.ForbiddenStateMask
@@ -192,6 +201,8 @@ public sealed partial class EncounterMechanicSink
     /// <inheritdoc />
     public void SubmitSlotAssignment(in SlotAssignmentSpec assignment)
     {
+        if (Goal.IsPartyStack)
+            Goal = Goal with { IsPartyStack = false };
         if (_slotAssignmentCount >= _slotAssignments.Length)
             return;
 
@@ -687,6 +698,9 @@ public sealed partial class EncounterMechanicSink
                 NextPersonalDamageInSec = MinPositive(NextPersonalDamageInSec, triggerAtSec - _nowSec);
                 if (hint.TargetPartyMask.Bits == PartyBitMask.All8.Bits)
                 {
+                    _partySoakHintCount++;
+                    if (Goal.IsPartyStack && (_partySoakHintCount > 1 || hint.TargetEntityId != Goal.TargetEntityId))
+                        Goal = Goal with { IsPartyStack = false };
                     if (hint.TargetEntityId != 0UL && ActiveStackGoalTargetId == 0UL)
                         ActiveStackGoalTargetId = hint.TargetEntityId;
                     var soakExpiry = MathF.Max(triggerAtSec, _nowSec) + 1.0f;
