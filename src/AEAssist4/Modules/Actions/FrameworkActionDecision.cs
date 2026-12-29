@@ -104,7 +104,9 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame,
         bool holdCasts = false, long? knockbackAtMs = null, Func<uint, bool>? hasSubmittedAction = null,
         bool suppressInterrupt = false, bool suppressCleanse = false, bool urgentOnly = false,
-        bool acrUsesSwiftcast = false, ulong cleansePartyMask = 0)
+        bool acrUsesSwiftcast = false, ulong cleansePartyMask = 0,
+        RaiseSelectionMode raiseMode = RaiseSelectionMode.All,
+        long? raidwideAtMs = null, long? tankBusterAtMs = null)
     {
         holdFrame = false;
         // 忍者结印（496）或天地人（1186）激活期间，穿插任意宿主 oGCD（浴血/内丹/亲疏/插言等）均会直接断印出兔头（2272）或打断天地人。
@@ -120,7 +122,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             if (immediate is not null)
                 return immediate;
         }
-        var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts, acrUsesSwiftcast);
+        var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts, acrUsesSwiftcast,
+            raiseMode, raidwideAtMs, tankBusterAtMs);
         if (raise is not null || holdFrame)
             return raise;
         if (!suppressCleanse && SelectCleanse(frame, holdCasts, cleansePartyMask) is { } cleanse)
@@ -128,6 +131,11 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         return !canUseOgcd || urgentOnly
             ? null : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
+
+    public FrameworkActionChoice? SelectDeferredHardcastRaise(in CombatFrame frame, bool canUseOgcd, out bool holdFrame,
+        bool holdCasts = false, bool acrUsesSwiftcast = false, long? raidwideAtMs = null, long? tankBusterAtMs = null)
+        => _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts, acrUsesSwiftcast,
+            RaiseSelectionMode.HardcastOnly, raidwideAtMs, tankBusterAtMs);
 
     public FrameworkActionChoice? SelectDeferredUtility(in CombatFrame frame, bool canUseOgcd)
         => !canUseOgcd || IsNinjaMudraOrTenChiJinActive(in frame)

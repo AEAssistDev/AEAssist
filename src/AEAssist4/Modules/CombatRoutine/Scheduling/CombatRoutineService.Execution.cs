@@ -1004,6 +1004,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
+                || (targetsDead && RaiseActionIds.Contains(actual) && FrameworkRaiseDecision.HasPendingRaiseStatus(_execution.LastFrame, live.ObjectId))
                 || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
                 || (dungeonTrashTarget && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))

@@ -96,6 +96,32 @@ internal sealed class AttemptLedger
         return null;
     }
 
+    internal ulong FindSubmittedCastTarget(long epoch, uint actionId)
+    {
+        for (var i = _attempts.Count - 1; i >= 0; i--)
+        {
+            var attempt = _attempts[i];
+            if (attempt.State == ActionAttemptState.Submitted && attempt.Id.Epoch == epoch
+                && attempt.ActualId == actionId && attempt.TargetObjectId is > 0 and var targetId)
+                return targetId;
+        }
+        return 0UL;
+    }
+
+    internal bool HasSubmittedHostRaiseCast(long epoch, uint actionId, ulong targetId)
+    {
+        for (var i = _attempts.Count - 1; i >= 0; i--)
+        {
+            var attempt = _attempts[i];
+            if (attempt.State == ActionAttemptState.Submitted && attempt.Id.Epoch == epoch
+                && attempt.ActualId == actionId
+                && AEAssist4.Actions.FrameworkActionDecision.IsRaise(attempt.ActionKey)
+                && (targetId == 0 || attempt.TargetObjectId == targetId))
+                return true;
+        }
+        return false;
+    }
+
     public bool HasSubmittedAction(uint actualId)
     {
         foreach (var attempt in _attempts)
