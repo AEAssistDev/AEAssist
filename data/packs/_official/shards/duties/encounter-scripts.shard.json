@@ -3983,13 +3983,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/ex70a",
-      "sha256": "db49f58effb09eb773cba9fe40920483f9568f9d1725058cf6f6275505a48c1d",
+      "sha256": "704b975dfef1428d110d75948565919e89f9f408575e1c598a4362161891b8fb",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/ex70a",
       "files": [
         {
           "path": "duties/scripts/ex70a/Ex70aEncounterScript.cs",
-          "sha256": "ae064b5ff9d2703913c348eb52c2f4950a0998808184c94f0684c533f29fd4a4"
+          "sha256": "313f1d8a19b5ee3d74b30fbb77b2f3cb5a354f2706c42c336cc9b0906003c35a"
         }
       ]
     },
@@ -6511,13 +6511,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/t_y6fa_1195",
-      "sha256": "63a6f325c29d8c5659bc71d744eba60c8599c2b33859cb3a8d79b047107de045",
+      "sha256": "5fb768f58c3cd363e7020ce5c19acae3cd2fc8cefd62edc825402956099351f1",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/t_y6fa_1195",
       "files": [
         {
           "path": "duties/scripts/t_y6fa_1195/TY6fa1195EncounterScript.cs",
-          "sha256": "179b264b14196f161cdba09a7fbcc5f5498f21b8ea1b466f2116a9bd110e4b07"
+          "sha256": "a81e8d5f229d5d41ec2e1e163ba1f88d3a94027d46bd19a2bbdbba90fc20a9f1"
         }
       ]
     },

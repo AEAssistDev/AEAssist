@@ -10,7 +10,7 @@
     {
       "id": "duties/encounter-scripts",
       "path": "shards/duties/encounter-scripts.shard.json",
-      "sha256": "b222308e97e611bf1057d7f11e0a1aa5d1579d38f5438497fca862dc1de8cc4b",
+      "sha256": "906cce8bdf9b184106d3976a2572f398fc6984aecabfd7f4811d6ce4213535c0",
       "entryCount": 420,
       "roles": [
         "encounterScript"

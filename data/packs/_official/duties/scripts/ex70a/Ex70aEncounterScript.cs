@@ -1809,6 +1809,7 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
             sink.RegisterOwnedActionId(36848u); // FreezingDust
+            sink.RegisterOwnedHeadmarkerId(225u); // FreezingDust keep-moving marker (0xE1)
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

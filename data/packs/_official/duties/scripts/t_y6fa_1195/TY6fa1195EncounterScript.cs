@@ -237,10 +237,14 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
     private sealed class ChillingCataclysmComponent : EncounterComponent
     {
         private const uint OidArcaneSphere2 = 0x4493u;
+        private const uint AidChillingCataclysmVisual = 39264u;
         private const uint AidChillingCataclysm = 39265u;
         // Verified in BossMod/Util/Angle.cs: AnglesCardinals[1] = -0.003 deg, AnglesIntercardinals[1] = 44.998 deg
         private const float CardinalRotRad = -0.003f * DegToRad;
         private const float IntercardinalRotRad = 44.998f * DegToRad;
+        private const float QuarterTurnRad = MathF.PI * 0.5f;
+        private const float CrossRotTolRad = 0.2f;
+        private const float MatchPosTolSq = 1.0f;
         private const int MaxEntries = 48;
 
         private struct Entry
@@ -251,6 +255,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
             public float RotRad;
             public float EndSec;
             public float TimeoutSec;
+            public bool CastBound;
         }
 
         private readonly Entry[] _entries = new Entry[MaxEntries];
@@ -266,7 +271,11 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
             _seq = 1u;
         }
 
-        public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidChillingCataclysm);
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidChillingCataclysmVisual);
+            sink.RegisterOwnedActionId(AidChillingCataclysm);
+        }
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
@@ -283,26 +292,60 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
         {
             if (cast.ActionId != AidChillingCataclysm)
                 return;
-            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.0f;
+
+            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.2f;
+            var castPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var castRot = ResolveCastRotation(in caster, in cast);
+
             for (var i = 0; i < _count; i++)
             {
-                if (_entries[i].CasterId == caster.EntityId)
+                if (_entries[i].CastBound && _entries[i].CasterId == caster.EntityId && IsSameCrossOrientation(_entries[i].RotRad, castRot))
                 {
+                    _entries[i].PosXZ = castPos;
+                    _entries[i].RotRad = castRot;
                     _entries[i].EndSec = endSec;
                     _entries[i].TimeoutSec = endSec + 1.5f;
+                    return;
                 }
+            }
+
+            var matchIdx = FindUnboundMatch(castPos, castRot);
+            if (matchIdx >= 0)
+            {
+                _entries[matchIdx].CasterId = caster.EntityId;
+                _entries[matchIdx].CastBound = true;
+                _entries[matchIdx].PosXZ = castPos;
+                _entries[matchIdx].RotRad = castRot;
+                _entries[matchIdx].EndSec = endSec;
+                _entries[matchIdx].TimeoutSec = endSec + 1.5f;
+                return;
+            }
+
+            if (_count < MaxEntries)
+            {
+                _entries[_count++] = new Entry
+                {
+                    CasterId = caster.EntityId,
+                    HazardId = 0x119540u + _seq++,
+                    PosXZ = castPos,
+                    RotRad = castRot,
+                    EndSec = endSec,
+                    TimeoutSec = endSec + 1.5f,
+                    CastBound = true
+                };
             }
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId != AidChillingCataclysm || _count <= 0)
-                return;
-            for (var i = _count - 1; i >= 0; i--)
-            {
-                if (_entries[i].CasterId == caster.EntityId)
-                    RemoveAt(i);
-            }
+            if (cast.ActionId == AidChillingCataclysm)
+                RemoveMatching(in caster, in cast);
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidChillingCataclysm)
+                RemoveMatching(in caster, in cast);
         }
 
         public override void Update(in EncounterWorldView world)
@@ -323,6 +366,60 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
                 var startSec = MathF.Max(world.NowSec, endSec - 0.35f);
                 sink.SubmitHazard(HazardSpec.Cross(e.PosXZ, e.RotRad, 40f, 2.5f, startSec, endSec, ownerEntityId: e.CasterId, id: e.HazardId, dangerWeight: 2f, actionId: AidChillingCataclysm));
             }
+        }
+
+        private void RemoveMatching(in EncounterActor caster, in ActorCastInfo cast)
+        {
+            if (_count <= 0)
+                return;
+
+            var removed = false;
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_entries[i].CastBound && _entries[i].CasterId == caster.EntityId)
+                {
+                    RemoveAt(i);
+                    removed = true;
+                }
+            }
+
+            if (removed)
+                return;
+
+            var castPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var castRot = ResolveCastRotation(in caster, in cast);
+            var matchIdx = FindUnboundMatch(castPos, castRot);
+            if (matchIdx >= 0)
+                RemoveAt(matchIdx);
+        }
+
+        private int FindUnboundMatch(Vector2 posXZ, float rotRad)
+        {
+            var bestIdx = -1;
+            var bestDistSq = MatchPosTolSq;
+            for (var i = 0; i < _count; i++)
+            {
+                if (_entries[i].CastBound)
+                    continue;
+                if (!IsSameCrossOrientation(_entries[i].RotRad, rotRad))
+                    continue;
+                var distSq = Vector2.DistanceSquared(_entries[i].PosXZ, posXZ);
+                if (distSq <= bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
+        private static float ResolveCastRotation(in EncounterActor caster, in ActorCastInfo cast)
+            => cast.HasLocation || MathF.Abs(cast.RotationRad) > 1e-4f ? cast.RotationRad : caster.FacingRad;
+
+        private static bool IsSameCrossOrientation(float a, float b)
+        {
+            var diff = MathF.IEEERemainder(a - b, QuarterTurnRad);
+            return MathF.Abs(diff) <= CrossRotTolRad;
         }
 
         private void RemoveAt(int index)
@@ -524,6 +621,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
     private sealed class FreezingDustComponent : EncounterComponent
     {
         private const uint AidFreezingDust = 36177u;
+        private const uint IconFreezingDust = 225u;
         private const uint SidFreezingUp = 3523u;
         private const uint SidDeepFreeze = 4150u;
         private const float FreezingUpDurationSec = 2f;
@@ -543,7 +641,11 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
             _active = false;
         }
 
-        public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidFreezingDust);
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidFreezingDust);
+            sink.RegisterOwnedHeadmarkerId(IconFreezingDust);
+        }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
