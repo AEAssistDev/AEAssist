@@ -107,6 +107,7 @@ public readonly struct CombatObjectiveFrameOutput
     public bool IsCombatRangeApproach { get; init; }
     /// <summary>当前帧是否因阶段编排软漂移开启求解价值场（无活跃机制威胁与硬约束）。</summary>
     public bool IsSoftChoreographyDrift { get; init; }
+    internal bool AllowDungeonExitIdle { get; init; }
     /// <summary>当前帧阶段编排规划评估结果。</summary>
     public PhaseChoreographyEvaluation Choreography { get; init; }
     /// <summary>当前帧是否由阶段编排提供了分支极小极大安全区。</summary>
@@ -1568,8 +1569,15 @@ public sealed partial class CombatObjectiveBuilder
             _mergedFutureHazardsScratch);
         var centerDriftFutureHazards = _mergedFutureHazardsScratch.AsSpan(0, centerDriftFutureCount);
         var activeBranchMaskForCenterDrift = (byte)(sink.ActiveBranchMask | choreographyBranchMask);
+        var leavingDungeonArena = !hasValidTarget
+            && goal.Kind == GoalKind.None
+            && !sink.HasGoal && !hasSlotGoal && !goalIsMandatory
+            && !hasActiveUnexemptLocalKb && !movementSuppressedNow
+            && !facingPreLockActive && !sink.ForbiddenDirectionsActive
+            && IsPartyLeavingDungeonArena(in frame, in arena, playerXZ, requireBossGone: !playerWithinArena);
         if (!hasValidTarget
             && playerWithinArena
+            && !leavingDungeonArena
             && goal.Kind == GoalKind.None
             && settings.Enabled
             && settings.ControlMovement
@@ -1745,6 +1753,7 @@ public sealed partial class CombatObjectiveBuilder
             ActiveMobilityLease = mobilityLease,
             IsCombatRangeApproach = needsCombatRangeApproach,
             IsSoftChoreographyDrift = isSoftChoreographyDrift,
+            AllowDungeonExitIdle = !playerWithinArena && leavingDungeonArena,
             Choreography = choreography,
             HasChoreographyBranchRegions = hasChoreographyBranchRegions,
             ChoreographyBranchRegions = choreographyBranchRegions,
