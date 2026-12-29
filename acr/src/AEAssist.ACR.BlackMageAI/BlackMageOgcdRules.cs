@@ -1172,6 +1172,7 @@ internal static class BlackMageOgcdRules
             || !ctx.InCombat
             || ctx.Level >= BlizzardIIILevel
             || ctx.Level < TransposeLevel
+            || ctx.ElementTransitionPending
             || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
             || !ctx.Ready(Transpose))
         {
