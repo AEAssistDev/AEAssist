@@ -727,6 +727,54 @@ public sealed partial class CombatObjectiveBuilder
         return found;
     }
 
+    private static bool IsPartyLeavingDungeonArena(
+        in CombatFrame frame, in ArenaBounds arena, Vector2 playerXZ, bool requireBossGone)
+    {
+        if (frame.Encounter is not { IsDungeon: true, InBossBattle: true }
+            || frame.Encounter.IsHighEndDuty == true || frame.Encounter.InDeepDungeon == true || frame.Party.Length > 4
+            || arena.Kind is not (ArenaBoundsKind.Circle or ArenaBoundsKind.Rect or ArenaBoundsKind.ConvexPolygon)
+            || arena.SignedDistanceInside(playerXZ) >= CenterDriftEdgeTriggerDistanceYalms)
+            return false;
+
+        // Two allies at the same edge, at least one beyond the raw boundary. Keep counting allies farther down the exit.
+        var atExit = 0;
+        var crossed = false;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == 0 || member.ObjectId == frame.Player.ObjectId
+                || member.IsDead != false || member.PositionYalms is not { } pos)
+                continue;
+            var ally = new Vector2(pos.X, pos.Z);
+            if (Vector2.DistanceSquared(ally, playerXZ) >= Vector2.DistanceSquared(ally, arena.Center))
+                continue;
+            var distance = arena.SignedDistanceInside(ally, applyPlayerInset: false);
+            if (distance <= CenterDriftEdgeTriggerDistanceYalms)
+            {
+                atExit++;
+                crossed |= distance < 0f;
+            }
+        }
+        if (atExit < 2 || !crossed)
+            return false;
+
+        // Untargetable bosses may appear friendly. Keep boundary recovery until they despawn.
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.IsDead == true || entity.Category == CombatEntityCategory.PartyMember)
+                continue;
+            var enemy = entity.IsBoss == true || entity.IsHostile == true || entity.Category == CombatEntityCategory.Hostile;
+            if (!enemy && entity.ObjectKind != EntityObjectKind.BattleNpc)
+                continue;
+            if (entity.InCombat == false && entity.PositionYalms is { } pos && !arena.ContainsRawPoint(new Vector2(pos.X, pos.Z)))
+                continue;
+            if (entity.IsCasting == true || (entity.ObjectKind == EntityObjectKind.BattleNpc && entity.IsBoss is null))
+                return false;
+            if (enemy && (requireBossGone || entity.IsTargetable != false))
+                return false;
+        }
+        return true;
+    }
+
     private static bool HasAnyAttackableHostile(ReadOnlySpan<EntitySnapshot> entities)
     {
         for (var i = 0; i < entities.Length; i++)
