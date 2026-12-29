@@ -11,6 +11,7 @@ using Dalamud.Utility.Signatures;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
@@ -18,7 +19,8 @@ using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framewo
 namespace AEAssist4.Framework.MemApi;
 
 /// <summary>
-/// 角色原生 <c>RMIWalk</c> 移动结算 Hook 适配器（严禁 SetPos 瞬移、无 WASD 轮询、无 <c>/automove</c> 兜底；
+/// 角色原生 <c>RMIWalk</c> 移动结算 Hook 适配器（无 WASD 轮询、无 <c>/automove</c> 兜底；
+/// <see cref="TrySetPosition"/> 仅限用户显式开启副本流程 SetPos 模式时经运动仲裁器调用；
 /// 默认不激活、不启用 Hook，启用后按游戏移动模式投影到 <c>sumLeft/sumForward</c> 并清零 <c>haveBackwardOrStrafe</c>，
 /// 外部 <see cref="Stop"/> 时禁用 Hook，不在 Detour 栈内自禁）。
 /// </summary>
@@ -175,6 +177,44 @@ internal sealed unsafe class MemApiMovement(
         catch (InvalidOperationException)
         {
             // 离线或无游戏进程时零异常降级。
+        }
+    }
+
+    public bool TrySetPosition(Vector3 worldPosition)
+    {
+        if (_disposed
+            || !float.IsFinite(worldPosition.X)
+            || !float.IsFinite(worldPosition.Y)
+            || !float.IsFinite(worldPosition.Z))
+        {
+            return false;
+        }
+
+        if (framework is not null && !framework.IsInFrameworkUpdateThread)
+            return false;
+
+        var player = objectTable.LocalPlayer;
+        if (player is null || player.Address == 0 || player.IsDead)
+            return false;
+
+        if (IsMovementLocked())
+            return false;
+
+        if (GameObject.MemberFunctionPointers.SetPosition == null)
+            return false;
+
+        // 先停止原生 RMIWalk 覆盖，避免传送落地后残留步行向量继续推跑角色。
+        Stop();
+
+        try
+        {
+            ((Character*)player.Address)->SetPosition(worldPosition.X, worldPosition.Y, worldPosition.Z);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // 离线或无游戏进程时零异常降级。
+            return false;
         }
     }
 

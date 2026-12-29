@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace AEAssist4.Framework.MemApi;
 
-/// <summary>角色原生移动控制（RMIWalk）与运动状态读取 MemApi 接口（严禁瞬移/写坐标，默认不抢占直至显式启用）。</summary>
+/// <summary>角色原生移动控制（RMIWalk）、运动状态读取与显式副本流程 SetPos 传送 MemApi 接口（默认不抢占直至显式启用）。</summary>
 public interface IMemApiMovement
 {
     /// <summary>当前本地移动控制器是否处于接管激活状态（默认 false，未显式启用不抢占输入）。</summary>
@@ -46,4 +46,10 @@ public interface IMemApiMovement
 
     /// <summary>True while the game owns movement or the live control state is unreadable.</summary>
     bool IsMovementLocked() => false;
+
+    /// <summary>
+    /// 将本地玩家坐标直接设至指定世界位置（仅限用户显式开启副本流程 SetPos 模式时经运动仲裁器调用）；
+    /// 非主线程、坐标非法、角色死亡、移动被锁或原生函数不可用时安全返回 false。
+    /// </summary>
+    bool TrySetPosition(Vector3 worldPosition) => false;
 }

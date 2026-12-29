@@ -41,12 +41,14 @@ internal static class ModuleSearchItems
         catalog.Add("mechanics", 1, "mechanics.debug_layers_card", "mechanics.debug_sipp_path",
             "mechanics.debug_hazard_labels", "mechanics.debug_slot_anchors", "mechanics.debug_corridor_cells");
 
-        catalog.Add("dutyflow", 0, "dutyflow.core_card", "dutyflow.enabled");
+        catalog.Add("dutyflow", 0, "dutyflow.core_card", "dutyflow.enabled", "dutyflow.movement_mode",
+            "dutyflow.setpos_cooldown");
         catalog.Add("dutyflow", 0, "dutyflow.plan_card", "dutyflow.section_duty", "dutyflow.entry_mode",
             "dutyflow.target_auto", "dutyflow.filter_with_flow", "dutyflow.filter_match_mode",
             "dutyflow.run_count", "dutyflow.food");
         catalog.Add("dutyflow", 0, "dutyflow.display_card", "dutyflow.show_overlay", "dutyflow.show_waypoints_3d");
         catalog.Add("dutyflow", 1, "dutyflow.card_manual_control", "dutyflow.debug.resume_mode", "dutyflow.debug.manual_node");
+        catalog.Add("dutyflow", 2, "dutyflow.tab_repositories", "dutyflow.repo_add_title", "dutyflow.repo_installed_card");
 
         catalog.Add("system", SystemDataModule.TabSystem, "config.debug_rpc_section", "config.debug_rpc_enabled");
         catalog.Add("system", SystemDataModule.TabSystem, "config.probe_section", "config.probe_enabled");

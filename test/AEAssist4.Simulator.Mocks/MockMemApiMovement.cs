@@ -103,6 +103,9 @@ public sealed class MockMemApiMovement : IMemApiMovement
     /// <summary>Game-controlled movement, independent of physical input.</summary>
     public bool SimulatedMovementLock { get; set; }
 
+    /// <summary>模拟 <see cref="TrySetPosition"/> 失败（用于验证失败保护与看门狗中止）。</summary>
+    public bool SimulatedSetPositionFailure { get; set; }
+
     public bool IsMovementLocked() => SimulatedMovementLock;
 
     /// <summary>累计合法跳跃调用次数。</summary>
@@ -110,6 +113,12 @@ public sealed class MockMemApiMovement : IMemApiMovement
 
     /// <summary>最近一次跳跃时刻（模拟世界单调毫秒）。</summary>
     public long? LastJumpAtMs { get; private set; }
+
+    /// <summary>累计 <see cref="TrySetPosition"/> 成功调用次数。</summary>
+    public int SetPositionCallCount { get; private set; }
+
+    /// <summary>最近一次 <see cref="TrySetPosition"/> 写入的世界坐标。</summary>
+    public Vector3? LastSetPosition { get; private set; }
 
     public bool IsOverrideActive => _overrideActive;
 
@@ -192,6 +201,33 @@ public sealed class MockMemApiMovement : IMemApiMovement
 
         JumpCount++;
         LastJumpAtMs = _world.MonotonicTimeMs;
+        return true;
+    }
+
+    public bool TrySetPosition(Vector3 worldPosition)
+    {
+        if (SimulatedSetPositionFailure
+            || _world.IsSourceLost
+            || _world.Player.IsDead
+            || IsMovementLocked()
+            || !float.IsFinite(worldPosition.X)
+            || !float.IsFinite(worldPosition.Y)
+            || !float.IsFinite(worldPosition.Z))
+        {
+            return false;
+        }
+
+        _overrideActive = false;
+        _desiredDirection = null;
+        _desiredDestination = null;
+        _stopLagRemainingMs = 0;
+        SetPositionCallCount++;
+        LastSetPosition = worldPosition;
+        _world.SetPlayer(_world.Player with
+        {
+            PositionYalms = worldPosition,
+            IsMoving = false
+        });
         return true;
     }
 
@@ -437,6 +473,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
     private void ResetMovementState()
     {
         SimulatedMovementLock = false;
+        SimulatedSetPositionFailure = false;
         _overrideActive = false;
         _desiredDirection = null;
         _desiredDestination = null;
@@ -450,6 +487,8 @@ public sealed class MockMemApiMovement : IMemApiMovement
         MidFlightOverrideAttemptCount = 0;
         JumpCount = 0;
         LastJumpAtMs = null;
+        SetPositionCallCount = 0;
+        LastSetPosition = null;
     }
 
     private static float NormalizeAngle(float rad)

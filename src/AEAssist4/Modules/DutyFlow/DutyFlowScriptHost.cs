@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using AEAssist4.Config;
 using AEAssist4.ContentPacks;
+using AEAssist4.DutyFlow.Repository;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
@@ -31,6 +32,7 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     private readonly Configuration? _configuration;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly FrameworkDispatcher? _frameworkDispatcher;
+    private readonly DutyFlowRepositoryService? _repositoryService;
     private readonly string? _scriptsDirectoryOverride;
     private readonly string? _cacheDirectoryOverride;
     private readonly Dictionary<string, (IDutyFlowScript Script, CollectibleScriptLoadContext? LoadContext)> _loaded =
@@ -43,15 +45,18 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     /// <param name="configuration">宿主插件配置。</param>
     /// <param name="pathLayout">可选运行时路径布局。</param>
     /// <param name="frameworkDispatcher">可选框架线程派发器；提供时非阻塞解析自动走后台 Roslyn 编译。</param>
+    /// <param name="repositoryService">可选第三方配置仓库服务；提供时在本地覆写之后、官方包之前解析仓库脚本。</param>
     [ActivatorUtilitiesConstructor]
     public DutyFlowScriptHost(
         Configuration configuration,
         RuntimePathLayout? pathLayout = null,
-        FrameworkDispatcher? frameworkDispatcher = null)
+        FrameworkDispatcher? frameworkDispatcher = null,
+        DutyFlowRepositoryService? repositoryService = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _pathLayout = pathLayout;
         _frameworkDispatcher = frameworkDispatcher;
+        _repositoryService = repositoryService;
         _asyncCompiler = new AsyncFlowScriptCompiler(_compiler, _frameworkDispatcher, DrainAsyncCompleted);
     }
 
@@ -142,28 +147,37 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
         if (!string.IsNullOrWhiteSpace(customDuties))
             return;
 
-        if (!ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var resolver))
-            return;
-
-        var entries = resolver.GetEntriesByRole(ContentPackRoles.FlowScript);
-        if (entries.Count == 0)
-            return;
-
         List<string>? keys = null;
         string? matchedDutyKey = null;
-        for (var i = 0; i < entries.Count; i++)
-        {
-            var entry = entries[i];
-            if (entry.TerritoryId != territoryId)
-                continue;
-            var key = !string.IsNullOrWhiteSpace(entry.ScriptKey) ? entry.ScriptKey : entry.Variant;
-            if (string.IsNullOrWhiteSpace(key))
-                continue;
 
-            matchedDutyKey ??= entry.DutyKey;
-            keys ??= [];
-            if (!keys.Contains(key, StringComparer.OrdinalIgnoreCase))
-                keys.Add(key);
+        if (_repositoryService is not null)
+        {
+            var repoKeys = new List<string>();
+            _repositoryService.CollectScriptKeysForTerritory(territoryId, repoKeys, out var repoDutyKey);
+            if (repoKeys.Count > 0)
+            {
+                keys = repoKeys;
+                matchedDutyKey = repoDutyKey;
+            }
+        }
+
+        if (ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var resolver))
+        {
+            var entries = resolver.GetEntriesByRole(ContentPackRoles.FlowScript);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (entry.TerritoryId != territoryId)
+                    continue;
+                var key = !string.IsNullOrWhiteSpace(entry.ScriptKey) ? entry.ScriptKey : entry.Variant;
+                if (string.IsNullOrWhiteSpace(key))
+                    continue;
+
+                matchedDutyKey ??= entry.DutyKey;
+                keys ??= [];
+                if (!keys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    keys.Add(key);
+            }
         }
 
         if (keys is { Count: > 0 })
@@ -716,24 +730,33 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
                 return (localFlatCandidate, localFlatDir, packCacheDir);
         }
 
-        // 2) 经 Pack v2 内容包索引解析 flowScript（按 scriptKey + 可选 dutyKey/territoryId 仅命中单个 L1 桶/索引，无旧根回退）。
+        // 2) 探测官方包解析结果（用于补全规范 dutyKey 并先复核本地覆盖），再按「本地 > 第三方仓库 > 官方包」顺序返回。
+        ContentPackResolution? packResolution = null;
         if (ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var contentPackResolver)
-            && contentPackResolver.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var packResolution)
-            && packResolution.Kind == ContentPackResolutionKind.Pack
-            && !string.IsNullOrWhiteSpace(packResolution.AbsolutePath))
+            && contentPackResolver.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var resolvedPack)
+            && resolvedPack.Kind == ContentPackResolutionKind.Pack
+            && !string.IsNullOrWhiteSpace(resolvedPack.AbsolutePath))
         {
-            // 未传 dutyKey 提示时，反查官方条目规范 dutyKey 后再复核用户本地 Pack v2 覆盖，确保本地优先。
+            packResolution = resolvedPack;
             if (validDutyKey is null
                 && !string.IsNullOrWhiteSpace(userDutiesDir)
-                && IsValidDutyKeySegment(packResolution.DutyKey))
+                && IsValidDutyKeySegment(resolvedPack.DutyKey))
             {
-                var localByPackKey = Path.Combine(userDutiesDir, packResolution.DutyKey, CanonicalScriptFileName);
+                var localByPackKey = Path.Combine(userDutiesDir, resolvedPack.DutyKey, CanonicalScriptFileName);
                 if (File.Exists(localByPackKey))
                     return (localByPackKey, Path.GetDirectoryName(localByPackKey), packCacheDir);
             }
-
-            return (packResolution.AbsolutePath, Path.GetDirectoryName(packResolution.AbsolutePath), packCacheDir);
         }
+
+        var canonicalDutyKey = validDutyKey ?? (packResolution is not null && IsValidDutyKeySegment(packResolution.DutyKey) ? packResolution.DutyKey : null);
+        if (_repositoryService is not null
+            && _repositoryService.TryResolveScriptFile(scriptKey, canonicalDutyKey, out var repoScriptPath))
+        {
+            return (repoScriptPath, Path.GetDirectoryName(repoScriptPath), packCacheDir);
+        }
+
+        if (packResolution is not null && !string.IsNullOrWhiteSpace(packResolution.AbsolutePath))
+            return (packResolution.AbsolutePath, Path.GetDirectoryName(packResolution.AbsolutePath), packCacheDir);
 
         return (null, null, null);
     }
