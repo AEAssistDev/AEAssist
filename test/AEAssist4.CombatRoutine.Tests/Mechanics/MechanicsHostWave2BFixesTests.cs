@@ -1013,7 +1013,7 @@ public sealed class MechanicsHostWave2BFixesTests
     private static string CreateTempTwoStageDutyDirectory(uint territoryId, uint gazeActionId)
     {
         var dir = Path.Combine(Path.GetTempPath(), "ae4-w2b-mech-" + Guid.NewGuid().ToString("N"));
-        var scriptDir = Path.Combine(dir, "scripts", "test_two_stage");
+        var scriptDir = Path.Combine(dir, "duties", "test_two_stage", "scripts");
         Directory.CreateDirectory(scriptDir);
 
         var manifest = new DutyManifest
@@ -1028,7 +1028,9 @@ public sealed class MechanicsHostWave2BFixesTests
                 }
             ]
         };
-        File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(manifest));
+        var manifestDir = Path.Combine(dir, "global", "duties");
+        Directory.CreateDirectory(manifestDir);
+        File.WriteAllText(Path.Combine(manifestDir, "manifest.json"), JsonSerializer.Serialize(manifest));
 
         var gazeInit = gazeActionId != 0u
             ? $"ActivatePersistentComponent(new Gaze(this, {gazeActionId}u));"
@@ -1099,7 +1101,9 @@ public sealed class MechanicsHostWave2BFixesTests
                 }
             ]
         };
-        File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(manifest));
+        var manifestDir = Path.Combine(dir, "global", "duties");
+        Directory.CreateDirectory(manifestDir);
+        File.WriteAllText(Path.Combine(manifestDir, "manifest.json"), JsonSerializer.Serialize(manifest));
 
         var strategies = new DutyStrategiesDocument
         {

@@ -19,7 +19,7 @@ public sealed class ThordanAvoidanceTests : IDisposable
         while (root != null && !File.Exists(Path.Combine(root.FullName, "AEAssist4.sln")))
             root = root.Parent;
         Assert.NotNull(root);
-        var file = Path.Combine(root.FullName, "data", "packs", "_official", "duties", "scripts", "t03thordan", "T03thordanEncounterScript.cs");
+        var file = Path.Combine(root.FullName, "data", "packs", "_official", "duties", "t03thordan", "scripts", "T03thordanEncounterScript.cs");
         _loaded = new EncounterScriptCompiler().CompileFromFiles([file], _cache.Path);
         Assert.True(_loaded.Succeeded, _loaded.ErrorSummary);
         _module = Assert.IsAssignableFrom<EncounterModule>(_loaded.Script);

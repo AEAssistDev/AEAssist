@@ -214,7 +214,9 @@ public sealed class DynamicFloorSamplerAndSinkCrossDutyTests
                     }
                 ]
             };
-            File.WriteAllText(Path.Combine(tempDir, "manifest.json"), JsonSerializer.Serialize(manifest));
+            var manifestDir = Path.Combine(tempDir, "global", "duties");
+            Directory.CreateDirectory(manifestDir);
+            File.WriteAllText(Path.Combine(manifestDir, "manifest.json"), JsonSerializer.Serialize(manifest));
             File.WriteAllText(Path.Combine(scriptDir, "TileVzTestEncounterScript.cs"),
                 $$"""
                 using System.Numerics;

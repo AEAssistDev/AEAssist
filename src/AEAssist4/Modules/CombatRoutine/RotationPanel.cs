@@ -925,7 +925,8 @@ internal sealed partial class RotationPanel
         string? job = null;
         if (!string.IsNullOrWhiteSpace(status.ActiveFilePath) && File.Exists(status.ActiveFilePath))
         {
-            if (status.ActiveFilePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Path.GetFileName(status.ActiveFilePath), "encounter.json", StringComparison.OrdinalIgnoreCase)
+                || status.ActiveFilePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase))
                 encounter = status.ActiveFilePath;
             else if (status.ActiveFilePath.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
                 job = status.ActiveFilePath;
@@ -934,7 +935,7 @@ internal sealed partial class RotationPanel
         OpenTimelineStudioDirectory(packsDir, encounter, job);
     }
 
-    // 以用户 Packs 根目录启动编辑器；包时间轴在 <packsRoot>/<packId>/timeline/ 下被发现。
+    // 以用户 Packs 根目录启动编辑器；Pack v2 时间轴位于 <packsRoot>/<packId>/duties/<dutyKey>/timeline/。
     private void OpenTimelineStudioDirectory(string? packsDir, string? encounterPath, string? jobPath)
     {
         _studioLaunchError = null;
