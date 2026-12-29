@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
@@ -488,6 +489,7 @@ public sealed class ContentPackDistributionTests
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+        startInfo.Environment["NO_COLOR"] = "1";
         if (pathOverride is not null)
             startInfo.Environment["PATH"] = pathOverride;
         startInfo.ArgumentList.Add("-NoProfile");
@@ -510,6 +512,9 @@ public sealed class ContentPackDistributionTests
             throw new TimeoutException($"PowerShell script timed out: {scriptRelativePath}");
         }
         process.WaitForExit();
+        // PowerShell 7 prefixes wrapped diagnostics with a gutter on narrow terminals.
+        if (process.ExitCode != 0)
+            stderr = Regex.Replace(stderr, @"\r?\n[ \t]+\|[ \t]+", " ");
         return (process.ExitCode, stdout + stderr);
     }
 
