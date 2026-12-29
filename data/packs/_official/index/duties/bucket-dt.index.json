@@ -12,14 +12,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/a10aquarius/scripts",
-      "sha256": "15223696798aee00a231d0bfafc677f24c0e8aca19531c91b7ffc708affa9b18",
+      "sha256": "9462291049d4b04a3a8cc0801ec83934b12532c591bfa1f2e625d36cff8c6cb8",
       "sourceId": "_official",
       "territoryId": 1248,
       "scriptDirectory": "duties/a10aquarius/scripts",
       "files": [
         {
           "path": "duties/a10aquarius/scripts/A10aquariusEncounterScript.cs",
-          "sha256": "e694b5a786d944a7a0f60958c089801225e236b858302c563c3b012dc3dde6d0"
+          "sha256": "b46612118246d2f510d32940ebf17e3c3d28ce232c97ddb07187558f3acb7afa"
         }
       ]
     },
