@@ -158,6 +158,9 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     /// <inheritdoc />
     public void Draw()
     {
+        if (!_configuration.Mechanics.Radar.Enabled)
+            return;
+
         if (_conflictGuard?.EnforceAutoDisableIfBlocked(_configuration) == true)
             return;
 
@@ -175,9 +178,10 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
                 _configuration.OverlayVisibility.HideDuringQuestEvent && _aura?.IsInQuestEventOrCutscene() == true))
             return;
 
-        // P0/P1 fix: read live camera azimuth from active ViewProjection matrix (never hardcode South-up).
+        // 仅在朝向跟随相机模式读取实时相机方位角，北朝上模式跳过投影矩阵读取。
         var azimuth = snapshot.CameraAzimuthRadians;
-        if (_worldProjection is not null && _worldProjection.TryGetProjection(out var projection))
+        if (radarSettings.Orientation == RadarOrientationMode.CameraUp
+            && _worldProjection is not null && _worldProjection.TryGetProjection(out var projection))
         {
             var viewProjection = projection.ViewProjection;
             azimuth = ExtractCameraAzimuthRadians(in viewProjection);
