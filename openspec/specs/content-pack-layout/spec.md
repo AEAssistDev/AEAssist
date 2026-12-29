@@ -2,7 +2,7 @@
 
 ## Purpose
 
-让玩家和作者在官方内容包 `Packs/_official` 为唯一运行时内容根的布局下，识别实际生效的内容与来源、保留本地修改与离线作者资产，并明确受管包/本地稿生命周期核心（当前尚未接入运行时与 UI）的安装、授权、选择与撤销契约。
+让玩家和作者在官方内容包 `Packs/_official` 为唯一默认回退根的布局下，识别实际生效的内容与来源、保留本地修改与离线作者资产，并定义受管包/本地稿运行时快照、按 64 位 `ContentId` 隔离授权、沙箱隔离与撤销契约。
 
 ## Requirements
 
@@ -22,7 +22,7 @@
 - **THEN** 拒绝错误绑定并记录来源，不从别的包搜寻同名文件补齐
 
 ### Requirement: 不同来源并存且按角色显式选择
-安装、授权和选用 SHALL 是独立操作；这些受管包/本地稿语义由 `ContentPackLifecycleService` 可测试核心提供，当前运行时只加载官方包 `Packs/_official`，该核心尚未接入运行时与 UI（未验证）。新包 SHALL NOT 通过来源层级、优先级、文件名或哈希自动接管现有内容。运行时时间轴候选只来自官方包 `pack.json` 的 `jobAxis` 条目与未被覆盖的独立 `encounterAxis` 条目（候选名=文件 stem、内部来源 `_baseline`、仅本会话临时选择）；跨包同名或同哈希候选不参与运行时选择。新机制及流程按用户选定的完整角色组生效，攻略和标点可并存。生效来源、版本、角色、依赖与拒绝原因 SHALL 可查询。
+安装、授权和选用 SHALL 是独立操作；运行时通过 `IContentPackRuntime` 暴露严格懒加载的不可变 `ContentPackRuntimeSnapshot`（零启动读盘/线程，官方包 `_official` 保持 Pack v2 `IndexOnly` 惰性分片加载，热路径 `Volatile.Read` 零分配查询），裁决优先级为：显式旧目录覆盖（`CustomDutiesDirectory`/`CustomFlowsDirectory`）> 会话临时 `replay-override` > 当前角色已授权且 Active 的本地稿 > 当前角色已授权受管包（显式 `sourceId`/`packId` 优先；≥2 个已授权来源竞争同一键且未显式选择时记录 `AmbiguousSources` 并安全回退 `_official`，严禁按字母序接管）> 受信任 `_official`。新包 SHALL NOT 通过来源层级、优先级、文件名或哈希自动接管现有内容。新机制及流程按用户选定的完整角色组生效，攻略和标点可并存。生效来源、版本、角色、依赖与拒绝原因 SHALL 可查询。
 
 #### Scenario: 安装高优先级包
 - **WHEN** 在生命周期核心中新安装并授权的包也提供当前副本的职业轴、机制代码和标点，且自报最高优先级
@@ -63,7 +63,7 @@
 - **THEN** 录制器、编辑器与运行时重启后仍使用该目录，不混入默认目录独有的流程，录制样本不成为可执行候选
 
 ### Requirement: 代码按角色隔离且授权不可自报
-新包中的脚本 SHALL 受其角色对应的编译和访问策略约束，不得混编机制、流程和时间轴代码或由内容包加载 ACR 二进制。非官方新包的脚本与预报须显式授权，授权绑定来源、角色及内容版本和哈希；清单自报的可信标志无效。撤权 SHALL 停止新派发、排空已有调用并卸载，独立来源不受影响。
+新包中的脚本 SHALL 受其角色对应的编译和访问策略约束（含时间轴脚本 `ScriptSafetyPolicy.CreateTimelinePolicy()`），不得混编机制、流程和时间轴代码或由内容包加载 ACR 二进制。非官方新包的脚本与预报须按 64 位 `ContentId`（`authorizations.json` `schemaVersion=2`，键 `cid:{contentId:x16}`，不自动迁移 v1 全局授权，登出/`ContentId=0` 或损坏 JSON 一律 fail-closed 并备份 `.corrupt-*.bak`）显式授权，授权绑定角色 `ContentId`、来源、角色权限及内容版本和哈希；非官方包 `jobAxis.files[]` 折叠阶段 C# 脚本须显式附加 `jobAxisScripts` 授权作用域，仅授权 `jobAxis` 数据角色不得放行脚本编译；清单自报的可信标志及用户可写 `Packs/_official` 一律无效（`_official` 仅经 `OfficialPackTrustAnchor` 信任只读安装目录）。撤权或切换角色 SHALL 停止新派发、取消在途编译、排空已有调用并卸载可回收 ALC，不重用旧授权缓存。`Packs/local/duties/scripts/` 与 `Packs/local/duties/flow-scripts/` 下未经授权的 C# 脚本严禁自动加载；本地稿 `RebaseLocalDraft` 必须校验目标文件存在并清空该稿在所有角色上的旧授权。
 
 #### Scenario: 未授权或内容已变
 - **WHEN** 一个非官方包自称官方、仅完成下载，或先前授权对应的内容已经改变

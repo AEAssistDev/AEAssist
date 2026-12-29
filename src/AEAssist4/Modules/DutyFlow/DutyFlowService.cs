@@ -65,6 +65,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     private readonly IObjectTable? _objectTable;
     private readonly DutyFlowScriptHost? _scriptHost;
     private readonly EncounterHost? _encounterHost;
+    private readonly IContentPackRuntime? _contentPackRuntime;
 
     private readonly DutyFlowActor[] _nearbyBuffer = new DutyFlowActor[MaxNearbyBuffer];
     private readonly WorldInteractableSnapshot[] _interactScratch = new WorldInteractableSnapshot[MaxInteractables];
@@ -132,7 +133,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         IMemApiAction? actions = null,
         IObjectTable? objectTable = null,
         DutyFlowScriptHost? scriptHost = null,
-        EncounterHost? encounterHost = null)
+        EncounterHost? encounterHost = null,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         _configuration = configuration;
         _catalog = catalog;
@@ -159,6 +161,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _objectTable = objectTable;
         _scriptHost = scriptHost;
         _encounterHost = encounterHost;
+        _contentPackRuntime = contentPackRuntime;
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged += OnContentPackSnapshotChanged;
 
         // 自动排本只能由用户当次开启：上次退出时仍在运行的状态不跨重启恢复。
         _configuration.DutyFlow.Enabled = false;
@@ -598,6 +603,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     public bool ReloadAndResume(DutyFlowResumeMode mode, int manualNodeIndex, out string feedback)
     {
         ContentPackLocator.InvalidateCache();
+        _scriptHost?.UnloadAll();
         _lastMissedRuntimeTerritoryId = 0u;
         _pendingAutoLevelFullLoad = false;
         var runPlan = _configuration.DutyFlow.GetActiveRunPlan();
@@ -1390,9 +1396,19 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             return;
 
         _disposed = true;
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged -= OnContentPackSnapshotChanged;
         _previewLoader.Dispose();
         if (_running)
             StopCycle();
+        _scriptHost?.UnloadAll();
+    }
+
+    private void OnContentPackSnapshotChanged(ContentPackRuntimeSnapshot snapshot, ContentPackChangeReason reason)
+    {
+        if (_disposed)
+            return;
+
         _scriptHost?.UnloadAll();
     }
 

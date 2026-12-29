@@ -31,6 +31,7 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     private readonly Configuration? _configuration;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly FrameworkDispatcher? _frameworkDispatcher;
+    private readonly IContentPackRuntime? _contentPackRuntime;
     private readonly string? _scriptsDirectoryOverride;
     private readonly string? _cacheDirectoryOverride;
     private readonly Dictionary<string, (IDutyFlowScript Script, CollectibleScriptLoadContext? LoadContext)> _loaded =
@@ -43,15 +44,18 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     /// <param name="configuration">宿主插件配置。</param>
     /// <param name="pathLayout">可选运行时路径布局。</param>
     /// <param name="frameworkDispatcher">可选框架线程派发器；提供时非阻塞解析自动走后台 Roslyn 编译。</param>
+    /// <param name="contentPackRuntime">可选内容包运行时（按角色授权解析 flowScript）。</param>
     [ActivatorUtilitiesConstructor]
     public DutyFlowScriptHost(
         Configuration configuration,
         RuntimePathLayout? pathLayout = null,
-        FrameworkDispatcher? frameworkDispatcher = null)
+        FrameworkDispatcher? frameworkDispatcher = null,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _pathLayout = pathLayout;
         _frameworkDispatcher = frameworkDispatcher;
+        _contentPackRuntime = contentPackRuntime;
         _asyncCompiler = new AsyncFlowScriptCompiler(_compiler, _frameworkDispatcher, DrainAsyncCompleted);
     }
 
@@ -700,38 +704,25 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
                 ? Path.Combine(userDutiesDir, CacheSubDirectoryName, ScriptsSubDirectoryName)
                 : null;
 
-        // 1) 优先命中用户本地覆盖（Packs/local/duties/<dutyKey>/flow-script.cs 或平铺 flow-scripts/<scriptKey>.cs），不创建目录。
-        if (!string.IsNullOrWhiteSpace(userDutiesDir))
+        // B6 安全门禁：未显式配置 CustomDutiesDirectory 时，严禁自动加载 Packs/local/duties/ 下未经授权的 flow-script.cs / flow-scripts/*.cs。
+        if (_contentPackRuntime is not null)
         {
-            if (validDutyKey is not null)
+            if (_contentPackRuntime.Current.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var runtimeEntry)
+                && runtimeEntry is not null
+                && !string.IsNullOrWhiteSpace(runtimeEntry.AbsolutePath))
             {
-                var localDutyScript = Path.Combine(userDutiesDir, validDutyKey, CanonicalScriptFileName);
-                if (File.Exists(localDutyScript))
-                    return (localDutyScript, Path.GetDirectoryName(localDutyScript), packCacheDir);
+                return (runtimeEntry.AbsolutePath, Path.GetDirectoryName(runtimeEntry.AbsolutePath), packCacheDir);
             }
 
-            var localFlatDir = Path.Combine(userDutiesDir, ScriptsSubDirectoryName);
-            var localFlatCandidate = Path.Combine(localFlatDir, flatFileName);
-            if (File.Exists(localFlatCandidate))
-                return (localFlatCandidate, localFlatDir, packCacheDir);
+            return (null, null, null);
         }
 
-        // 2) 经 Pack v2 内容包索引解析 flowScript（按 scriptKey + 可选 dutyKey/territoryId 仅命中单个 L1 桶/索引，无旧根回退）。
+        // 离线无 DI 路径：仅经 Pack v2 官方内容包索引解析 flowScript（无 Packs/local/duties/flow-scripts 回退）。
         if (ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var contentPackResolver)
             && contentPackResolver.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var packResolution)
             && packResolution.Kind == ContentPackResolutionKind.Pack
             && !string.IsNullOrWhiteSpace(packResolution.AbsolutePath))
         {
-            // 未传 dutyKey 提示时，反查官方条目规范 dutyKey 后再复核用户本地 Pack v2 覆盖，确保本地优先。
-            if (validDutyKey is null
-                && !string.IsNullOrWhiteSpace(userDutiesDir)
-                && IsValidDutyKeySegment(packResolution.DutyKey))
-            {
-                var localByPackKey = Path.Combine(userDutiesDir, packResolution.DutyKey, CanonicalScriptFileName);
-                if (File.Exists(localByPackKey))
-                    return (localByPackKey, Path.GetDirectoryName(localByPackKey), packCacheDir);
-            }
-
             return (packResolution.AbsolutePath, Path.GetDirectoryName(packResolution.AbsolutePath), packCacheDir);
         }
 

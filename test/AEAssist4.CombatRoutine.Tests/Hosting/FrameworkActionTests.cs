@@ -597,6 +597,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(TimelinePackTestFixture.CreateLayout(tempRoot));
 
         using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
         var routine = provider.GetRequiredService<CombatRoutineService>();
         var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
         var timeline = provider.GetRequiredService<TimelineInterpreter>();
@@ -1511,6 +1512,7 @@ public sealed class FrameworkActionTests
             CombatRoutine = settings,
         });
         using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
         var routine = provider.GetRequiredService<CombatRoutineService>();
         var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
         var timeline = provider.GetRequiredService<TimelineInterpreter>();
@@ -1575,6 +1577,7 @@ public sealed class FrameworkActionTests
             CombatRoutine = settings,
         });
         using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
         var routine = provider.GetRequiredService<CombatRoutineService>();
         var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
         var timeline = provider.GetRequiredService<TimelineInterpreter>();
@@ -1681,6 +1684,7 @@ public sealed class FrameworkActionTests
             CombatRoutine = settings,
         });
         using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<AEAssist4.Framework.Services.FrameworkDispatcher>().MarkFrameworkThread();
         var routine = provider.GetRequiredService<CombatRoutineService>();
         routine.IsPaused = paused;
         var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();

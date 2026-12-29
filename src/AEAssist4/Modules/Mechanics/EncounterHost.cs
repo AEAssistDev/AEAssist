@@ -67,6 +67,7 @@ public sealed class EncounterHost : IDisposable
     private readonly Configuration _configuration;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly IComputeClock? _computeClock;
+    private readonly IContentPackRuntime? _contentPackRuntime;
     private readonly EncounterScriptCompiler _scriptCompiler;
     private readonly EncounterRunState _runState = new();
     private readonly EncounterWorldTracker _worldTracker;
@@ -99,6 +100,8 @@ public sealed class EncounterHost : IDisposable
     private Task? _prewarmTask;
     private PendingCatalogCommit? _pendingCatalogCommit;
     private PendingPrewarmCommit? _pendingPrewarmCommit;
+    private bool _pendingScriptClear;
+    private bool _inEvaluateFrame;
     private int _prewarmEventHead;
     private int _prewarmEventCount;
     private bool _prewarmedSessionUnbound;
@@ -163,17 +166,21 @@ public sealed class EncounterHost : IDisposable
         RuntimePathLayout? pathLayout = null,
         IComputeClock? computeClock = null,
         string? scriptCacheDirectoryOverride = null,
-        FrameworkDispatcher? frameworkDispatcher = null)
+        FrameworkDispatcher? frameworkDispatcher = null,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _pathLayout = pathLayout;
         _computeClock = computeClock;
+        _contentPackRuntime = contentPackRuntime;
         _frameworkDispatcher = frameworkDispatcher;
         _scriptCacheDirectoryOverride = string.IsNullOrWhiteSpace(scriptCacheDirectoryOverride)
             ? null
             : scriptCacheDirectoryOverride.Trim();
         _worldTracker = new EncounterWorldTracker(partyPositionResolver);
         _scriptCompiler = new EncounterScriptCompiler(pathLayout?.CoreDirectory, computeClock);
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged += OnContentPackSnapshotChanged;
         LookupByCfcId = cfcId => _catalog.TryGetByCfcId(cfcId, out var byCfc) ? byCfc : null;
         LookupOverworldByActorDataIds = dataIds =>
         {
@@ -526,22 +533,30 @@ public sealed class EncounterHost : IDisposable
             _lastActiveModule = activeModule;
         }
 
-        PushLiveFrameMarkersToWorld(in frame);
-        var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule, isAntiKnockbackPlanned: isAntiKnockbackPlanned);
-        if (newlyActivatedModule && _prewarmEventCount > 0)
-            ReplayBufferedPrewarmEvents(activeModule!, nowSec);
-        var timeOffsetSec = nowSec - world.NowSec;
-        _lastEncounterTimeOffsetSec = float.IsFinite(timeOffsetSec) ? timeOffsetSec : 0f;
-        sink.SetEncounterTimeOffset(_lastEncounterTimeOffsetSec);
-        sink.SetActiveSource(HazardSourceKind.Script);
-        script.Update(in world);
-        script.Emit(in world, sink);
-        // 脚本提交结束后复位时钟偏移，避免后续按宿主 nowSec 发射的深宫/自动传感规约被二次偏移。
-        sink.SetEncounterTimeOffset(0f);
-        // 深层迷宫同一 TerritoryId 覆盖 X1–X9 小怪层与 X0 首领层；即便已加载 X0 首领脚本，仍同步发射非首领层小怪规则与已显露陷阱。
-        if (frame.Encounter.InDeepDungeon == true && _deepDungeonMechanics.HasAnyRules)
-            _deepDungeonMechanics.Emit(in frame, nowSec, sink);
-        return true;
+        _inEvaluateFrame = true;
+        try
+        {
+            PushLiveFrameMarkersToWorld(in frame);
+            var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule, isAntiKnockbackPlanned: isAntiKnockbackPlanned);
+            if (newlyActivatedModule && _prewarmEventCount > 0)
+                ReplayBufferedPrewarmEvents(activeModule!, nowSec);
+            var timeOffsetSec = nowSec - world.NowSec;
+            _lastEncounterTimeOffsetSec = float.IsFinite(timeOffsetSec) ? timeOffsetSec : 0f;
+            sink.SetEncounterTimeOffset(_lastEncounterTimeOffsetSec);
+            sink.SetActiveSource(HazardSourceKind.Script);
+            script.Update(in world);
+            script.Emit(in world, sink);
+            // 脚本提交结束后复位时钟偏移，避免后续按宿主 nowSec 发射的深宫/自动传感规约被二次偏移。
+            sink.SetEncounterTimeOffset(0f);
+            // 深层迷宫同一 TerritoryId 覆盖 X1–X9 小怪层与 X0 首领层；即便已加载 X0 首领脚本，仍同步发射非首领层小怪规则与已显露陷阱。
+            if (frame.Encounter.InDeepDungeon == true && _deepDungeonMechanics.HasAnyRules)
+                _deepDungeonMechanics.Emit(in frame, nowSec, sink);
+            return true;
+        }
+        finally
+        {
+            _inEvaluateFrame = false;
+        }
     }
 
     /// <summary>
@@ -804,6 +819,7 @@ public sealed class EncounterHost : IDisposable
             staleCommit = _pendingPrewarmCommit;
             _pendingPrewarmCommit = null;
             _pendingCatalogCommit = null;
+            _pendingScriptClear = false;
             Volatile.Write(ref _catalogPrewarmInFlight, 0);
             Volatile.Write(ref _prewarmingDutyKey, null);
             Volatile.Write(ref _prewarmingManifestTerritoryId, 0u);
@@ -851,6 +867,8 @@ public sealed class EncounterHost : IDisposable
             _disposed = true;
         }
 
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged -= OnContentPackSnapshotChanged;
         ReleaseAll();
     }
 
@@ -1193,6 +1211,20 @@ public sealed class EncounterHost : IDisposable
             var overrideFiles = ResolveScriptFiles(writablePackRoot, entryKey, relativeDir);
             if (overrideFiles.Length > 0)
                 return overrideFiles;
+            return [];
+        }
+
+        // B6 信任锚与授权门禁：运行期接入 IContentPackRuntime 时，overworldScript 仅限受信任官方包解析，绝不回退 Packs/local。
+        if (_contentPackRuntime is not null)
+        {
+            if (_contentPackRuntime.TryResolve(entryKey, ContentPackRoles.OverworldScript, "main", sourceId: null, out var runtimeEntry, out _)
+                && runtimeEntry is { IsOfficial: true }
+                && runtimeEntry.EntryFiles.Length > 0)
+            {
+                return runtimeEntry.EntryFiles;
+            }
+
+            return [];
         }
 
         if (GetContentPackResolver() is { } contentPackResolver
@@ -1202,13 +1234,6 @@ public sealed class EncounterHost : IDisposable
             && contentPackResolver.TryResolveEntryFiles(packEntry, out var packFiles))
         {
             return packFiles.ToArray();
-        }
-
-        if (!string.IsNullOrWhiteSpace(writablePackRoot))
-        {
-            var userFiles = ResolveScriptFiles(writablePackRoot, entryKey, relativeDir);
-            if (userFiles.Length > 0)
-                return userFiles;
         }
 
         if (!string.IsNullOrWhiteSpace(bundledPackRoot))
@@ -1800,7 +1825,8 @@ public sealed class EncounterHost : IDisposable
             customDutiesOverride,
             writableDutiesDir,
             bundledDutiesDir,
-            packResolver);
+            packResolver,
+            _contentPackRuntime);
         if (scriptPaths.Length == 0)
         {
             var writablePackRoot = ResolvePackRootFromCandidate(writableDutiesDir);
@@ -1975,10 +2001,26 @@ public sealed class EncounterHost : IDisposable
 
         lock (_scriptSwapLock)
         {
-            catalogCommit = _pendingCatalogCommit;
-            _pendingCatalogCommit = null;
-            scriptCommit = _pendingPrewarmCommit;
-            _pendingPrewarmCommit = null;
+            if (_pendingScriptClear)
+            {
+                _pendingScriptClear = false;
+                prevScript = Interlocked.Exchange(ref _activeScriptResult, null);
+                var droppedCommit = _pendingPrewarmCommit;
+                _pendingPrewarmCommit = null;
+                if (droppedCommit?.Loaded is not null)
+                    droppedCommit.Loaded.Dispose();
+                Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
+                Volatile.Write(ref _lastScriptError, string.Empty);
+                catalogCommit = null;
+                scriptCommit = null;
+            }
+            else
+            {
+                catalogCommit = _pendingCatalogCommit;
+                _pendingCatalogCommit = null;
+                scriptCommit = _pendingPrewarmCommit;
+                _pendingPrewarmCommit = null;
+            }
 
             if (scriptCommit is not null)
             {
@@ -2089,7 +2131,8 @@ public sealed class EncounterHost : IDisposable
         string? customDutiesOverride,
         string? writableDutiesDir,
         string? bundledDutiesDir,
-        ContentPackResolver? contentPackResolver)
+        ContentPackResolver? contentPackResolver,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         string[] scriptPaths = [];
         var hasUserOverride = !string.IsNullOrWhiteSpace(customDutiesOverride);
@@ -2102,6 +2145,18 @@ public sealed class EncounterHost : IDisposable
         if (hasUserOverride && !string.IsNullOrWhiteSpace(writablePackRoot))
             scriptPaths = ResolveScriptFiles(writablePackRoot, dutyKey, effectiveScriptDir);
         if (scriptPaths.Length == 0
+            && !hasUserOverride
+            && defaultScriptDirectory
+            && contentPackRuntime is not null
+            && contentPackRuntime.TryResolve(dutyKey, ContentPackRoles.EncounterScript, "main", sourceId: null, out var runtimeEntry, out _)
+            && runtimeEntry is not null
+            && runtimeEntry.EntryFiles.Length > 0)
+        {
+            scriptPaths = runtimeEntry.EntryFiles;
+        }
+        if (scriptPaths.Length == 0
+            && !hasUserOverride
+            && contentPackRuntime is null
             && defaultScriptDirectory
             && contentPackResolver is not null
             && contentPackResolver.TryResolve(dutyKey, ContentPackRoles.EncounterScript, "main", out var packResolution)
@@ -2112,10 +2167,14 @@ public sealed class EncounterHost : IDisposable
             scriptPaths = packFiles.ToArray();
         }
 
-        if (scriptPaths.Length == 0 && !string.IsNullOrWhiteSpace(writablePackRoot))
-            scriptPaths = ResolveScriptFiles(writablePackRoot, dutyKey, effectiveScriptDir);
-        if (scriptPaths.Length == 0 && !string.IsNullOrWhiteSpace(bundledPackRoot))
+        // B6 安全门禁：未显式配置 CustomDutiesDirectory 时，严禁自动扫描加载 Packs/local/duties/scripts/ 下未授权 C# 脚本。
+        if (scriptPaths.Length == 0
+            && !hasUserOverride
+            && contentPackRuntime is null
+            && !string.IsNullOrWhiteSpace(bundledPackRoot))
+        {
             scriptPaths = ResolveScriptFiles(bundledPackRoot, dutyKey, effectiveScriptDir);
+        }
         return scriptPaths;
     }
 
@@ -2522,12 +2581,47 @@ public sealed class EncounterHost : IDisposable
             Volatile.Write(ref _prewarmTask, null);
             Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
             Volatile.Write(ref _lastScriptError, string.Empty);
+            _pendingScriptClear = false;
             prev = Interlocked.Exchange(ref _activeScriptResult, null);
         }
 
         CancelTokenSourceSafely(prevCts);
         staleCommit?.Loaded?.Dispose();
         prev?.Dispose();
+    }
+
+    private void OnContentPackSnapshotChanged(ContentPackRuntimeSnapshot snapshot, ContentPackChangeReason reason)
+    {
+        if (_disposed)
+            return;
+
+        _contentPackResolver = null;
+        _contentPackResolverInitialized = false;
+        _catalogInitialized = false;
+        ClearActiveOverworldState();
+
+        CancellationTokenSource? prevCts;
+        PendingPrewarmCommit? staleCommit;
+        lock (_scriptSwapLock)
+        {
+            _failedOverworldKeys.Clear();
+            Volatile.Write(ref _failedOverworldCount, 0);
+            _prewarmGeneration++;
+            prevCts = _prewarmCts;
+            _prewarmCts = null;
+            staleCommit = _pendingPrewarmCommit;
+            _pendingPrewarmCommit = null;
+            Volatile.Write(ref _prewarmingDutyKey, null);
+            Volatile.Write(ref _prewarmingManifestTerritoryId, 0u);
+            Volatile.Write(ref _prewarmTask, null);
+            if (_inEvaluateFrame)
+                _pendingScriptClear = true;
+        }
+
+        CancelTokenSourceSafely(prevCts);
+        staleCommit?.Loaded?.Dispose();
+        if (!_inEvaluateFrame)
+            DisposeActiveScript();
     }
 
     private static bool IsValidDutyKey(string dutyKey)

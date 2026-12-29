@@ -39,6 +39,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     private readonly ITimelineTurretGuidanceChannel? _turretGuidance;
     private readonly ITimelinePositionalGuidanceChannel? _positionalGuidance;
     private readonly IMobilityLeaseChannel? _mobilityLease;
+    private readonly IContentPackRuntime? _contentPackRuntime;
     private readonly Action<string, TimelineNotifyKind> _notifySink;
     private readonly CombatJitPrewarmer? _jitPrewarmer;
     private readonly TimelineFightRecapTracker _recapTracker = new();
@@ -111,7 +112,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         ITimelineTurretGuidanceChannel? turretGuidance = null,
         IMobilityLeaseChannel? mobilityLease = null,
         ITimelinePositionalGuidanceChannel? positionalGuidance = null,
-        CombatJitPrewarmer? jitPrewarmer = null)
+        CombatJitPrewarmer? jitPrewarmer = null,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         _timelineLoader = timelineLoader;
         _pluginInterface = pluginInterface;
@@ -127,6 +129,9 @@ public sealed class TimelineSessionCoordinator : IDisposable
         _positionalGuidance = positionalGuidance;
         _mobilityLease = mobilityLease;
         _jitPrewarmer = jitPrewarmer;
+        _contentPackRuntime = contentPackRuntime;
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged += OnContentPackSnapshotChanged;
         _notifySink = EmitTimelineNotification;
         _runtimeRoot = pathLayout?.RuntimeRoot
             ?? pluginInterface.AssemblyLocation?.Directory?.FullName
@@ -298,6 +303,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     public void Reload()
     {
         ContentPackLocator.InvalidateCache();
+        _contentPackRuntime?.Refresh(ContentPackChangeReason.ManualRefresh);
         CancelAndDisposePrewarm();
         _timelineReloadRequested = true;
         if (!_disposed && _lastTerritoryId != 0u && _lastActiveRotation is { } activeRotation)
@@ -1157,10 +1163,37 @@ public sealed class TimelineSessionCoordinator : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        if (_contentPackRuntime is not null)
+            _contentPackRuntime.SnapshotChanged -= OnContentPackSnapshotChanged;
         _lastActiveRotation = null;
         DisposeTimelineScript();
         CancelAndDisposePrewarm();
         _scriptCompileCoordinator?.Dispose();
+    }
+
+    private void OnContentPackSnapshotChanged(ContentPackRuntimeSnapshot snapshot, ContentPackChangeReason reason)
+    {
+        if (_disposed)
+            return;
+
+        CancelAndDisposePrewarm();
+        _scriptCompileCoordinator?.CancelPending();
+        ClearAllTimelineScopes();
+        _timelineHoldsBurst = false;
+        _scopeHoldsBurst = false;
+        _timelineHoldsInterrupt = false;
+        _timelineHoldsAoe = false;
+        _targetSelector?.SetTimelineSchedule(null);
+        DisposeTimelineScript();
+        _activeTimeline = null;
+        _activeTimelineName = null;
+        _activeCandidate = null;
+        _activeTimelineFilePath = null;
+        _timelineCandidates = [];
+        _timelineCandidateNames = [];
+        _timelineSnapshot?.Set(null);
+        CombatLog.Current?.UpdateTimelines(null, null);
+        _timelineReloadRequested = true;
     }
 
     private void DispatchHotkey(string hotkeyKey, LoadedRotation active, IBindingDispatcher dispatcher, long combatElapsedMs, string? phaseId, string? nodeId)
