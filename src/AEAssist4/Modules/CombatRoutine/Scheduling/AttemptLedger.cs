@@ -104,6 +104,33 @@ internal sealed class AttemptLedger
         return false;
     }
 
+    /// <summary>
+    /// 判断本 GCD 周期内是否存在尚未真正分发、且来自非手动热栏的已提交 GCD（例如 ACR 在 500ms 队列窗抢先预排的填充技能），
+    /// 供手动 GCD 在同一排队窗内直接顶替覆盖。
+    /// </summary>
+    internal bool HasSupersedeableQueuedGcd(long epoch, long gcdCycle)
+    {
+        var foundAutoQueuedGcd = false;
+        for (var index = 0; index < _attempts.Count; index++)
+        {
+            var attempt = _attempts[index];
+            if (attempt.Id.Epoch != epoch
+                || attempt.State != ActionAttemptState.Submitted
+                || attempt.GcdCycle != gcdCycle
+                || attempt.Lane != ActionLane.Gcd)
+            {
+                continue;
+            }
+
+            if (attempt.IsLocallyDispatched || string.Equals(attempt.Source, ManualActionQueue.Source, StringComparison.Ordinal))
+                return false;
+
+            foundAutoQueuedGcd = true;
+        }
+
+        return foundAutoQueuedGcd;
+    }
+
     // 累计提交数（单调递增，不随容量淘汰回退）。`Attempts` 是容量 64 的滚动列表，满了就丢最旧，
     // 不能拿它当累计数：一场打够 64 个动作的仗之后它恒为 64。
     public long SubmittedCount => _submitted;

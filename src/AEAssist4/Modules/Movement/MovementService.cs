@@ -355,7 +355,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         }
 
         var isCastingOutsideSlidecast = IsCastingOutsideSlidecast(player)
-            || _arbiter.IsPendingQueuedCastFreezeActive(nowMs);
+            || _arbiter.IsPendingQueuedCastFreezeActive(nowMs)
+            || IsNativeQueuedHardcastPending();
         var isChannelFreezeActive = (_mechanicsCoordinator?.LastChannelFreezeActive == true)
             || _arbiter.IsChannelFreezeActive(nowMs);
         var gcdRemainingMs = _actions?.GetRemainingGCDMs() ?? float.PositiveInfinity;
@@ -447,6 +448,11 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             _patchSampler.UpdateFrame(player.Position, nowSec, activeWaypointsXZ: waypointsXZ[..wpCount]);
         }
     }
+
+    private bool IsNativeQueuedHardcastPending()
+        => _actions is not null
+            && _actions.ReadActionQueue() is { ActionId: > 0 and var queuedId }
+            && _actions.GetCastTimeMs(queuedId) > 0L;
 
     private bool IsCastingOutsideSlidecast(IPlayerCharacter player)
     {

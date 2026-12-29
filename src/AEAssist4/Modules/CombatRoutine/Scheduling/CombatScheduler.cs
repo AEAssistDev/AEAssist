@@ -183,6 +183,13 @@ public sealed class CombatScheduler
 
     internal AEAssist4.Framework.MemApi.IActionEffectTargetSource? ActionEffectTargetSource { get; init; }
 
+    /// <summary>供宿主或测试注入原生移动控制服务，避免热路径反复查询静态容器。</summary>
+    internal AEAssist4.Framework.MemApi.IMemApiMovement? MovementApi
+    {
+        get => _movementApi;
+        set => _movementApi = value;
+    }
+
     /// <summary>供测试注入实时手动移动检测委托；为空时从宿主服务解析 <see cref="AEAssist4.Framework.MemApi.IMemApiMovement"/>。</summary>
     internal Func<bool>? IsManualMovementActiveOverride { get; set; }
 
@@ -192,6 +199,15 @@ public sealed class CombatScheduler
             return probe();
         var movement = _movementApi ??= App.GetService<AEAssist4.Framework.MemApi.IMemApiMovement>();
         return movement is not null && movement.IsManualMovementActive();
+    }
+
+    private bool IsLiveManualCastInterruptInputActive(bool isCasting)
+    {
+        if (IsManualMovementActiveOverride is { } probe)
+            return probe();
+        var movement = _movementApi ??= App.GetService<AEAssist4.Framework.MemApi.IMemApiMovement>();
+        var castLockSuppressingMove = movement is { IsCastMovementLockActive: true } && isCasting;
+        return movement is not null && !castLockSuppressingMove && movement.IsManualCastInterruptInputActive();
     }
 
     private bool IsServerActionEffectAvailable => _isServerActionEffectAvailable?.Invoke() ?? true;
@@ -1014,7 +1030,8 @@ public sealed class CombatScheduler
         FrozenSubmission? FrozenAction = null,
         bool MitigationPreparation = false,
         bool ClipGcd = false,
-        ResolverCandidateSelection? Candidate = null);
+        ResolverCandidateSelection? Candidate = null,
+        bool OverwriteQueuedGcd = false);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
@@ -1048,13 +1065,16 @@ public sealed class CombatScheduler
         // 让位给 GCD 的 plan 步骤意图：只在"resolver 链没给出别的动作"时才用它（见下面的出口）。
         ActionIntent? deferredPlanIntent = null;
 
-        if (TrySelectUpperLayerIntent(in frame, in packageFrame, hostState, host, rotation, castGate, out var upperDecision))
+        if (TrySelectUpperLayerIntent(in frame, in packageFrame, hostState, host, rotation, castGate, out var upperDecision, out var holdManualGcdLane))
         {
             _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, canAct: false, preempted: true);
             return upperDecision;
         }
 
-        _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, _plan.CanStepAct(hostState, LastWindow), preempted: false);
+        // 手动 GCD 正在等待读条门控/动画锁/队列就绪时，保留 GCD 通道不被下游 Plan/High/Resolver 用瞬发技能偷走，仍放行 oGCD 穿插。
+        var downstreamWindow = holdManualGcdLane ? LastWindow with { CanSubmitGcd = false } : LastWindow;
+
+        _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, _plan.CanStepAct(hostState, downstreamWindow), preempted: false);
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -1072,7 +1092,7 @@ public sealed class CombatScheduler
             }
             if (planned is { } plannedIntent && !castGate.Blocks(_callbackFrame, plannedIntent))
             {
-                if (!ExecutionWindowGates.Allows(plannedIntent, LastWindow, planStep: true))
+                if (!ExecutionWindowGates.Allows(plannedIntent, downstreamWindow, planStep: true))
                 {
                     // 寄存器更新必须先于日志门控，避免被 3 秒门控折叠丢失当下阻塞事实。
                     _diagnostics.NotePlanWindowBlock(_plan.ActivePlan?.PlanKey ?? string.Empty, _plan.ActivePlan?.StepKey ?? string.Empty,
@@ -1105,7 +1125,7 @@ public sealed class CombatScheduler
                         }
                     }
                     // oGCD 步骤被挡时，若 GCD 已进排队窗口（此时物理插槽必为 0），放行后续 GCD lane。
-                    if (plannedIntent.Lane == ActionLane.Gcd || !LastWindow.CanSubmitGcd)
+                    if (plannedIntent.Lane == ActionLane.Gcd || !downstreamWindow.CanSubmitGcd)
                         return default;
                 }
                 else
@@ -1153,7 +1173,7 @@ public sealed class CombatScheduler
         }
 
         // High：比常规 resolver 更优先的插队动作（选择时已按窗口过滤）。
-        var high = _priority.Queue.Select(PriorityClass.High, LastWindow, _callbackFrame, castGate, host, hostState.NowMs, _actions);
+        var high = _priority.Queue.Select(PriorityClass.High, downstreamWindow, _callbackFrame, castGate, host, hostState.NowMs, _actions);
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
@@ -1191,7 +1211,7 @@ public sealed class CombatScheduler
             rotation,
             _callbackFrame,
             _epoch,
-            LastWindow,
+            downstreamWindow,
             in packageFrame,
             in hostState,
             host,
@@ -1759,8 +1779,10 @@ public sealed class CombatScheduler
     }
 
     private bool TrySelectUpperLayerIntent(in CombatFrame frame, in CombatFrame packageFrame, ExecutionHostState hostState,
-        IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate, out FrameDecision decision)
+        IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate, out FrameDecision decision,
+        out bool holdManualGcdLane)
     {
+        holdManualGcdLane = false;
         // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
         var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate, host, hostState.NowMs, _actions);
         if (forced is not null)
@@ -1771,12 +1793,26 @@ public sealed class CombatScheduler
             return true;
         }
 
+        var canOverwriteQueuedGcd = !_stopped
+            && !hostState.ActionsSuppressed
+            && !LastWindow.ClosedForCycle
+            && !hostState.IsCasting
+            && !LastWindow.ServerAckPending
+            && hostState.AnimationLockMs <= 0
+            && LastWindow.AnimationLockRemainingMs <= 0
+            && LastWindow.PrePullOpenMs is not > 0
+            && hostState.GcdRemainingMs is > 0 and <= ActionQueueWindowMs
+            && _attempts.HasSupersedeableQueuedGcd(_epoch, hostState.GcdCycle);
+
         if (host is IManualActionExecutionHost manualHost
             && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions,
+                out holdManualGcdLane,
                 castGate.ForManualHotbar(in frame, in hostState),
-                allowClipGcd: _settings?.ClipGcdOnManualMovement == true) is { } manual)
+                allowClipGcd: _settings?.ClipGcdOnManualMovement == true,
+                canOverwriteQueuedGcd: canOverwriteQueuedGcd) is { } manual)
         {
-            decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen, ClipGcd: manual.ClipGcd);
+            decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen,
+                ClipGcd: manual.ClipGcd, OverwriteQueuedGcd: manual.OverwriteQueuedGcd);
             return true;
         }
 
@@ -1850,7 +1886,7 @@ public sealed class CombatScheduler
         }
 
         if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
-            && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
+            && duty.Select(packageFrame, !holdManualGcdLane && LastWindow.CanSubmitGcd,
                  ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState), hostState.GcdRemainingMs, _hasSubmittedAction,
                  castGate: castGate) is { } dutyAction)
         {
@@ -2848,7 +2884,7 @@ public sealed class CombatScheduler
             return Fail(ContractErrorCode.DeadlineExpired, intent);
         var allowed = decision.Source switch
         {
-            DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state, decision.ClipGcd),
+            DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state, decision.ClipGcd, decision.OverwriteQueuedGcd),
             DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.Mitigation or DecisionSource.TankBusterMitigation
                 => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             DecisionSource.HardSprint or DecisionSource.HardMobility
@@ -2952,6 +2988,8 @@ public sealed class CombatScheduler
         if (!FrameworkUpdateScope.TryConsumeActionRequest(ActionRequestSource.Combat))
             return Fail(ContractErrorCode.WindowUnavailable, intent);
         _submittedThisFrame = true;
+        if (decision.OverwriteQueuedGcd)
+            _actions?.ClearActionQueue();
         bool accepted;
         if (observedId is { } changedId)
         {
@@ -2966,6 +3004,18 @@ public sealed class CombatScheduler
         }
         if (!accepted)
         {
+            // 若本次手动 GCD 覆盖前已清空原生队列但提交失败，同步作废被清掉的 ACR 预排队账本与排队硬读条冻结，避免残留僵死状态。
+            if (decision.OverwriteQueuedGcd)
+            {
+                _settleAtMs = frame.Header.SampledAtMs;
+                _settleRotation = rotation;
+                _settleFrame = frame;
+                _settleDeliver = true;
+                _settleHoldCasts = false;
+                _attempts.CancelSubmittedGcds(_onAttemptTransition, _settleAtMs);
+                _plan.ActivePlan?.Observe(_attempts.Attempts, state.NowMs);
+                ClearPendingQueuedCast();
+            }
             // 记录常规 GCD 在本地提交被拒，或已确认技能 ID 错配。手动、计划和服务器回执均不参与。
             if (decision.Source == DecisionSource.Resolver && intent.Lane == ActionLane.Gcd && !intent.PrePull
                 && targetObjectId is { } refusedTarget)
@@ -3552,17 +3602,19 @@ public sealed class CombatScheduler
         return pending > state.AnimationLockMs ? pending : state.AnimationLockMs;
     }
 
-    // 实测移动判定：来源明确报告移动中，或速度向量超过 0.5y/s；未知时不据此误拦。
-    private static bool IsPlayerMeasuredMoving(in CombatFrame frame)
+    // 实测移动判定：融合来源移动标志、速度向量（>= 0.5y/s）以及实时键鼠/手柄打断读条输入，
+    // 消除 AgentMap 滞后导致的 1-3 帧盲区；读条禁止移动锁激活时不因被屏蔽的误触误判。
+    private bool IsPlayerMeasuredMoving(in CombatFrame frame)
     {
         if (frame.Player.IsMoving == true)
             return true;
         if (frame.Player.VelocityYalmsPerSecond is { } velocity)
         {
             var speedSq = (velocity.X * velocity.X) + (velocity.Z * velocity.Z);
-            return speedSq >= 0.25f;
+            if (speedSq >= 0.25f)
+                return true;
         }
-        return false;
+        return IsLiveManualCastInterruptInputActive(frame.Player.IsCasting == true);
     }
 
     private ExecutionHostState WithEffectiveAnimationLock(in ExecutionHostState state)

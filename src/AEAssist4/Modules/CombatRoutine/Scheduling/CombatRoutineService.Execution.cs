@@ -784,20 +784,27 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
     }
 
     // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
-    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
+    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget,
+        bool ignoreActionQueued = false)
         => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual)
             && ((checkExplicitTarget ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
-                    && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
+                    && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId, ignoreActionQueued)));
 
     ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target)
+        => ValidateManualActionCore(intent, actual, target, allowOverwriteQueuedGcd: false);
+
+    ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
+        => ValidateManualActionCore(intent, actual, target, allowOverwriteQueuedGcd);
+
+    private ContractErrorCode ValidateManualActionCore(ActionIntent intent, uint actual, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
     {
         if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
             || live.DataId != target.FrozenDataId)
             return ContractErrorCode.TargetUnavailable;
-        if (_actions.ReadActionQueue() is { ActionId: > 0 })
+        if (!allowOverwriteQueuedGcd && _actions.ReadActionQueue() is { ActionId: > 0 })
             return ContractErrorCode.WindowUnavailable;
-        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true, ignoreActionQueued: allowOverwriteQueuedGcd))
             return ContractErrorCode.ActionUnavailable;
         var rangeCheck = _actions.CheckActionRange(actual, target);
         if (rangeCheck != Framework.MemApi.ActionRangeCheck.Ok)

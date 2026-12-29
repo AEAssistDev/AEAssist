@@ -153,4 +153,8 @@ internal interface IExactActionExecutionHost
 internal interface IManualActionExecutionHost
 {
     ContractErrorCode ValidateManualAction(ActionIntent intent, uint actualId, ResolvedActionTarget target);
+
+    /// <summary>实时校验手动动作；<paramref name="allowOverwriteQueuedGcd"/> 为 true 时允许覆盖 ACR 预排队的原生 GCD 队列。</summary>
+    ContractErrorCode ValidateManualAction(ActionIntent intent, uint actualId, ResolvedActionTarget target, bool allowOverwriteQueuedGcd)
+        => ValidateManualAction(intent, actualId, target);
 }

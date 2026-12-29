@@ -35,6 +35,15 @@ public interface IMemApiMovement
     /// <summary>仅经原生 <c>RMIWalk</c> 原始输入与 <c>InputManager</c> 检测玩家当前是否手动移动（用于抢占仲裁）。</summary>
     bool IsManualMovementActive();
 
+    /// <summary>检测玩家当前是否存在会打断读条的键盘/鼠标/手柄移动或跳跃输入（使用更灵敏的读条门控死区）。</summary>
+    bool IsManualCastInterruptInputActive() => IsManualMovementActive();
+
+    /// <summary>当前是否处于读条期间禁止移动锁定状态（供移动检测区分被屏蔽的误触输入）。</summary>
+    bool IsCastMovementLockActive => false;
+
+    /// <summary>设置读条期间禁止移动锁状态（主线程调用；启用时在 <c>RMIWalk</c> 中屏蔽键盘与手柄水平位移，不屏蔽视角转向与跳跃）。</summary>
+    void SetCastMovementLock(bool active) { }
+
     /// <summary>True while the game owns movement or the live control state is unreadable.</summary>
     bool IsMovementLocked() => false;
 }

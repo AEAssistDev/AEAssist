@@ -62,6 +62,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IMobilityLeaseChannel? _mobilityLeaseChannel;
     private readonly AEAssist4.Movement.IMicroMovementSource? _microMovement;
     private readonly AEAssist4.Movement.MovementArbiter? _movementArbiter;
+    private readonly IMemApiMovement? _movement;
     private readonly MechanicsActuationCoordinator? _mechanicsActuation;
     private bool _frameConsumersNotified;
     private readonly CombatRoutineIpcProvider _ipcProvider;
@@ -223,7 +224,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IMobilityLeaseChannel? mobilityLeaseChannel = null,
         IMeleePositionalPlanChannel? positionalPlanChannel = null,
         IMemApiStatus? statusApi = null,
-        IOutlookCastPreviewChannel? outlookPreview = null)
+        IOutlookCastPreviewChannel? outlookPreview = null,
+        IMemApiMovement? movement = null)
     {
         _statusApi = statusApi;
         _cancelOwnStatus = statusApi is null ? null : statusApi.CancelOwnStatus;
@@ -232,6 +234,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _mobilityLeaseChannel = mobilityLeaseChannel;
         _microMovement = microMovement;
         _movementArbiter = movementArbiter;
+        _movement = movement;
         _mechanicsActuation = mechanicsActuation;
         _positionalChannel = positionalChannel;
         _positionalPlanChannel = positionalPlanChannel;
@@ -294,7 +297,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             onMechanicActionSubmitted: _mechanicsActuation is not null ? _mechanicsActuation.ConfirmDutyActionSubmitted : null,
             outlookPreview: outlookPreview)
         {
-            ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
+            ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource,
+            MovementApi = _movement
         };
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _runFrameHandler = RunFrameFromPublisher;
@@ -1051,6 +1055,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 FaceAwayController.ClearRequest();
                 _movementArbiter?.SetChannelFreeze(monotonicMs, active: false);
                 _movementArbiter?.SetPendingQueuedCastFreeze(monotonicMs, active: false);
+                _movement?.SetCastMovementLock(false);
                 _outlookPreview?.Clear();
                 _worldHintsProvider?.Reset();
                 _hotbarPresses.Reset();
@@ -1085,6 +1090,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 NotifyFrameConsumersUnavailable(monotonicMs);
 
             FaceAwayController.ClearRequest();
+            _movement?.SetCastMovementLock(false);
             _outlookPreview?.Clear();
             _hotbarPresses.Reset();
             ResetQueuedGcdTracking();
@@ -2090,12 +2096,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var nowMs = frame.Header.SampledAtMs;
         if (isDead || betweenAreas || !IsEnabled || IsStopped)
         {
+            _movement?.SetCastMovementLock(false);
             ResetCastTracking();
             return (isAnyCasting, false);
         }
 
         if (actionsSuppressed)
         {
+            _movement?.SetCastMovementLock(false);
             if (suppressionCancelReason.HasValue)
                 _actions.SuppressCombatActions(frame.Player.ObjectId);
             else
@@ -2125,6 +2133,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         if (!executionEnabled || IsPaused)
         {
+            _movement?.SetCastMovementLock(false);
             ResetCastTracking(clearHold: false);
             return (isAnyCasting, false);
         }
@@ -2160,7 +2169,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 }
 
                 if (rawCast is null && !hasCastCancelledEvent && !hasActionEffectEvent && WaitingForDeadTargetEffect(nowMs))
+                {
+                    _movement?.SetCastMovementLock(false);
                     return (false, false);
+                }
 
                 var interrupted = hasCastCancelledEvent
                     || (!(hasActionEffectEvent || _trackedCastConfirmed)
@@ -2317,10 +2329,61 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _pendingHostCancelActionId = 0;
         }
 
+        var shouldLockCastMovement = ShouldLockMovementForCast(
+            lockSettingEnabled: _configuration.CombatRoutine.LockMovementWhileCasting,
+            executionEnabled: executionEnabled,
+            isEnabled: IsEnabled,
+            isPaused: IsPaused,
+            isStopped: IsStopped,
+            isDead: isDead,
+            betweenAreas: betweenAreas,
+            actionsSuppressed: actionsSuppressed,
+            forceCancelCast: forceCancelCast,
+            isPvp: frame.Encounter.IsPvp == true,
+            inCombatOrCountdown: frame.Encounter.InCombat == true || frame.Encounter.CountdownRemainingMs is >= 0,
+            hasCombatCast: combatCast is not null,
+            castRemainingMs: frame.Player.CastRemainingMs);
+        _movement?.SetCastMovementLock(shouldLockCastMovement);
+
         var castSettleHold = _configuration.CombatRoutine.EffectiveCastSettleHoldMs > 0
             && nowMs < _castSettleHoldUntilMs;
         return (isAnyCasting, castSettleHold);
     }
+
+    // 与 MovementService / CastSubmissionGate 保持一致的滑步窗口（ms）。
+    internal const long CastMovementLockSlidecastWindowMs = 450L;
+
+    /// <summary>
+    /// 判断本帧是否应启用读条期间禁止移动锁：仅在 PvE 战斗/倒计时内、开关开启、存在常规战斗读条且尚未进入滑步窗口，
+    /// 并且未处于暂停/停止/停手/紧急机制断条时返回 true。
+    /// </summary>
+    internal static bool ShouldLockMovementForCast(
+        bool lockSettingEnabled,
+        bool executionEnabled,
+        bool isEnabled,
+        bool isPaused,
+        bool isStopped,
+        bool isDead,
+        bool betweenAreas,
+        bool actionsSuppressed,
+        bool forceCancelCast,
+        bool isPvp,
+        bool inCombatOrCountdown,
+        bool hasCombatCast,
+        long? castRemainingMs)
+        => lockSettingEnabled
+            && executionEnabled
+            && isEnabled
+            && !isPaused
+            && !isStopped
+            && !isDead
+            && !betweenAreas
+            && !actionsSuppressed
+            && !forceCancelCast
+            && !isPvp
+            && inCombatOrCountdown
+            && hasCombatCast
+            && castRemainingMs is > CastMovementLockSlidecastWindowMs;
 
     private static WorldHints MergeDowntimeForecastIntoWorldHints(WorldHints hints, long downtimeInMs)
     {
@@ -2890,6 +2953,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return;
         _disposed = true;
         _externalCombatSuppressed = false;
+        _movement?.SetCastMovementLock(false);
         _movementStartLatch.Reset();
         _rotation = null;
         _lastTimelineInterpreter = null;

@@ -91,6 +91,15 @@ public sealed class MockMemApiMovement : IMemApiMovement
     /// <summary>显式模拟用户按下手动移动键（抢占自动移动）。</summary>
     public bool SimulatedUserManualOverride { get; set; }
 
+    /// <summary>显式模拟读条门控触发的键鼠/手柄轻微输入（如 10%-18% 摇杆偏转或跳跃）。</summary>
+    public bool SimulatedCastInterruptInput { get; set; }
+
+    /// <summary>当前是否处于读条期间禁止移动锁定状态。</summary>
+    public bool IsCastMovementLockActive { get; private set; }
+
+    /// <summary>设置读条期间禁止移动锁定状态（供宿主回归测试验证锁定/解锁时机）。</summary>
+    public void SetCastMovementLock(bool active) => IsCastMovementLockActive = active;
+
     /// <summary>Game-controlled movement, independent of physical input.</summary>
     public bool SimulatedMovementLock { get; set; }
 
@@ -218,6 +227,10 @@ public sealed class MockMemApiMovement : IMemApiMovement
             || _keyState[VirtualKey.LEFT]
             || _keyState[VirtualKey.RIGHT];
     }
+
+    public bool IsManualCastInterruptInputActive()
+        => SimulatedCastInterruptInput || IsManualMovementActive()
+            || (_keyState is not null && _keyState[VirtualKey.SPACE]);
 
     /// <summary>
     /// 启动一次确定性的跳板抛物线飞行，在 <paramref name="durationSec"/> 秒内将玩家从当前位置抛物线移至

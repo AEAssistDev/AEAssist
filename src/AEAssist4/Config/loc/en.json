@@ -166,6 +166,8 @@
   "actions.cast_settle_hold_ms_hint": "Delay (ms) before starting a new cast after movement interrupts one; instants and oGCDs are unaffected (0 = off).",
   "actions.cancel_cast_on_dead_target": "Auto-cancel invalid target casts",
   "actions.cancel_cast_on_dead_target_hint": "Cancels combat casts when the target dies or a raise target is already alive or has a pending raise.",
+  "actions.lock_movement_while_casting": "Lock movement while casting",
+  "actions.lock_movement_while_casting_hint": "Blocks keyboard and gamepad movement during combat casts before the slidecast window; unlocks on slidecast, jump, cancel cast, or emergency mechanic cancel.",
   "online_data.actions": "Actions",
   "online_data.statuses": "Statuses",
   "online_data.damage_vfx": "Damage Markers",

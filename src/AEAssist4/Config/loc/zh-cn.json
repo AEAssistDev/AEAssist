@@ -166,6 +166,8 @@
   "actions.cast_settle_hold_ms_hint": "移动断条后暂缓新读条的时长（ms），不影响瞬发与能力技（0 关闭）。",
   "actions.cancel_cast_on_dead_target": "自动打断无效目标读条",
   "actions.cancel_cast_on_dead_target_hint": "目标死亡，或复活目标已起/已有复活状态时，自动断条并清空队列。",
+  "actions.lock_movement_while_casting": "读条期间禁止移动",
+  "actions.lock_movement_while_casting_hint": "战斗读条期间（进入滑步窗口前）屏蔽键盘与手柄移动输入，防止误触打断读条；进入滑步窗口、跳跃、取消读条或紧急机制断条时自动解除。",
   "online_data.actions": "技能",
   "online_data.statuses": "状态",
   "online_data.damage_vfx": "伤害标记",
