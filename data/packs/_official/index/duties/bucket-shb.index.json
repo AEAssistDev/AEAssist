@@ -63,7 +63,7 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/cll1brionac4thlegionhelldiver/scripts",
-      "sha256": "e143aac95592b99a071d4ef74996c98e5cec81d870916465757cf0215aaa25f2",
+      "sha256": "9c2755e88c61bb872aa5b3450e28ba2d28b6d59f525045c8947d98e267bbefa6",
       "sourceId": "_official",
       "territoryId": 920,
       "scriptDirectory": "duties/cll1brionac4thlegionhelldiver/scripts",
@@ -78,7 +78,7 @@
         },
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.Duels.cs",
-          "sha256": "5a00ec768fe7988fee2415fae9bb9b0598041f0e197e0b22363faed800095996"
+          "sha256": "edb1c4c5caec0be3e61313ec6f499a006f46df68aafbf8b50651c22f15797e06"
         },
         {
           "path": "duties/cll1brionac4thlegionhelldiver/scripts/Cll1brionac4thlegionhelldiverEncounterScript.Skirmishes.cs",
@@ -96,14 +96,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/criticalengagement/scripts",
-      "sha256": "4a9f0818ef86e80a8203a14c5153d7fb3b6fa282d39038e634a7ecb36e43be32",
+      "sha256": "1203140ea45ecc53b5a71d841dbcc3fefc8eda0c7adecdb37953349846e79a83",
       "sourceId": "_official",
       "territoryId": 975,
       "scriptDirectory": "duties/criticalengagement/scripts",
       "files": [
         {
           "path": "duties/criticalengagement/scripts/CriticalengagementEncounterScript.CriticalEngagements.cs",
-          "sha256": "2f52f801d1b34f3f8018b4e2d9e4f46f36da0d9ca2b1cee9892cd65e75003cc4"
+          "sha256": "d3f2daa4de46ea00bb7b177d1de218023b44af21001a2b677508cd612a9aaa5c"
         },
         {
           "path": "duties/criticalengagement/scripts/CriticalengagementEncounterScript.Dalriada.cs",
@@ -111,7 +111,7 @@
         },
         {
           "path": "duties/criticalengagement/scripts/CriticalengagementEncounterScript.Duels.cs",
-          "sha256": "6216b38700add3c553bb29d7a90571e016a0af37ce02939d962456afdd489dfb"
+          "sha256": "06bac776e4ea51e2c4366b23ee80b5ca649ea2c7cfe234b4f34774e99172f6cc"
         },
         {
           "path": "duties/criticalengagement/scripts/CriticalengagementEncounterScript.Skirmishes.cs",

@@ -971,14 +971,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t04gauntlet/scripts",
-      "sha256": "6426d33b4cccdf5c29f929469391bcef07e5ad05eaea0c5556a43a571f8ee55b",
+      "sha256": "5386fd8cafb5fe7aea1430bd08f764212423a166d6a4f0c221bf74353bbb6135",
       "sourceId": "_official",
       "territoryId": 244,
       "scriptDirectory": "duties/t04gauntlet/scripts",
       "files": [
         {
           "path": "duties/t04gauntlet/scripts/T04gauntletEncounterScript.cs",
-          "sha256": "7d2cf6ee4e20b3daf4a38d8332cf2c80e0080828cb496c855dcaf976de5e0096"
+          "sha256": "82beea036f2b3cda7bdb0c946acda35f8e1c3c3a5e75d459ca55d1b980a9638e"
         }
       ]
     },
@@ -1005,14 +1005,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t05twintania/scripts",
-      "sha256": "39630d1dd831942aff93e4f87963ea7ec299892214e189153eda7241ca9e4458",
+      "sha256": "25969ed7b6ab5b5b673db0a9019338fe4b3c7523a4a9cd419ff396f9e093bf96",
       "sourceId": "_official",
       "territoryId": 245,
       "scriptDirectory": "duties/t05twintania/scripts",
       "files": [
         {
           "path": "duties/t05twintania/scripts/T05twintaniaEncounterScript.cs",
-          "sha256": "a6b0b307a390857f565edcf26f00fba5e1f252df87ddfefe1cfc804481e66384"
+          "sha256": "dbf784d0fb7d28cb6880e64dbb7a204b2a320749d4785b8e5b6ad3bf69322f16"
         }
       ]
     },
