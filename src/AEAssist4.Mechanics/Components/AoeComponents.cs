@@ -39,7 +39,7 @@ public sealed class Voidzone : EncounterComponent
         uint entityDataId = 0u,
         uint dropActionId = 0u,
         float dropDurationSec = 30f,
-        float dangerWeight = 1.5f,
+        float dangerWeight = 5.0f,
         ushort despawnEventState = 0x0004,
         bool requireZeroRenderFlags = false,
         float moveHintLength = 0f,
@@ -54,7 +54,7 @@ public sealed class Voidzone : EncounterComponent
         _entityDataIds = entityDataIds ?? [];
         _dropActionIds = dropActionIds ?? [];
         DropDurationSec = MathF.Max(0.5f, dropDurationSec);
-        DangerWeight = dangerWeight > 0f ? dangerWeight : 1.5f;
+        DangerWeight = dangerWeight > 0f ? dangerWeight : 5.0f;
         DespawnEventState = despawnEventState;
         RequireZeroRenderFlags = requireZeroRenderFlags;
         MoveHintLength = MathF.Max(0f, moveHintLength);

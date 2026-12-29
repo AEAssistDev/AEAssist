@@ -524,14 +524,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex70a/scripts",
-      "sha256": "978cef1e7f146eaf8126a5ebc67e254af0427664f940427463222853e55bd372",
+      "sha256": "c62c121c0cf83bf57ecd5adcd0d578afce5d3c3b136c7355619ce644a842a480",
       "sourceId": "_official",
       "territoryId": 1196,
       "scriptDirectory": "duties/ex70a/scripts",
       "files": [
         {
           "path": "duties/ex70a/scripts/Ex70aEncounterScript.cs",
-          "sha256": "313f1d8a19b5ee3d74b30fbb77b2f3cb5a354f2706c42c336cc9b0906003c35a"
+          "sha256": "eacefd0dde26887f57fa12c639edc3a0f66b8b4e7d634ecb783b0e6536576769"
         }
       ]
     },
@@ -558,14 +558,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex71/scripts",
-      "sha256": "a1359c16fdb4dd5640c14d72cc566ab57c61534006a344148f468deb0446fd96",
+      "sha256": "94e28e18b04e999475b49216dc7e76886549ceda76f846446522d22cb1a53ee2",
       "sourceId": "_official",
       "territoryId": 1243,
       "scriptDirectory": "duties/ex71/scripts",
       "files": [
         {
           "path": "duties/ex71/scripts/Ex71EncounterScript.cs",
-          "sha256": "dd405f35c70f5f2999588e46a98bcd053c9def7b225666867900c99f810726e5"
+          "sha256": "28fa3c87d741965ed5e33ce370d92760aafb1c094da9db0b3f980e2cd3815a29"
         }
       ]
     },

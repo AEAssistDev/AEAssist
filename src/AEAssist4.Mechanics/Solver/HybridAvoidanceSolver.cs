@@ -1000,29 +1000,35 @@ public sealed partial class HybridAvoidanceSolver
                 continue;
             }
 
-            // 超出容量上限 64 时优先保留更高 DangerWeight 或更早 StartSec 的危险（MECH-034）。
+            // 超出容量上限 64 时优先保留当前活跃/即发危险（<= nowSec + 2.0s），同档内按 DangerWeight 降序、StartSec 升序保留（MECH-034）。
             var worstIdx = 0;
-            var worstWeight = ws.Hazards[0].DangerWeight;
-            var worstStart = ws.Hazards[0].StartSec;
             for (var j = 1; j < count; j++)
             {
-                var w = ws.Hazards[j].DangerWeight;
-                var s = ws.Hazards[j].StartSec;
-                if (w < worstWeight || (w == worstWeight && s > worstStart))
-                {
+                if (IsHigherEvictionPriority(in ws.Hazards[worstIdx], in ws.Hazards[j], nowSec))
                     worstIdx = j;
-                    worstWeight = w;
-                    worstStart = s;
-                }
             }
-            if (filtered.DangerWeight > worstWeight
-                || (filtered.DangerWeight == worstWeight && filtered.StartSec < worstStart))
+            if (IsHigherEvictionPriority(in filtered, in ws.Hazards[worstIdx], nowSec))
             {
                 ws.Hazards[worstIdx] = filtered;
             }
         }
         ws.ActiveHazardCount = count;
         return count;
+    }
+
+    private const float ImminentEvictionWindowSec = 2.0f;
+
+    private static bool IsHigherEvictionPriority(in HazardPrimitive candidate, in HazardPrimitive existing, float nowSec)
+    {
+        // 活跃/即发危险优先于远期危险，防止远期或泛化头标在 >64 上限时挤掉脚下持续毒池。
+        var candImminent = candidate.StartSec <= nowSec + ImminentEvictionWindowSec;
+        var existImminent = existing.StartSec <= nowSec + ImminentEvictionWindowSec;
+        if (candImminent != existImminent)
+            return candImminent;
+
+        if (candidate.DangerWeight != existing.DangerWeight)
+            return candidate.DangerWeight > existing.DangerWeight;
+        return candidate.StartSec < existing.StartSec;
     }
 
     private static SolverResult BuildResult(

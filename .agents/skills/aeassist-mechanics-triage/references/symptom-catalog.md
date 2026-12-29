@@ -74,6 +74,36 @@
 - **易踩陷阱**：开启 `activeOnlyDuringCast: false` 时必须确保主坦（`TargetId == selfId`）不生成躲避危险区（防拉转 Boss），未仇恨目标（`TargetId == 0`）不发幽灵扇形，且不在每帧持续发高危死刑提示；过滤 `(0,0,0)` 时不得误伤真实 `TargetArea=true` 且场地以 `(0,0)` 为中心的地面技能。
 - **核查不变量**：BMR `Components.Cleave` 固定发射 `activeOnlyDuringCast: false` 并透传 `activeWhileCasting`；`MemApiCombatEventCapture.OnActionEffect` 结合 `IMemApiData.TryGetActionGeometry` 的 `TargetArea` 裁决 `EffectPositionYalms`；`Voidzone.OnEventCast` 拒绝显著越出有界场地的 `(0,0)`、对同点投放去重，并在真实 `EObj`/实体毒池出现时清理被接管的旧投放区。
 
+### 1.13 `OnEventIcon` / `Cat 34` 误读 `actor.PartySlot` 忽略 `targetEntityId`
+- **现象特征**：头标点名机制将危险/禁踩掩码/分摊或引导目标错分给他人，甚至自己明明被点名却未触发对应躲避或留场逻辑。
+- **日志信号**：`enc.event`（`Headmarker` / `ActorControl category 34`）中 `p2 != 0 && p2 != actorId`，真正受标者为 `ev.TargetObjectId` 而非 `ev.ActorObjectId`。
+- **易踩陷阱**：切忌把 `EncounterWorldTracker.DispatchEventIcon` 的 `actor` 参数改为 `targetId`——多个共享组件（`BaitAwayComponent`、`LineStackComponent`、`SharedTankbusterComponent`、`WildChargeComponent`）及大量存量脚本依赖 `actor` 保持包源/施法者（`ev.ActorObjectId`）语义；同时 `ev.TargetObjectId` 可能为 `0UL`（可空非 null），漏判会丢回 `0`。
+- **核查不变量**：保持 `DispatchEventIcon` 契约明确——`actor = source`（`ev.ActorObjectId`，仅在 `0UL` 时回退 `targetId`）、`targetEntityId = recipient`（`ev.TargetObjectId` 为 null 或 `0UL` 时回退 `ev.ActorObjectId`）。脚本与组件需要受标者槽位时必须按 `targetEntityId` 解析，需要施法者/源实体时继续读取 `actor`。
+
+### 1.14 `OnUntethered` / `TetherBroken` 在 `ActionEffect` 前零宽限即删光束/射线/诱导危险区
+- **现象特征**：连线类光束、射线或诱导直线在结算命中前的一瞬危险区突然消失，角色停在或走回危险路径上吃到全额伤害。
+- **日志信号**：`TetherBroken` 早于对应 `ActionEffect` 约 100–300ms 抵达，`trust.hit.unplanned` 报告 `script_owned_not_active` 且命中前数帧 `activeHazardCount` 归零。
+- **易踩陷阱**：必须与 **1.7**（瞬发无读条追踪波）严格区分——追踪波须在 `OnUntethered` 按 `source.EntityId`（不依赖 `TetherId != 0u`）及时清理追踪槽位以防残留幽灵圆；而携带一次性/延时判定的光束、射线与诱导连线则绝不能在 `TetherBroken` 瞬间零宽限删除活跃危险区。
+- **核查不变量**：共享 `TetherComponent` 与 `Chains`（`TetherAndTowerComponents.cs`）已提供可选 `untetherGraceSec`（默认 `0f` 保持即时清理，兼容追踪波/瞬时连线）。对发射 AoE/射线/诱导的连线机制显式传入正宽限窗（或在脚本 `OnUntethered` 中保留至对应 `OnEventCast` / `EndSec` 超时再移除），并避免重复断线延长窗口。
+
+### 1.15 多阶段脚本跨阶段复用 `ActionId` 缺阶段门控误触发
+- **现象特征**：尚未进入对应阶段时突然冒出跨阶段的塔、连线或引导目标，将玩家拉入当前阶段的致死危险区。
+- **日志信号**：`enc.event` 显示上一/当前阶段读条了某个通用技能 `ActionId` 后，日志立即出现属于另一阶段的 `trust.slot.assign` / 塔或目标提示。
+- **易踩陷阱**：同一脚本内多个组件分别监听相同 `ActionId` 并不一定是 Bug（部分组件合法共听同一读条用于不同表现）；须逐一核对是否影响状态机初始化与阶段归属，避免盲目加锁打断正常共听。
+- **核查不变量**：跨阶段复用的 `ActionId` 在触发阶段专属初始化（如建塔、切换场地规则、重置关键状态）前必须有显式阶段状态门控，且阶段状态须在转场与 `Reset` 时成对置位/复位。
+
+### 1.16 已写入但从未读取的状态数组/掩码与未注册 `Icon*`/`Tether*` 常量洪水污染
+- **现象特征**：(a) 持有特殊状态（如浮空、禁踩、已处理）的玩家仍被引导去执行相反机制动作；(b) 全员同时点名或连线瞬间 `hazards` 计数暴涨，触发无关避让甚至把真实致命地面危险挤出求解器上限（联动 **2.8**）。
+- **日志信号**：(a) 状态事件已记录，但对应决策分支未发生变化，或一次单人结算意外清空全队 bitmask；(b) `trust.move.plan` 的 `hazards` 计数在 `Headmarker`/`Tether` 抵达帧成倍激增（常见跳增 +4～+8）。
+- **易踩陷阱**：只在 `RegisterOwnedIds` 登记动作 ID 却漏掉已定义常量的 `Icon*`/`Tether*`，或用单次事件直接将全员共享掩码置 0（`_mask = 0`）而非清除对应 slot bit。
+- **核查不变量**：排查时静态交叉核对「声明的 `Icon*`/`Tether*` 常量 ↔ `RegisterOwned*`/抑制参数」与「回调写入的状态数组/掩码 ↔ `Emit()` 实际读取点」；按 slot 位精确清理状态，避免单次命中清空全队。
+
+### 1.17 直线分摊/点名忽略小队分组及旋转十字空洞误用轴对齐矩形洞
+- **现象特征**：(a) 中线附近队员在直线分摊/点名或锥形预告期被误拉向另一轻锐组；(b) 站在明显存在的斜向/对角线实体地面上，却不断被场地边界往回推。
+- **日志信号**：(a) `trust.move.plan` 指向对组治疗/集合点，或 `SlotAssignmentMode.PriorityQueue` 配 `PartyPositionMask.All` 跨组重绑；(b) `trust.arena_mismatch` 报告 `script_outside_but_floor_solid`，坐标落在旋转平台的斜边带内。
+- **易踩陷阱**：直接按 `DistanceSquared` 取最近治疗/队友会在中线（`x=100` 等）附近引发单帧跨组抖动；用多个轴对齐矩形洞近似旋转 45° 的 X 形/十字平台会误切真实可站地面。
+- **核查不变量**：固定分组机制须按小队 `PartyPosition` / 轻锐掩码绑定（仅在 `None` 或对应队友阵亡时带迟滞回退），并在预告期同步提交本组侧软引导；旋转/复杂场地须核对姐妹难度脚本与实测坐标极值，改用精确多边形（如 `ComplexPolygonArena`）描述。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层
@@ -118,6 +148,18 @@
 - **日志信号**：`CastStarted` 剩余时长 `> 6.8s` 且玩家已在矩形/大圆内部，但 `trust.move.plan` 长时间保持 `L0Stay`；或 `trust.move.plan` 以 ~250ms 周期在 `L0Analytic` 与 `L2AnalyticRefined(takeover=None)` 间来回跳变、角色位移几乎为零。
 - **易踩陷阱**：不可无条件拉大所有场景的 `L0HorizonSafeSec`（会破坏 `Wave 0` 降级与法系短步滑步保护）；`ApplyExternalCommitment` 在同步/异步双核间透传承诺时绝不能丢弃 `hasWait` 与 `tier` 标志。
 - **核查不变量**：仅对命中当前站位的 `DeterministicStatic` 长读条危险（`6s..MaxLongCastHorizonSec`，默认 12s，且受 SIPP 64-bit 时间位图封顶）动态扩展驻留感知视界，法系仍经 `BuildResult` 的 `TurretHold`/`SlidecastRatchet` 保护不早断条；`TacticalInputSlot` / `MechanicsSolveDispatcher.Snapshot` / `ApplyExternalCommitment` 必须完整透传 `CommittedTargetHasWait` 与 `CommittedTargetTier`，且在已承诺非等待逃生且死线临近时禁止 Aftermath `Wait` 反向抢占急停。
+
+### 2.8 持久危险区（Voidzone）低 `DangerWeight` 在超 64 危险时被最先淘汰
+- **现象特征**：场内危险数量密集（或叠加未注册头标/连线洪水）时，角色突然无视已经存在的致命持久毒池/旋风直接穿入。
+- **日志信号**：活跃危险接近或超过 `SolverWorkspace.MaxHazards`（64）；被丢弃的持久地面危险 `DangerWeight` 通常 `<= 1.5f`。
+- **易踩陷阱**：误以为 `DangerWeight` 用于软目标评分权衡；实际上在 `HybridAvoidanceSolver` 中它仅作 `> 0f` 有效性判断及超 64 危险时的淘汰键（同优先档内低权重先淘汰、同权重按更晚 `StartSec`）。
+- **核查不变量**：`Voidzone` / `VoidzoneComponent` 默认与兜底权重已上调为 `5.0f`，`HybridAvoidanceSolver` 超 64 淘汰时优先保留当前活跃/迫近危险（`StartSec <= nowSec + 2.0f`）高于远期危险（`> nowSec + 2.0f`），同档再按 `(DangerWeight desc, StartSec asc)` 排序；脚本仍应为致命持久地面危险配置足够高的权重，并同步排查 **1.16** 消除异常头标洪水源头。
+
+### 2.9 逐个击碎的多波顺序掩体塞入单一无序 `LineOfSightShelterSpec`
+- **现象特征**：需要按顺序逐波躲避并击碎的掩体机制中，求解器跳过距离玩家更近、即将生效的下一波掩体，转而走向更远或更深的后续掩体。
+- **日志信号**：多颗掩体同时处于同一 `LineOfSightShelterSpec`；目标点落在非当前波掩体后方阴影深处，而更近的当前波掩体后方明明安全可达。
+- **易踩陷阱**：`SignedDistanceLineOfSight` 对所有掩体取并集 `MathF.Max`，且 `LineOfSightBlocker` 无波次/优先级字段；`EmitLineOfSightEscapeCandidates` 虽按玩家距离排序，仍会把全部掩体候选点交给求解器，最终可能因距原点更近或阴影更宽而舍近求远。同时须确认「同时生效的静态多掩体」不应误改。
+- **核查不变量**：读条期间按顺序击碎的多波掩体应按击碎顺序/真实单波施法逐波提交当前排有效掩体（并将后续波次留待前排销毁后激活），移除已碎掩体时兼顾实体 ID 与坐标匹配以防残留假掩体。
 
 ---
 
@@ -167,6 +209,12 @@
 - **现象特征**　角色只挪了一小步，随后重新施放同一技能。
 - **日志信号**　对照 `cast_interrupted` 的 `cause`、自动和手动移动帧数、剩余读条时间，与前几帧 `trust.move.plan` 的接管状态和距离。区分走位计划与实际起步。
 - **核查不变量**　进入滑步窗口后，只有读完仍能安全走到、且下一次公共冷却前能停稳时才延后短步。检查当前危险、紧急断条和多步路线仍可及时起步。用 `SlidecastPhysicsP1ATests` 核实上一帧的移动也已停下。
+
+### 4.9 非接管态（`controlMovement=false`）下 `SyncRealtimeGuard` 仍触发护栏回退与多余同步重解
+- **现象特征**：仅辅助/非接管模式（手动走位）下，战斗日志仍按高频刷出护栏回退告警，并伴随大量不必要的同步重解开销。
+- **日志信号**：`controlMovement=false` 期间密集出现 `trust.guard.fallback`（`LateCommitMismatch` / `TrackingDeviationFallback`），耗时远低于计算预算却频繁清空 `_activePlan` 回落 `SolveSync`。
+- **易踩陷阱**：切忌为了消噪而在 `controlMovement=true` 接管态下放宽真实轨迹偏离或晚落地护栏阈值；真正根因是护栏/调度层未区分接管与辅助语义。
+- **核查不变量**：调度层向 `SyncRealtimeGuard` 透传接管语义——非接管态下按当前手动站位平滑重规划而不报 `LateCommitMismatch` / `TrackingDeviationFallback` 异常与无效回退计数；接管态下保持全部真实护栏保护不变。
 
 ---
 

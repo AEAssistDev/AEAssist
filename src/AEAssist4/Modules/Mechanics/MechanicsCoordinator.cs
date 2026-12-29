@@ -462,7 +462,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             _perception,
             in perception,
             _objectiveBuilder,
-            in objective);
+            in objective,
+            controlMovement: controlMove);
 
         _lastRaisePositionUnsafe = solveOut.PlayerInDangerHint;
         var activeSink = _perception.Sink;
