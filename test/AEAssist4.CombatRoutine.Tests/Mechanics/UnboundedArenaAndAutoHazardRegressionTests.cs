@@ -556,6 +556,9 @@ public sealed class UnboundedArenaAndAutoHazardRegressionTests : IDisposable
             isDead: false,
             MakeBoss(new Vector3(100f, 0f, 100f), castActionId: 0u));
         host.EvaluateFrame(in missingFrame, 1.0f, runtimeSessionId: 1L, sink);
+        Assert.True(
+            SpinWait.SpinUntil(() => host.GetDebugInfo().ScriptState != EncounterScriptState.Prewarming, millisecondsTimeout: 5_000),
+            "Background encounter script resolution did not finish in time.");
 
         var failedInfo = host.GetDebugInfo();
         Assert.False(failedInfo.HasScript);

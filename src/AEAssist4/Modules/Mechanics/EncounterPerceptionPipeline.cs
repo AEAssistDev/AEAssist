@@ -520,6 +520,9 @@ public sealed partial class EncounterPerceptionPipeline : IPreTargetFrameConsume
         // M-06: 死亡、读图、过场占用或坐标缺失时立即释放通道并早退，绝不回退 Vector3.Zero 原点求解。
         if (isDead || isBetweenAreas || isOccupied || frame.Player.PositionYalms is not { } playerPos3D)
         {
+            // 读图/过场期间兜底触发机制脚本后台预热，确保即便未收到 TerritoryChanged 也不拖延至出过场或首次开怪。
+            if (territoryId != 0u && !isDead)
+                _encounterHost.PrewarmTerritoryAsync(territoryId);
             // 本地玩家在首领战中踩边摔死或阵亡时（含坠崖瞬间的 BetweenAreas / Occupied 状态，排除切图/团灭/脱战重置），
             // 早退前仍向即死边界自学习器上报本帧死亡边沿，避免对自身摔落完全失明。
             if (!didResetRun && isDead && inCombat && _arenaGate.IsBossEngaged && _deathwallLearner is not null)

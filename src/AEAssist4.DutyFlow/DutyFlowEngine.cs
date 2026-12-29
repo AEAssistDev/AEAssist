@@ -346,6 +346,23 @@ public sealed class DutyFlowEngine
 
         List<DutyFlowValidationIssue>? missing = null;
         var capabilities = _port.Capabilities;
+        if (_scriptResolver is not null)
+        {
+            List<string>? prewarmKeys = null;
+            foreach (var node in document.Nodes)
+            {
+                if (node.Kind == DutyFlowNodeKind.Script && !string.IsNullOrWhiteSpace(node.ScriptKey))
+                {
+                    prewarmKeys ??= [];
+                    if (!prewarmKeys.Contains(node.ScriptKey!, StringComparer.OrdinalIgnoreCase))
+                        prewarmKeys.Add(node.ScriptKey!);
+                }
+            }
+
+            if (prewarmKeys is { Count: > 0 })
+                _scriptResolver.Prewarm(prewarmKeys, document.DutyKey, document.TerritoryId);
+        }
+
         foreach (var node in document.Nodes)
         {
             if (node.RequiresYesNo && !capabilities.HasFlag(DutyFlowCapabilities.ConfirmYesNo))
@@ -379,18 +396,30 @@ public sealed class DutyFlowEngine
                         DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id,
                         $"Node '{node.Id}' requires script '{node.ScriptKey}', but no script resolver is configured."));
                 }
-                else if (!_scriptResolver.TryResolve(node.ScriptKey!, out var resolved, out var err) || resolved is null)
+                else
                 {
-                    var detail = string.IsNullOrWhiteSpace(err)
-                        ? $"Script '{node.ScriptKey}' failed to load."
-                        : err;
-                    (missing ??= []).Add(new DutyFlowValidationIssue(
-                        DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id, detail));
-                }
-                else if (staleScripts is not null && _activeScripts.TryGetValue(node.ScriptKey!, out var active)
-                    && ReferenceEquals(active, resolved))
-                {
-                    staleScripts.Remove(node.ScriptKey!);
+                    var status = _scriptResolver.TryResolveNonBlocking(
+                        node.ScriptKey!,
+                        document.DutyKey,
+                        document.TerritoryId,
+                        out var resolved,
+                        out var err);
+                    if (status == DutyFlowScriptResolveStatus.Ready && resolved is not null)
+                    {
+                        if (staleScripts is not null && _activeScripts.TryGetValue(node.ScriptKey!, out var active)
+                            && ReferenceEquals(active, resolved))
+                        {
+                            staleScripts.Remove(node.ScriptKey!);
+                        }
+                    }
+                    else if (status != DutyFlowScriptResolveStatus.Pending)
+                    {
+                        var detail = string.IsNullOrWhiteSpace(err)
+                            ? $"Script '{node.ScriptKey}' failed to load."
+                            : err;
+                        (missing ??= []).Add(new DutyFlowValidationIssue(
+                            DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id, detail));
+                    }
                 }
             }
         }
@@ -1852,7 +1881,22 @@ public sealed class DutyFlowEngine
             if (_scriptResolver is null)
                 return Fail(DutyFlowFailureReason.ScriptUnavailable, $"No script resolver configured for '{scriptKey}'.", abortDuty: false);
 
-            if (!_scriptResolver.TryResolve(scriptKey, _document?.DutyKey, _document?.TerritoryId ?? 0u, out var resolved, out var resolveError) || resolved is null)
+            var resolveStatus = _scriptResolver.TryResolveNonBlocking(
+                scriptKey,
+                _document?.DutyKey,
+                _document?.TerritoryId ?? 0u,
+                out var resolved,
+                out var resolveError);
+            if (resolveStatus == DutyFlowScriptResolveStatus.Pending)
+            {
+                // 后台 Roslyn 预编译尚未完成：非阻塞等待并重置看门狗，就绪后下一帧自动继续执行。
+                ApplyCombatState(active: false, suspendAutoTarget: true);
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                SetState(DutyFlowState.WaitingTransition);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false, in ctx);
+            }
+
+            if (resolveStatus != DutyFlowScriptResolveStatus.Ready || resolved is null)
             {
                 var detail = string.IsNullOrWhiteSpace(resolveError)
                     ? $"Script '{scriptKey}' could not be resolved."
