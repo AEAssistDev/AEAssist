@@ -125,7 +125,11 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | `ContentPackValidator` | 与工具侧同口径校验 L0/L1/L2：`Full`（默认）校验整树与全量磁盘文件哈希；`IndexOnly` 仅校验 L0 `pack.json` 词法边界与静态表声明，0 个 L1/L2 读盘 |
 | `ContentPackResolver` | 三层惰性解析器与观测计数器：`DeclaredDutyIndexCount`/`LoadedDutyIndexCount`、`DeclaredBucketCount`/`LoadedBucketCount`、`DeclaredJobShardCount`/`LoadedJobShardCount` 及汇总 `DeclaredShardCount`/`LoadedShardCount`；查询时按需验证并加载命中 L1/L2，同时复核磁盘路径与 SHA-256；整包原子、多来源 `ambiguous-sources`、overworld 恒 `NotFound("overworld-legacy-only")`、无旧根回退 |
 | `ContentPackLocator` | 运行期以 `IndexOnly` 缓存 `pack.json`；`TryCreate(packPath)` / `TryCreate(primary, secondary)` 接受包目录、`Packs` 根、运行时根或 `global/`/`duties/`/`index/` 任意子目录（仅按 `pack.json` 存在判定）；`TryResolvePackRootFromPack`（及兼容别名 `TryResolveDutiesRootFromPack`）核验 static `duties/manifest` + `duties/metadata` 同根有效并返回 `<packRoot>` |
-| `ContentPackLifecycleModels` / `ContentPackLifecycleService` | 受管包安装/更新/卸载原子替换与回滚、角色显式授权（绑定 `packId + version + SHA256(pack.json) + roles[]`）、本地稿、会话级临时回放覆写；**仅可测试核心，尚未接入运行时加载或 UI** |
+| `ContentPackLifecycleModels` / `ContentPackLifecycleService` | 受管包安装/更新/卸载原子替换与回滚、按 64 位 `ContentId` 显式角色授权（`schemaVersion=2`，绑定 `packId + version + SHA256(pack.json) + roles[]`，`jobAxisScripts` 与 `jobAxis` 独立授权）、本地稿（含显式 `RebaseLocalDraft` 与 `DeleteLocalDraft`）、会话级临时回放覆写 |
+| `ContentPackRuntimeService` | `IContentPackRuntime` 统一懒加载运行时服务与不可变快照（`source-selections.json` 持久化显式来源选择、损坏 fail-closed 备份；非框架线程 `StateChanged` 经 `FrameworkDispatcher.Post` 切回框架线程） |
+| `ContentPackArchiveExtractor` | ZIP 安全解压器（条目 ≤8192、单文件 ≤16 MB、总 ≤256 MB、逐条目路径校验、拒绝符号链接 `0xA000` 与大小写重名、验证 Pack v2 `aeassist4-content-pack-v2` 根 `pack.json`） |
+| `ContentPackRemoteModels` / `IContentPackInstallService` / `ContentPackInstallService` | 本地 `.zip`/目录导入与 HTTPS-only 远程 `aeassist4-pack-index-v1` 索引/归档安装更新器（首跳与重定向 SSRF 防护、流式 SHA-256、独立 `sources.json` 追踪、有界 2s 关闭排空） |
+| `UI/ContentPacksViewModel` / `UI/ContentPacksPanel` | 内容包管理纯逻辑视图模型与浮岛面板（嵌入 `系统与数据 → 内容包` / `SystemDataModule.TabContentPacks`） |
 
 ### 3.1 `ContentPackResolver` 惰性加载契约与核心 API
 
@@ -160,15 +164,17 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | `CombatReplay` | 显式包目录经 `TryResolvePackRootFromPack` 解析 `<packRoot>` 并读取 `global/duties/manifest.json`；`WaymarkLibrary` 扫描 `<packRoot>/duties/*/waymarks.json`（13 份真实活跃文件，CLI 可兼容 `dsr` → `dsw2` 输入别名） |
 
 - **overworld 边界**：195 份野外文件物理位于 `Packs/_official/global/overworld/`，以官方专属 `static:overworld/registry` 与 `index/duties/bucket-overworld.index.json`（194 条 `overworldScript`）索引；`ContentPackResolver` 按需加载 `bucket-overworld`，对 `removed_*` 恒返回 `NotFound("overworld-removed")`，对错误角色/非官方包恒拒绝。运行时由 `EncounterHost` 按 `EnableOverworldEncounters`、`PreferBuiltInHunts`（内置 `HuntEncounterModule` 默认优先）与 `OverworldMaturity`（默认 `VerifiedOnly`）门控激活并支持 5s 滞回卸载。
-- **用户包边界**：运行时当前只加载官方 `_official`（以及 `DutyFlow`/录制器的 `Packs/local/duties/` 本地覆盖）；`ContentPackLifecycleService` 尚未接入运行时受管包/授权 UI，Timeline `deploy` 写入的 `Packs/local/duties/<dutyKey>/timeline/` 不会被运行时自动加载。
+- **用户包边界**：运行时经 `IContentPackRuntime` 加载 `_official` 官方包及当前角色（`ContentId`）显式授权的受管包/Active 本地稿（显式来源选择持久化于 `source-selections.json`），并提供 `系统与数据 → 内容包` 管理界面与 `ContentPackInstallService`（本地 `.zip`/目录导入 + HTTPS-only 远程 `aeassist4-pack-index-v1` 安装/更新，来源追踪独立存于 `sources.json`）。Timeline `deploy` 写入的 `Packs/local/duties/<dutyKey>/timeline/` 未经授权时不会自动加载。
 
-## 4. 受管包生命周期、授权与本地稿（`ContentPackLifecycleService`）
+## 4. 受管包生命周期、安装更新器与管理界面
 
-`ContentPackLifecycleService(packsRoot, officialPackDirectory?)` 为独立可测试核心，目录布局 `<packsRoot>/<packId>/{pack.json,index/,global/,duties/}`、`local/<draftId>/`、`authorizations.json`、`.staging/`、`.backups/`、`.trash/`：
+`ContentPackLifecycleService(packsRoot, officialPackDirectory?)` 与 `ContentPackInstallService` 目录布局 `<packsRoot>/<packId>/{pack.json,index/,global/,duties/}`、`local/<draftId>/`、`authorizations.json`、`source-selections.json`、`sources.json`、`.staging/`、`.backups/`、`.trash/`、`.downloads/`：
 
-- **安装/更新/卸载**：安装前在 `.staging/` 跑 `ContentPackValidationMode.Full` 全树验证（L0→L1→L2→叶文件），原子替换并支持失败回滚；卸载保留 `local/` 本地稿（状态降为 `Disabled`）；`_official` 只读拒绝安装/卸载。
-- **显式角色授权**：`AuthorizePack(packId, roles)` 绑定 `packId + version + SHA256(pack.json) + roles[]`；因 L0 `pack.json` 是 Merkle 根，包内任意文件或索引变动均自动使旧授权失效。
-- **本地稿与临时回放覆写**：`SaveLocalDraft(basePackId, draftId, "bundle", relativePath, content)` 仅接受基包已索引的 `global/...` 或 `duties/...` 路径（拒绝 `index/`、`pack.json`、`global/overworld/`），基包变化拒绝保存且不静默 rebase；`SetTemporaryReplayOverride` 仅存实例内存与 `%TEMP%`，`Dispose` 清理。
+- **安装/更新/卸载**：本地 `.zip`/目录导入前由 `ContentPackArchiveExtractor` 安全解压并核验 `aeassist4-content-pack-v2` 根 `pack.json`（失败时先释放流再清理目标目录）；安装前在 `.staging/` 跑 `ContentPackValidationMode.Full` 全树验证（L0→L1→L2→叶文件），原子替换并支持失败回滚；卸载保留 `local/` 本地稿（状态降为 `Disabled`）；`_official` 只读拒绝安装/卸载。
+- **远程安装与更新（`ContentPackInstallService`）**：支持 `aeassist4-pack-index-v1` 远程索引与 HTTPS-only 归档下载（手动重定向最多 5 跳；首跳与重定向均拒绝 HTTP 降级、`localhost`/回环/私网/链路本地/ULA/IPv4-mapped IPv6，流式 SHA-256 与 `sourceId`/`pack.json` 校验，独立 `sources.json` 追踪 ETag 与 `LastCheckedUtc`，绝不改写包内 `pack.json`；关闭时 2s 有界排空）。
+- **显式角色授权**：`AuthorizePack(packId, roles, characterContentId)` 绑定 `characterContentId + packId + version + SHA256(pack.json) + roles[]`（`authorizations.json` `schemaVersion=2`，登出或损坏 fail-closed）；Pack v2 中 `jobAxis.files[]` 的折叠阶段 C# 脚本须额外显式授权 `ContentPackAuthorizationScopes.JobAxisScripts`（`jobAxisScripts`），与 `jobAxis` JSON 数据授权相互独立；`overworldScript` 仅限官方包 `_official`，不作为第三方授权项。因 L0 `pack.json` 是 Merkle 根，包内任意文件或索引变动均自动使旧授权失效。
+- **本地稿、显式 Rebase 与临时回放覆写**：`SaveLocalDraft(basePackId, draftId, "bundle", relativePath, content)` 仅接受基包已索引的 `global/...` 或 `duties/...` 路径（拒绝 `index/`、`pack.json`、`global/overworld/`），基包变化拒绝保存且不静默 rebase；支持显式 `RebaseLocalDraft`（校验目标文件存在并清空该稿在所有角色上的旧授权）与 `DeleteLocalDraft`；`SetTemporaryReplayOverride` 仅存实例内存与 `%TEMP%`，`Dispose` 清理。
+- **浮岛管理界面（`系统与数据 → 内容包`）**：`SystemDataModule.TabContentPacks = 2` 内嵌 `ContentPacksPanel`（纯逻辑 `ContentPacksViewModel` 驱动），支持已安装包/本地稿/冲突与生效来源三子页签、官方只读置顶且不触发 L1/L2 全量读盘、登出禁用授权开关、脚本角色警示与 `jobAxisScripts` 独立提示、显式冲突来源选择（`source-selections.json`）、临时回放覆写横幅与旧版 `local/` 目录提醒；机制避险与副本流程页提供快捷跳转入口。
 
 ## 5. Studio 与 Deployer（Pack v2 布局）
 
@@ -211,11 +217,10 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
   - `DutyDataGen validate-pack --pack data/packs/_official` → **Errors: 0**（`Entries: 870`，`foldedJobScripts=1576`）。
   - `DutyDataGen validate --data data/packs/_official --duty m10s,d01sastasha,d26snowcloak,dsw2` → **Errors: 0, Warnings: 0**（含 `--data data/packs/_official/duties` 自动归一验证）。
 - **现行边界**：
-  - `global/overworld/`（195 文件）不入索引且真实激活链路未验证；
-  - `ContentPackLifecycleService` 尚未接运行时用户包加载与授权 UI；
+  - 野外遭遇经官方专属 `bucket-overworld` 与 `static:overworld/registry` 索引并按策略门控激活（真机全覆盖持续验证）；
   - 基线无真实 `forecast.json`（`forecast=0`，由合成夹具验证）；
   - `--pack` 不编译 1,576 份职业脚本、不跑 job L4/L5（逐轴 L1–L5 仍须用 `--encounter`/`--job`）；
-  - Studio 仅做构建与 HTTP 200 / 服务端测试，未做真实游戏内浏览器交互冒烟。
+  - Studio 与内容包管理 UI 仅做构建与无头/服务端测试，尚未做真实游戏内交互冒烟。
 
 ## 8. 常用命令
 
