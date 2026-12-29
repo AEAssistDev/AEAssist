@@ -29,7 +29,6 @@ namespace AEAssist4.CombatReplay.Engine;
 /// 通过 <see cref="CoreEntry.Initialize(IServiceCollection, Action{IServiceCollection}?)"/> 驱动单一宿主 DI 实例
 /// （<see cref="MechanicsCoordinator"/>、<see cref="EncounterHost"/>、<see cref="MechanicsWorldHintsChannel"/>、
 /// <see cref="TimelineSessionCoordinator"/> 与 <see cref="CombatRoutineService"/>），
-/// 将每帧 Boss 事件通过 <see cref="ReplayCombatEventCapture"/> 同步投递至同一 <see cref="CombatFrame"/>，
 /// 直接复用 <see cref="DeterministicDelayedTacticalExecutor"/> 与 <see cref="ClientPositionPacketQuantizer"/>，
 /// 彻底消灭双份脑裂与假几何。
 /// </summary>
@@ -620,7 +619,15 @@ public sealed class TriEngineReplayRunner
                             break;
 
                         case ReplayTimelineEventKind.Headmarker:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.Headmarker, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            // An unresolved explicit target must never become the substituted player.
+                            var markerTargetId = te.TargetActorId is null or 0 ? te.SourceActorId : te.TargetActorId.Value;
+                            if (te.ActionId == 0 || !actorById.TryGetValue(markerTargetId, out var markerTarget)
+                                || markerTarget.ObjectId == 0 || !markerTarget.IsPresentAt(te.AtMs))
+                                break;
+                            var markerSourceId = actorById.TryGetValue(te.SourceActorId, out var markerSource) && markerSource.IsPresentAt(te.AtMs)
+                                ? markerSource.ObjectId : 0UL;
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(
+                                CombatEventKind.Headmarker, markerSourceId, te.ActionId, simNowMs, ++ordinal, seq, markerTarget.ObjectId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.Tether:
@@ -661,7 +668,7 @@ public sealed class TriEngineReplayRunner
                     }
                 }
 
-                // 按 FIFO（DeliverAtMs, Sequence）投递已到达客户端的 Boss 事件到单一 DI 的 ReplayCombatEventCapture（三引擎同帧共享）。
+                // Deliver only events that have reached the client, in source order within the frame.
                 frameEventsBuf.Clear();
                 var writeIdx = 0;
                 for (var q = 0; q < downlinkQueue.Count; q++)
@@ -677,8 +684,14 @@ public sealed class TriEngineReplayRunner
                 if (frameEventsBuf.Count > 1)
                     frameEventsBuf.Sort(static (a, b) => a.SourceSequence.CompareTo(b.SourceSequence));
 
-                if (frameEventsBuf.Count > 0)
-                    eventCapture.EnqueueFrameEvents(frameEventsBuf);
+                foreach (var ev in frameEventsBuf)
+                {
+                    // The generic sensor also reads world events. Queuing markers in both paths would replay them.
+                    if (ev.Kind == CombatEventKind.Headmarker)
+                        world.EmitHeadmarker(ev.TargetObjectId ?? ev.ActorObjectId, ev.ActionId, ev.ActorObjectId, ev.AuxiliaryValue);
+                    else
+                        eventCapture.EnqueueFrameEvent(ev);
+                }
 
                 // (b) 采样 8 人站位与 Boss 位姿并同步至 SimulatedCombatWorld。
                 var ghostXZ = startXZ;
