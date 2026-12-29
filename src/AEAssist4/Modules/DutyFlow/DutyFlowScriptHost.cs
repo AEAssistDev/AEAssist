@@ -33,6 +33,7 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     private readonly RuntimePathLayout? _pathLayout;
     private readonly FrameworkDispatcher? _frameworkDispatcher;
     private readonly DutyFlowRepositoryService? _repositoryService;
+    private readonly IContentPackRuntime? _contentPackRuntime;
     private readonly string? _scriptsDirectoryOverride;
     private readonly string? _cacheDirectoryOverride;
     private readonly Dictionary<string, (IDutyFlowScript Script, CollectibleScriptLoadContext? LoadContext)> _loaded =
@@ -45,18 +46,21 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
     /// <param name="configuration">宿主插件配置。</param>
     /// <param name="pathLayout">可选运行时路径布局。</param>
     /// <param name="frameworkDispatcher">可选框架线程派发器；提供时非阻塞解析自动走后台 Roslyn 编译。</param>
-    /// <param name="repositoryService">可选第三方配置仓库服务；提供时在本地覆写之后、官方包之前解析仓库脚本。</param>
+    /// <param name="repositoryService">可选第三方配置仓库服务；提供时在已授权内容包叠加层之后、官方包之前解析仓库脚本。</param>
+    /// <param name="contentPackRuntime">可选内容包运行时（按角色授权解析 flowScript）。</param>
     [ActivatorUtilitiesConstructor]
     public DutyFlowScriptHost(
         Configuration configuration,
         RuntimePathLayout? pathLayout = null,
         FrameworkDispatcher? frameworkDispatcher = null,
-        DutyFlowRepositoryService? repositoryService = null)
+        DutyFlowRepositoryService? repositoryService = null,
+        IContentPackRuntime? contentPackRuntime = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _pathLayout = pathLayout;
         _frameworkDispatcher = frameworkDispatcher;
         _repositoryService = repositoryService;
+        _contentPackRuntime = contentPackRuntime;
         _asyncCompiler = new AsyncFlowScriptCompiler(_compiler, _frameworkDispatcher, DrainAsyncCompleted);
     }
 
@@ -714,45 +718,47 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
                 ? Path.Combine(userDutiesDir, CacheSubDirectoryName, ScriptsSubDirectoryName)
                 : null;
 
-        // 1) 优先命中用户本地覆盖（Packs/local/duties/<dutyKey>/flow-script.cs 或平铺 flow-scripts/<scriptKey>.cs），不创建目录。
-        if (!string.IsNullOrWhiteSpace(userDutiesDir))
-        {
-            if (validDutyKey is not null)
-            {
-                var localDutyScript = Path.Combine(userDutiesDir, validDutyKey, CanonicalScriptFileName);
-                if (File.Exists(localDutyScript))
-                    return (localDutyScript, Path.GetDirectoryName(localDutyScript), packCacheDir);
-            }
-
-            var localFlatDir = Path.Combine(userDutiesDir, ScriptsSubDirectoryName);
-            var localFlatCandidate = Path.Combine(localFlatDir, flatFileName);
-            if (File.Exists(localFlatCandidate))
-                return (localFlatCandidate, localFlatDir, packCacheDir);
-        }
-
-        // 2) 探测官方包解析结果（用于补全规范 dutyKey 并先复核本地覆盖），再按「本地 > 第三方仓库 > 官方包」顺序返回。
+        // B6 安全门禁：未显式配置 CustomDutiesDirectory 时，严禁自动加载 Packs/local/duties/ 下未经授权的 flow-script.cs / flow-scripts/*.cs。
+        // 统一优先级：CustomDutiesDirectory > 已授权内容包叠加层（replay-override / active draft / managed）> 已启用第三方配置仓库 > 官方包。
+        ResolvedPackEntry? runtimeEntry = null;
         ContentPackResolution? packResolution = null;
-        if (ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var contentPackResolver)
+        if (_contentPackRuntime is not null)
+        {
+            if (_contentPackRuntime.Current.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var resolvedRuntime)
+                && resolvedRuntime is not null
+                && !string.IsNullOrWhiteSpace(resolvedRuntime.AbsolutePath))
+            {
+                runtimeEntry = resolvedRuntime;
+                if (!runtimeEntry.IsOfficial)
+                    return (runtimeEntry.AbsolutePath, Path.GetDirectoryName(runtimeEntry.AbsolutePath), packCacheDir);
+            }
+        }
+        else if (ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, bundledDutiesDir, out var contentPackResolver)
             && contentPackResolver.TryResolveFlowScript(scriptKey, validDutyKey, territoryId, out var resolvedPack)
             && resolvedPack.Kind == ContentPackResolutionKind.Pack
             && !string.IsNullOrWhiteSpace(resolvedPack.AbsolutePath))
         {
             packResolution = resolvedPack;
-            if (validDutyKey is null
-                && !string.IsNullOrWhiteSpace(userDutiesDir)
-                && IsValidDutyKeySegment(resolvedPack.DutyKey))
-            {
-                var localByPackKey = Path.Combine(userDutiesDir, resolvedPack.DutyKey, CanonicalScriptFileName);
-                if (File.Exists(localByPackKey))
-                    return (localByPackKey, Path.GetDirectoryName(localByPackKey), packCacheDir);
-            }
         }
 
-        var canonicalDutyKey = validDutyKey ?? (packResolution is not null && IsValidDutyKeySegment(packResolution.DutyKey) ? packResolution.DutyKey : null);
+        var canonicalDutyKey = validDutyKey
+            ?? (runtimeEntry is not null && IsValidDutyKeySegment(runtimeEntry.DutyKey)
+                ? runtimeEntry.DutyKey
+                : packResolution is not null && IsValidDutyKeySegment(packResolution.DutyKey)
+                    ? packResolution.DutyKey
+                    : null);
+
         if (_repositoryService is not null
             && _repositoryService.TryResolveScriptFile(scriptKey, canonicalDutyKey, out var repoScriptPath))
         {
             return (repoScriptPath, Path.GetDirectoryName(repoScriptPath), packCacheDir);
+        }
+
+        if (_contentPackRuntime is not null)
+        {
+            return runtimeEntry is not null && !string.IsNullOrWhiteSpace(runtimeEntry.AbsolutePath)
+                ? (runtimeEntry.AbsolutePath, Path.GetDirectoryName(runtimeEntry.AbsolutePath), packCacheDir)
+                : (null, null, null);
         }
 
         if (packResolution is not null && !string.IsNullOrWhiteSpace(packResolution.AbsolutePath))

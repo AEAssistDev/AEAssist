@@ -1189,6 +1189,7 @@ public sealed class MovementClosedLoopPipelineTests : IDisposable
 
         var provider = BuildProvider(world, out var config, services =>
         {
+            services.AddSingleton(TimelinePackTestFixture.CreateLayout(_rootDir));
             services.AddSingleton<IPreTargetFrameConsumer>(preConsumer);
             services.AddSingleton<ICombatFrameConsumer>(postConsumer);
         });
