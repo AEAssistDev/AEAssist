@@ -607,6 +607,30 @@ public static class ReplayInputLoader
                     AuxValue = isTargetable ? 1u : 0u,
                 }, e));
             }
+            else if (EqualsIgnoreCase(typeSpan, "headmarker"))
+            {
+                var markerId = e.MarkerId ?? e.ResolvedAbilityId;
+                if (markerId != 0u)
+                {
+                    // FFLogs v2 headmarker 事件将被点名玩家放在 sourceID（targetID 常为 -1）。
+                    var headmarkerTargetId = effSourceId ?? (effTargetId is > 0 ? effTargetId : null);
+                    timelineEvents.Add(WithHp(new ReplayTimelineEvent
+                    {
+                        Sequence = ++seq,
+                        AtMs = atMs,
+                        Kind = ReplayTimelineEventKind.Headmarker,
+                        SourceActorId = effSourceId ?? 0L,
+                        TargetActorId = headmarkerTargetId,
+                        SourceDataId = srcDataId,
+                        ActionId = markerId,
+                        AuxValue = markerId,
+                        X = scaledX,
+                        Z = scaledZ,
+                        FacingRad = facingRad,
+                        Label = e.ResolvedAbilityName,
+                    }, e));
+                }
+            }
             else if (EqualsIgnoreCase(typeSpan, "tether"))
             {
                 timelineEvents.Add(WithHp(new ReplayTimelineEvent
@@ -618,7 +642,7 @@ public static class ReplayInputLoader
                     TargetActorId = effTargetId,
                     SourceDataId = srcDataId,
                     ActionId = e.ResolvedAbilityId,
-                    AuxValue = e.ResolvedExtraAbilityId,
+                    AuxValue = e.TetherId ?? e.ResolvedExtraAbilityId,
                     X = scaledX,
                     Z = scaledZ,
                     FacingRad = facingRad,
