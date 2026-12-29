@@ -25,12 +25,12 @@
 安装、授权和选用 SHALL 是独立操作；运行时通过 `IContentPackRuntime` 暴露严格懒加载的不可变 `ContentPackRuntimeSnapshot`（零启动读盘/线程，官方包 `_official` 保持 Pack v2 `IndexOnly` 惰性分片加载，热路径 `Volatile.Read` 零分配查询），裁决优先级为：显式旧目录覆盖（`CustomDutiesDirectory`/`CustomFlowsDirectory`）> 会话临时 `replay-override` > 当前角色已授权且 Active 的本地稿 > 当前角色已授权受管包（显式 `sourceId`/`packId` 优先；≥2 个已授权来源竞争同一键且未显式选择时记录 `AmbiguousSources` 并安全回退 `_official`，严禁按字母序接管）> 受信任 `_official`。新包 SHALL NOT 通过来源层级、优先级、文件名或哈希自动接管现有内容。新机制及流程按用户选定的完整角色组生效，攻略和标点可并存。生效来源、版本、角色、依赖与拒绝原因 SHALL 可查询。
 
 #### Scenario: 安装高优先级包
-- **WHEN** 在生命周期核心中新安装并授权的包也提供当前副本的职业轴、机制代码和标点，且自报最高优先级
-- **THEN** 当前选轴、机制和标点均不改变；运行时官方 `_official` 内容不受影响；用户只选择其中的标点时不执行该包的代码
+- **WHEN** 在生命周期核心或管理界面中新安装并授权的包也提供当前副本的职业轴、机制代码和标点，且自报最高优先级
+- **THEN** 当前选轴、机制和标点均不改变；未显式选中该来源时官方 `_official` 内容仍生效；用户只选择其中的标点时不执行该包的代码
 
 #### Scenario: 同一来源被包索引与包根校验同时覆盖
 - **WHEN** 包索引 `pack.json` 与包根文件枚举发现同一安装代次、身份和内容
-- **THEN** 只展示一次；同源同代内容不一致则拒绝整包与切换并报告；不再有旧目录发现入口，不同来源同哈希候选仅存在于生命周期核心、不参与运行时选择
+- **THEN** 只展示一次；同源同代内容不一致则拒绝整包与切换并报告；不再有旧目录发现入口，不同来源同哈希候选按角色显式选择并隔离，不自动接管
 
 #### Scenario: 两份互斥修改针对同一基项
 - **WHEN** 用户已激活一份本地修改，又试图同时启用同一基项的另一份冲突修改
@@ -85,19 +85,19 @@
 - **THEN** 恢复最后一次完整提交的合法版本，旧版本已撤权时保持停用，禁止混用新轴和旧脚本
 
 #### Scenario: 卸载当前来源
-- **WHEN** 用户在生命周期核心中卸载或禁用此前明确选用的来源
+- **WHEN** 用户在 `系统与数据 → 内容包` 管理界面或生命周期核心中卸载或禁用此前明确选用的来源
 - **THEN** 撤销其控制和预报，按该角色原合法来源或官方内容包 `_official` 恢复，无合法来源则停用该项并提示，不自动启用未经选择的用户包脚本
 
 ### Requirement: 迁移保留实际行为与离线作者资产
-最终全量迁移后，运行时资产统一位于官方内容包 `data/packs/_official/{duties,global}/`（运行时 `Packs/_official/`，唯一根别名 `bundle`，Pack v2 三层索引 1,065 条逻辑条目全部 `root=bundle`）；旧 `data/duties/`、`acr/config/timelines/_baseline/` 已删除，无旧根回退。迁移 SHALL 保留每项资源的来源、身份、去向与启用状态；离线作者资产（`guides/`、`plans/`、`reports/`、`fights.*`、`_bmr_drafts/`、`tools/`）保留在 `acr/config/timelines/`，不随运行时包发布。未知分类与未挂载预设不得被丢弃或擅自激活。官方包 `_official` SHALL 以 L0 `static:overworld/registry`（`global/overworld/overworld.json`）与专用 L1 分桶 `index/duties/bucket-overworld.index.json`（`bucketId: "duties/bucket-overworld"`, `expansion: "overworld"`, 194 条 `overworldScript`, `path: "global/overworld/scripts/<entryKey>"`, 附 `dataId`/`overworldCategory`/`maturity`）索引野外遭遇；第三方包禁止包含 `bucket-overworld`、`overworldScript` 或 `global/overworld/` 路径。运行时激活须服从 `manifest` 副本优先、`HuntEncounterModule` 默认优先（`PreferBuiltInHunts`）、`EnableOverworldEncounters` 开关与 `OverworldMaturity`（默认 `VerifiedOnly`）；`removed_*` 条目在任何策略下永不激活。用户受管包/本地稿的生命周期、授权与解析仅由 `ContentPackLifecycleService` 可测试核心提供，运行时当前只加载 `_official`，用户包授权/生命周期 UI 未接（未验证）。作者规划源和工具须能继续审计、复现；运行时激活等价须由真实加载入口证明，不能只凭编译和计数。
+最终全量迁移后，运行时资产统一位于官方内容包 `data/packs/_official/{duties,global}/`（运行时 `Packs/_official/`，唯一根别名 `bundle`，Pack v2 三层索引 1,065 条逻辑条目全部 `root=bundle`）；旧 `data/duties/`、`acr/config/timelines/_baseline/` 已删除，无旧根回退。迁移 SHALL 保留每项资源的来源、身份、去向与启用状态；离线作者资产（`guides/`、`plans/`、`reports/`、`fights.*`、`_bmr_drafts/`、`tools/`）保留在 `acr/config/timelines/`，不随运行时包发布。未知分类与未挂载预设不得被丢弃或擅自激活。官方包 `_official` SHALL 以 L0 `static:overworld/registry`（`global/overworld/overworld.json`）与专用 L1 分桶 `index/duties/bucket-overworld.index.json`（`bucketId: "duties/bucket-overworld"`, `expansion: "overworld"`, 194 条 `overworldScript`, `path: "global/overworld/scripts/<entryKey>"`, 附 `dataId`/`overworldCategory`/`maturity`）索引野外遭遇；第三方包禁止包含 `bucket-overworld`、`overworldScript` 或 `global/overworld/` 路径。运行时激活须服从 `manifest` 副本优先、`HuntEncounterModule` 默认优先（`PreferBuiltInHunts`）、`EnableOverworldEncounters` 开关与 `OverworldMaturity`（默认 `VerifiedOnly`）；`removed_*` 条目在任何策略下永不激活。用户受管包/本地稿已通过 `IContentPackRuntime`、`ContentPackLifecycleService`、`ContentPackInstallService` 与 `系统与数据 → 内容包` 浮岛管理界面接入运行时快照、按角色授权隔离与显式选择（官方 `_official` 仍为默认回退并保持 Pack v2 `IndexOnly` 懒加载；游戏内交互冒烟待补充）。作者规划源和工具须能继续审计、复现；运行时激活等价须由真实加载入口证明，不能只凭编译和计数。
 
 #### Scenario: 野外遭遇按官方索引与策略激活
 - **WHEN** 玩家处于未命中 `manifest` 的开放区域且 `EnableOverworldEncounters = true`
 - **THEN** 仅当敌对目标命中官方 `overworldScript`（通过成熟度门控且非 `removed_*`）时按需加载 `bucket-overworld` 并激活对应脚本，按 5s 滞回/切图/离开 FATE 卸载；`PreferBuiltInHunts = true` 时恶名精英由内置 `HuntEncounterModule` 独占处理（零双触发）；非官方包或错误角色的 overworld 查询仍被拒绝；`removed_*` 恒返回 `overworld-removed`
 
-#### Scenario: 受管包与本地稿未接入运行时
+#### Scenario: 受管包与本地稿接入运行时与管理界面
 - **WHEN** 检查运行时内容加载与用户界面
-- **THEN** 运行时只加载官方 `Packs/_official`；受管包/本地稿的安装、授权、本地稿与临时回放仅存在于可测试核心，没有用户包授权/生命周期 UI，不宣称已接入
+- **THEN** 官方 `Packs/_official` 作为默认回退保持 Pack v2 `IndexOnly` 懒加载；受管包/本地稿的安装、按角色 `ContentId` 授权、显式来源选择、rebase 与临时回放清理已接入 `IContentPackRuntime` 与 `系统与数据 → 内容包` 界面（游戏内交互冒烟待补充）
 
 #### Scenario: 离线资产不随包发布
 - **WHEN** 从安装包排除位置规划主表、证据和生成工具
