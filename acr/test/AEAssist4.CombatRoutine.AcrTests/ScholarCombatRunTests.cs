@@ -2660,6 +2660,64 @@ public sealed class ScholarCombatRunTests
         Assert.True(world.TryGetStatus(ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _));
     }
 
+    [Fact]
+    public void DissipationStaysHeldThroughFinalCastMarginOfHighRaidwide()
+    {
+        var raidwide = new TimelineEncounterEvent("rw", 4_000, 9301, "Raidwide", 3_000, 3_000,
+            TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High);
+        var timeline = new TimelineSchedule(120_000, [], [], [], [], [raidwide]);
+        var healthyTank = Ally(FirstAlly, 2, 100, 5);
+
+        InRotation(World(100, healthyTank), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            var castingBoss = Hostile(Enemy, 8).Snapshot with
+            {
+                IsBoss = true,
+                IsCasting = true,
+                CastActionId = 9301,
+                CastRemainingMs = 400
+            };
+            var holdingFrame = BuildScholarResolveFrame(
+                rotation.ActionCatalog,
+                allies: [healthyTank],
+                enemies: [castingBoss],
+                statuses: [new StatusSnapshot(Enemy, ScholarJobFacts.ChainStratagemStatus, 1, 15_000, 1)],
+                gauge: new ScholarGauge(0, 0, 0, ScholarDismissedFairy.None) { HasPet = true },
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                cooldownsMs: new()
+                {
+                    ["aetherflow"] = 45_000,
+                    ["chain-stratagem"] = 110_000,
+                    ["excogitation"] = 30_000,
+                    ["recitation"] = 60_000,
+                    ["protraction"] = 60_000
+                }) with
+            {
+                Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null)
+            };
+
+            // 高压团伤最后 400ms 读条末段，转化仍须退让，避免在团伤落地前吃掉小仙女。
+            var held = rotation.Resolve(holdingFrame, ogcdKey, epoch);
+            Assert.NotEqual(ScholarActions.Dissipation.Key, held.Intent.ActionKey);
+
+            // 团伤落点过去且 Boss 结束读条后，转化正常施放。
+            var safeBoss = castingBoss with { IsCasting = false, CastActionId = null, CastRemainingMs = null };
+            var safeFrame = holdingFrame with
+            {
+                Encounter = holdingFrame.Encounter with { CombatElapsedMs = 8_000 },
+                Entities = new[] { Self().Snapshot, safeBoss, PartyEntity(healthyTank).Snapshot }
+            };
+            var allowed = rotation.Resolve(safeFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+            Assert.Equal(ScholarActions.Dissipation.Key, allowed.Intent.ActionKey);
+            return true;
+        }, timeline: new StaticCombatTimeline(timeline));
+    }
+
     private static CombatFrame BuildScholarResolveFrame(
         ActionCatalog catalog,
         PartyMemberSnapshot[] allies,

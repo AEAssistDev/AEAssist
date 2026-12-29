@@ -410,7 +410,7 @@ internal static class ScholarHealing
         AcrTimelineView? timeline,
         long timelineNowMs)
     {
-        var hasIncomingTb = HealerThreatQuery.TryFindIncomingTankBuster(
+        var hasIncomingTb = HealerThreatQuery.TryFindActiveTankBusterUntilImpact(
             frame,
             timeline,
             timelineNowMs,
@@ -418,8 +418,7 @@ internal static class ScholarHealing
             HealRange,
             out var tbTankId,
             out _,
-            out _,
-            minLeadMs: 0);
+            out _);
 
         var foundOwned = false;
         var allOwnedHealthy = true;

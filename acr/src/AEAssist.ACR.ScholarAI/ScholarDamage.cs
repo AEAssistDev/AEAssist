@@ -863,7 +863,7 @@ internal static class ScholarDamage
 
         public bool AvoidDissipationForThreat =>
             Heal
-            && HealerThreatQuery.HasIncomingPartyDamage(
+            && HealerThreatQuery.HasActivePartyDamageUntilImpact(
                 Frame,
                 Timeline,
                 TimelineNowMs,
