@@ -53,7 +53,7 @@
       "variant": "duties/metadata",
       "root": "bundle",
       "path": "global/duties/metadata.json",
-      "sha256": "38d97cd5fa332ed2c59b5a2719749070c7d07203ec4c7db9dc0747f0d54ccf19",
+      "sha256": "a03716cb249d048a8b98e9edb8cadf76b91578c69e61dbbd4672163baf4cec45",
       "sourceId": "_official",
       "tableId": "metadata"
     },
@@ -470,7 +470,7 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "7c130dd534794de958877c6a69a752e34374e98ff52c3a68506b14d3901dd02d",
+      "sha256": "945a0b095ba5bf8da21027ef9150607e2b39fd2f711ce221b0fb209488f8f9d3",
       "entryCount": 84,
       "roles": [
         "encounterScript",

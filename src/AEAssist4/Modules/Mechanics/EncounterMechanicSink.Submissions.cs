@@ -170,7 +170,10 @@ public sealed partial class EncounterMechanicSink
         var deadline = float.IsFinite(GoalDeadlineSec) ? GoalDeadlineSec : 0f;
         Goal = (goal.Kind switch
         {
-            GoalHintKind.SoakDisk => GoalSpec.CreateSoakDisk(goal.TargetXZ, MathF.Max(0.5f, goal.RadiusYalms), goal.Weight > 0f ? goal.Weight : 12f),
+            GoalHintKind.SoakDisk => GoalSpec.CreateSoakDisk(
+                goal.TargetXZ,
+                GoalSpec.ComputeSafeSoakRadius(goal.RadiusYalms),
+                goal.Weight > 0f ? goal.Weight : 12f),
             GoalHintKind.StackOnAlly => GoalSpec.CreateStackDisk(
                 goal.TargetXZ,
                 MathF.Max(1.0f, goal.RadiusYalms),

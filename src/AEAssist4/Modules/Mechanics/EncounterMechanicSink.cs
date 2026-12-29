@@ -234,6 +234,15 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
     /// <summary>当前或刚结算完是否处于脚本声明的分摊/直线分摊/必踩塔目标承伤窗口内。</summary>
     public bool IsExpectedSoakActive(float nowSec) => nowSec <= _expectedSoakExpirySec;
 
+    /// <summary>扩展预期分摊/多塔踩塔承伤窗口（供槽位分配器在本地玩家确已分配到塔/双人分摊槽时调用）。</summary>
+    internal void RecordExpectedSoakUntil(float endSec)
+    {
+        var soakEnd = float.IsFinite(endSec) && endSec > 0f ? MathF.Max(endSec, _nowSec) : _nowSec;
+        var expiry = soakEnd + 1.0f;
+        if (expiry > _expectedSoakExpirySec)
+            _expectedSoakExpirySec = expiry;
+    }
+
     /// <summary>当前帧脚本已提交危险的归属实体 ID 切片（零堆分配，供自动传感抑制重复头标避让圈）。</summary>
     public ReadOnlySpan<ulong> ActiveScriptHazardOwnerIds => _activeScriptHazardOwnerIds.AsSpan(0, _activeScriptHazardOwnerCount);
 
