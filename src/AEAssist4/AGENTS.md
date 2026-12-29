@@ -20,7 +20,7 @@
 - `Modules/` — 业务模块（目录名不入命名空间）：
   - `Home/` — `HomeModule` 战斗状态、快捷操作/系统健康。
   - `CombatRoutine/` — ACR 宿主编排、调度、热键、时间轴与浮层，见 `Modules/CombatRoutine/AGENTS.md`。
-  - `ContentPacks/` — 内容包索引/解析/生命周期（见其 AGENTS.md）。
+  - `ContentPacks/` — 内容包索引/解析/生命周期/安装更新与管理 UI（`SystemDataModule.TabContentPacks`，见其 AGENTS.md）。
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision` / `FrameworkInterruptDecision` / `FrameworkRaiseDecision`）：自动盾姿（优先 `IJobClient.TankStance`）、内丹、浴血、醒梦、速行、防击退（机制/时间轴预测）、打断、复活（含多变复活，让位 ACR 即刻）与四主属性爆发药配置。
   - `Automation/` — 新月岛辅助职业/多变技能自动配置页（治疗/复活/铁壁/精神镖/锐眼追击）。
   - `Mechanics/` — 惰性机制避险桥接：`MechanicsCoordinator` 瘦门面协调 `EncounterPerceptionPipeline`（选敌前通用感知与 `SpatialValueZoneSet`）、`CombatObjectiveBuilder`（硬约束、输出价值场、防击退仲裁与位移能力）、`TacticalPlannerRuntime`（`FutureHazards` 合并与求解，`UnplannedHitContext.ActiveGazes` 提供凝视来源）、`TacticalActuationBridge`（编排 `Actuation/` 下 5 个正交 System：`StopAndGuardGate`/`MobilityFsm`/`SprintReservation`/`WalkAndFacingArbiter`/`WorldHintsAndEdgeLog`），并含 `MechanicsModule`/`EncounterHost`/`AutoHazardSensor`/`MechanicsRadarOverlayRenderer`；`MechanicsSettings.MobilityPolicy` 默认 `Conservative`，未开零线程/零读盘，见 `docs/mechanics-and-dutyflow.md`。

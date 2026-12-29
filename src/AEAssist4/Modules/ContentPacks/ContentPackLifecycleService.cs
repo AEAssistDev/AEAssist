@@ -1097,7 +1097,7 @@ public sealed class ContentPackLifecycleService : IDisposable
         return true;
     }
 
-    private static bool BasePackContainsFile(string baseDir, string rootAlias, string relativePath)
+    internal static bool BasePackContainsFile(string baseDir, string rootAlias, string relativePath)
     {
         if (!string.Equals(rootAlias, "bundle", StringComparison.Ordinal))
             return false;

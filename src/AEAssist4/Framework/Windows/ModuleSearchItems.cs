@@ -54,6 +54,9 @@ internal static class ModuleSearchItems
             "config.waymark_peers_enabled", "config.waymark_peers_auto_query_on_duty_start");
         catalog.Add("system", SystemDataModule.TabSystem, "config.storage_section", "config.storage_override_label");
         catalog.Add("system", SystemDataModule.TabOnlineData, "online_data.recordings", "online_data.record_enemy_aoes");
+        catalog.Add("system", SystemDataModule.TabContentPacks, "system.tab_content_packs",
+            "content_packs.tab_installed", "content_packs.tab_drafts", "content_packs.tab_conflicts",
+            "content_packs.import_local", "content_packs.install_remote", "content_packs.check_updates");
 
         RegisterAutomation(catalog);
     }
