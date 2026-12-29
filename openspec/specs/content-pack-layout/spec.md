@@ -89,11 +89,11 @@
 - **THEN** 撤销其控制和预报，按该角色原合法来源或官方内容包 `_official` 恢复，无合法来源则停用该项并提示，不自动启用未经选择的用户包脚本
 
 ### Requirement: 迁移保留实际行为与离线作者资产
-最终全量迁移后，运行时资产统一位于官方内容包 `data/packs/_official/{duties,timeline}/`（运行时 `Packs/_official/`，唯一根别名 `bundle`，2446 条索引全部 `root=bundle`）；旧 `data/duties/`、`acr/config/timelines/_baseline/` 已删除，无旧根回退。迁移 SHALL 保留每项资源的来源、身份、去向与启用状态；离线作者资产（`guides/`、`plans/`、`reports/`、`fights.*`、`_bmr_drafts/`、`tools/`）保留在 `acr/config/timelines/`，不随运行时包发布。未知分类、未挂载预设和野外脚本不得被丢弃或擅自激活。`duties/overworld/` 的 195 个文件（`overworld.json` + 194 个 `.cs`）仅物理迁入但不入 `pack.json`，不经条目解析或激活；其真实激活（敌对 DataId 扫描/狩猎/任务战）未验证。用户受管包/本地稿的生命周期、授权与解析仅由 `ContentPackLifecycleService` 可测试核心提供，运行时当前只加载 `_official`，用户包授权/生命周期 UI 未接（未验证）。作者规划源和工具须能继续审计、复现；运行时激活等价须由真实加载入口证明，不能只凭编译和计数。
+最终全量迁移后，运行时资产统一位于官方内容包 `data/packs/_official/{duties,global}/`（运行时 `Packs/_official/`，唯一根别名 `bundle`，Pack v2 三层索引 1,065 条逻辑条目全部 `root=bundle`）；旧 `data/duties/`、`acr/config/timelines/_baseline/` 已删除，无旧根回退。迁移 SHALL 保留每项资源的来源、身份、去向与启用状态；离线作者资产（`guides/`、`plans/`、`reports/`、`fights.*`、`_bmr_drafts/`、`tools/`）保留在 `acr/config/timelines/`，不随运行时包发布。未知分类与未挂载预设不得被丢弃或擅自激活。官方包 `_official` SHALL 以 L0 `static:overworld/registry`（`global/overworld/overworld.json`）与专用 L1 分桶 `index/duties/bucket-overworld.index.json`（`bucketId: "duties/bucket-overworld"`, `expansion: "overworld"`, 194 条 `overworldScript`, `path: "global/overworld/scripts/<entryKey>"`, 附 `dataId`/`overworldCategory`/`maturity`）索引野外遭遇；第三方包禁止包含 `bucket-overworld`、`overworldScript` 或 `global/overworld/` 路径。运行时激活须服从 `manifest` 副本优先、`HuntEncounterModule` 默认优先（`PreferBuiltInHunts`）、`EnableOverworldEncounters` 开关与 `OverworldMaturity`（默认 `VerifiedOnly`）；`removed_*` 条目在任何策略下永不激活。用户受管包/本地稿的生命周期、授权与解析仅由 `ContentPackLifecycleService` 可测试核心提供，运行时当前只加载 `_official`，用户包授权/生命周期 UI 未接（未验证）。作者规划源和工具须能继续审计、复现；运行时激活等价须由真实加载入口证明，不能只凭编译和计数。
 
-#### Scenario: 野外登记没有激活证据
-- **WHEN** 195 个 overworld 文件仅物理迁入 `data/packs/_official/duties/overworld/`、未进入 `pack.json`，且未证实脚本在生产更新中被实例化并响应代表事件
-- **THEN** 该组标为未验证、不计入成功；resolver 对 overworld 键恒 `overworld-legacy-only`，不借迁移直接启用
+#### Scenario: 野外遭遇按官方索引与策略激活
+- **WHEN** 玩家处于未命中 `manifest` 的开放区域且 `EnableOverworldEncounters = true`
+- **THEN** 仅当敌对目标命中官方 `overworldScript`（通过成熟度门控且非 `removed_*`）时按需加载 `bucket-overworld` 并激活对应脚本，按 5s 滞回/切图/离开 FATE 卸载；`PreferBuiltInHunts = true` 时恶名精英由内置 `HuntEncounterModule` 独占处理（零双触发）；非官方包或错误角色的 overworld 查询仍被拒绝；`removed_*` 恒返回 `overworld-removed`
 
 #### Scenario: 受管包与本地稿未接入运行时
 - **WHEN** 检查运行时内容加载与用户界面

@@ -31,6 +31,7 @@ internal sealed class MechanicsModule : IModule
     private readonly MechanicsPluginConflictGuard? _conflictGuard;
 
     private readonly string[] _tabLabels = new string[2];
+    private readonly string[] _maturityLabels = new string[3];
     private readonly Card _coreCard;
     private readonly Card _visualsCard;
     private readonly OverlayVisibilitySelector _radarVisibility = new();
@@ -249,6 +250,48 @@ internal sealed class MechanicsModule : IModule
                 _changed = true;
             }
             UiTooltip.ForLast(_localization.Translate("mechanics.auto_use_mechanic_duty_actions_hint")); // 躲避地震或浮空等机制需要时自动触发副本特殊技能，避免延迟连按重复开关。
+
+            UiLayout.Divider();
+
+            using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+                UiText.Label(_localization.Translate("mechanics.section_overworld")); // 野外遭遇
+
+            var enableOverworld = settings.EnableOverworldEncounters;
+            if (ConfigCheckbox.Draw(SettingSearch.Label("mechanics.enable_overworld"), ref enableOverworld)) // 启用野外遭遇机制脚本
+            {
+                settings.EnableOverworldEncounters = enableOverworld;
+                _changed = true;
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.enable_overworld_hint")); // 在 FATE 首领、任务单人战与金碟 GATE 中按敌对目标 DataId 自动激活野外机制脚本。
+
+            var preferBuiltInHunts = settings.PreferBuiltInHunts;
+            if (ConfigCheckbox.Draw(SettingSearch.Label("mechanics.prefer_built_in_hunts"), ref preferBuiltInHunts)) // 狩猎优先使用内置模块
+            {
+                settings.PreferBuiltInHunts = preferBuiltInHunts;
+                _changed = true;
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.prefer_built_in_hunts_hint")); // 默认启用内置恶名精英狩猎模块，避免与野外脚本重复触发。
+
+            _maturityLabels[0] = _localization.Translate("mechanics.overworld_maturity_verified"); // 仅已验证
+            _maturityLabels[1] = _localization.Translate("mechanics.overworld_maturity_contributed"); // 含社区贡献
+            _maturityLabels[2] = _localization.Translate("mechanics.overworld_maturity_wip"); // 含开发中（WIP）
+            var maturityIndex = Math.Clamp((int)settings.OverworldMaturity, 0, _maturityLabels.Length - 1);
+            var maturityLabel = SettingSearch.Label("mechanics.overworld_maturity"); // 野外脚本成熟度
+            using (UiLayout.WithLabeledItemWidth(ClearanceSliderWidth, maturityLabel))
+            {
+                UiSelect.Combo(maturityLabel, _maturityLabels[maturityIndex], () =>
+                {
+                    for (var i = 0; i < _maturityLabels.Length; i++)
+                    {
+                        if (UiSelect.Selectable(_maturityLabels[i], i == maturityIndex))
+                        {
+                            settings.OverworldMaturity = (OverworldMaturityPolicy)i;
+                            _changed = true;
+                        }
+                    }
+                });
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.overworld_maturity_hint")); // 控制可激活的野外脚本成熟度上限；已移除历史条目永远不会激活。
 
             UiLayout.Divider();
 

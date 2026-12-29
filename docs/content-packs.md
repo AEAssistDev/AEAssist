@@ -44,35 +44,36 @@ data/packs/
             P*.cs                              # 平铺阶段脚本（共 1,576 文件，零重名）
 ```
 
-- **内容规模**：物理内容共 **2,610** 文件（`global/` 203 + `duties/` 2,407），其中 **2,415** 文件纳入索引、**195** 文件（`global/overworld/`）显式不入索引。2 条深宫末层无专属脚本条目（`deepdungeon_607` `T607/C218`、`deepdungeon_785` `T785/C549`）登记在 `global/duties/manifest.json` 与 `metadata.json`（各 422 条），磁盘无 `duties/<dutyKey>/` 目录。
+- **内容规模**：物理内容共 **2,610** 文件（`global/` 203 + `duties/` 2,407），全部 **2,610** 文件均纳入官方索引（含 `global/overworld/` 195 份）。2 条深宫末层无专属脚本条目（`deepdungeon_607` `T607/C218`、`deepdungeon_785` `T785/C549`）登记在 `global/duties/manifest.json` 与 `metadata.json`（各 422 条），磁盘无 `duties/<dutyKey>/` 目录。
 - **规范命名与清理**：全包满足 `dutyKey == encounterId == 目录名 == job 文件 stem`；绝龙诗已全链路统一为 `dsw2`（`duties/dsw2/timeline/encounter.json` `"id": "dsw2"`、`duties/dsw2/timeline/jobs/<acrId>/dsw2.job.json` `"id": "<job>-dsw2"` / `"encounterId": "dsw2"`，`encounterHash` `cb1838d85b3fac98` 不变）。24 组未索引空 BMR `*Config.cs` 策略/标点脚手架（48 文件）与已退役的 `timeline-repo.json`（1 文件）均已从 `_official` 移除。
 - **`global/duties/manifest.json` 路径口径**：全部使用**相对包根（bundle-relative）路径**且禁止 `..` 穿越——`dutiesFile: "global/duties/metadata.json"`、`strategiesFile: "duties/<dutyKey>/strategies.json"`、`waymarksFile: "duties/<dutyKey>/waymarks.json"`、`GetEffectiveScriptDirectory()` 返回 `duties/<dutyKey>/scripts`，与索引条目 `path` 字节一致。`DutyDataCatalog.LoadFromDirectory(packRoot)` 直接接收 `<packRoot>` 并在其下校验边界。`pack.json` 的 `version` 取值顺序为 `--version` > `global/duties/manifest.json` `dataVersion` > `"1.0.0"`。
 
-### 1.2 三层 Merkle 索引结构与 9 种角色
+### 1.2 三层 Merkle 索引结构与 10 种角色
 
-索引树共 **294** 份生成文件（L0 `pack.json` + 293 份 `index/**`），覆盖 **870** 条逻辑条目，全部 `root = "bundle"`；**`jobScript` 角色已移除**，1,576 份职业阶段脚本折叠在 `jobAxis.files[{path,sha256,phaseIds}]` 中：
+索引树共 **295** 份生成文件（L0 `pack.json` + 294 份 `index/**`），覆盖 **1,065** 条逻辑条目，全部 `root = "bundle"`；**`jobScript` 角色已移除**，1,576 份职业阶段脚本折叠在 `jobAxis.files[{path,sha256,phaseIds}]` 中；**`overworldScript` 角色仅限官方包 `_official`**：
 
 | 层级 | Schema / 版本 | 路径与 `_official` 规模 | 职责与 Merkle 承诺 |
 |---|---|---|---|
-| **L0 根** | `aeassist4-content-pack-v2` / `2` | `pack.json`（**26,781 B**，SHA-256 `88f9468296c952e2e47a7f2afc1cc6e132a28953cd8460abdea2198d03b1c3fb`） | 顶层 `packId`/`origin`/`sourceId`/`version`/`priority` + `static[8]` + `dutyIndexes[13]` + `dutyBuckets[7]`；承载全部 L1 路径、SHA-256 与路由键，是整包的密码学根承诺 |
+| **L0 根** | `aeassist4-content-pack-v2` / `2` | `pack.json`（**33,356 B**，SHA-256 `900dc5bf410b16841c9f5bbd18ee3e3d9b5a68979233920c7819246d86f679a6`） | 顶层 `packId`/`origin`/`sourceId`/`version`/`priority` + `static[9]` + `dutyIndexes[13]` + `dutyBuckets[8]`；承载全部 L1 路径、SHA-256 与路由键，是整包的密码学根承诺 |
 | **L1 高难副本索引** | `aeassist4-content-pack-duty-v2` / `2` | `index/duties/<dutyKey>.index.json`（**13** 份，共 **96,800 B**，单份 7,340–7,684 B） | 13 个带时间轴高难副本（`dmad`/`dsw2`/`ex74`/`ex75`/`fru`/`m9s`–`m12s`/`tea`/`top`/`ucob`/`uwu`）：直属非 `jobAxis` 条目 `entries[]` + 21 个 L2 `jobShards[]` 描述符（含 L2 SHA-256） |
-| **L1 大版本分桶** | `aeassist4-content-pack-bucket-v2` / `2` | `index/duties/bucket-<exp>.index.json`（**7** 份，共 **272,633 B**） | 其余 407 个常规副本按 `metadata.json` `expansion` 确定性分桶：`arr`（45,141 B，62 副本/84 条，含 `scriptKeys: ["1036_sastasha","1062_snowcloak"]`）、`hw`（43,820 B，68/78）、`sb`（42,006 B，64/73）、`shb`（35,396 B，50/61）、`ew`（51,497 B，80/93）、`dt`（47,462 B，71/84）、`global`（7,311 B，12/12）；空桶不输出 |
+| **L1 分桶** | `aeassist4-content-pack-bucket-v2` / `2` | `index/duties/bucket-<exp>.index.json`（**8** 份，共 **409,723 B**） | 其余 407 个常规副本按 `metadata.json` `expansion` 确定性分桶：`arr`（45,141 B，62 副本/84 条，含 `scriptKeys: ["1036_sastasha","1062_snowcloak"]`）、`hw`（43,820 B，68/78）、`sb`（42,006 B，64/73）、`shb`（35,396 B，50/61）、`ew`（51,497 B，80/93）、`dt`（47,462 B，71/84）、`global`（7,311 B，12/12）；外加官方专用 `overworld` 桶（**137,090 B**，SHA-256 `de034516bcd45594c3bd003311e61dc6d5631fb5d2a93661c99016b6fd39a77f`，194 条 `overworldScript`） |
 | **L2 职业轴分片** | `aeassist4-content-pack-job-shard-v2` / `2` | `index/timeline/<dutyKey>/<acrId>.shard.json`（**273** 份，共 **542,963 B**，单份 1,337–3,460 B） | 单 `(dutyKey, acrId)` 下的 `jobAxis` 条目，折叠 `files[{path,sha256,phaseIds}]` 共 **1,576** 份 `.cs` 脚本 |
 
-同来源内唯一条目身份键为 `(dutyKey, role, variant)`，跨来源另含 `sourceId`。唯一允许的根别名为 `bundle`（包自身物理根）；`static` 路径须以 `global/` 开头（禁 `global/overworld/`），其余 8 角色须以 `duties/<dutyKey>/` 开头：
+同来源内唯一条目身份键为 `(dutyKey, role, variant)`，跨来源另含 `sourceId`。唯一允许的根别名为 `bundle`（包自身物理根）；`static` 路径须以 `global/` 开头（`global/overworld/overworld.json` 仅官方包），`overworldScript` 仅官方包允许且限 `global/overworld/scripts/<entryKey>`，其余 8 角色须以 `duties/<dutyKey>/` 开头：
 
 | `role` | 逻辑条目数 | 物理文件数 | `dutyKey` | `variant` | 载体路径（`root = "bundle"`）与关联键 |
 |---|---:|---:|---|---|---|
-| `static` | 8 | 8 | `@global` | 表变体（如 `duties/manifest`、`timeline/game-dict`） | `global/.../*.json`；携带 `tableId` |
+| `static` | 9 | 9 | `@global` | 表变体（含 `overworld/registry`） | `global/.../*.json`；携带 `tableId` |
 | `encounterAxis` | 13 | 13 | `<dutyKey>` | `<encounterId>`（`_official` 中恒等于 `dutyKey`） | `duties/<dutyKey>/timeline/encounter.json`；`territoryId`/`cfcId`/`encounterId`/`phaseIds`/`branchTargets` |
 | `encounterScript` | 420 | 441（`files[]`） | `<dutyKey>` | `"main"` | `duties/<dutyKey>/scripts`（目录）；`scriptDirectory`/`files[{path,sha256}]` + 聚合 `sha256` |
+| `overworldScript` | 194 | 194（`files[]`） | `<entryKey>` | `"main"` | `global/overworld/scripts/<entryKey>`（目录，仅官方包 `bucket-overworld`）；`scriptDirectory`/`dataId`/`overworldCategory`/`maturity`/`files[{path,sha256}]` + 聚合 `sha256` |
 | `jobAxis` | 273 | 273 + 1,576（`files[]`） | `<dutyKey>` | `<acrId>` | `duties/<dutyKey>/timeline/jobs/<acrId>/<dutyKey>.job.json`；`territoryId`/`encounterId`/`acrId`/`axisId`/`encounterHash`/`files[{path,sha256,phaseIds}]` |
 | `forecast` | 0 | 0 | `<dutyKey>` | `<encounterId>` | `duties/<dutyKey>/timeline/forecast.json`；`encounterId`/`encounterHash` |
 | `flow` | 76 | 76 | `<dutyKey>` | `"default"` | `duties/<dutyKey>/flow.json`；`territoryId`/`cfcId`/`scriptKey`/`scriptNodes[]` |
 | `flowScript` | 2 | 2 | `<dutyKey>` | `<scriptKey>`（`1036_sastasha` / `1062_snowcloak`） | `duties/<dutyKey>/flow-script.cs`；`territoryId`/`scriptKey`/`scriptSteps[]`/`unknownStepResult` |
 | `strategy` | 39 | 13（共享文件） | `<dutyKey>` | `<strategyId>` | `duties/<dutyKey>/strategies.json`；13 绑定高难 × 3 预设；`strategyId` |
 | `waymark` | 39 | 13（共享文件） | `<dutyKey>` | `<strategyId>` | `duties/<dutyKey>/waymarks.json`；13 绑定高难 × 3 预设；`strategyId`/`mapId` |
-| **合计** | **870** | **2,415** 索引文件 | | | 另 195 份 `global/overworld/**` 不入索引 |
+| **合计** | **1,065** | **2,610** 索引文件 | | | 含官方 `global/overworld/` 195 文件 |
 
 - **三分支哈希语义**（宿主/工具/打包/脚本统一口径）：
   1. `encounterScript`：`path` 为目录，`sha256` 为 `ComputeScriptGroupHash(files)`（按 `path` 序数排序后 `"{path}\0{sha256}\n"` 的 UTF-8 SHA-256），同时逐文件核验 `files[].sha256`。
@@ -158,7 +159,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | `DutyFlowRecorder` | 支持经 `DutyFlowValidator.Validate` 原子落盘 Pack v2 路径 `Packs/local/duties/<dutyKey>/flow.json` 与 `recording.json`（亦保留 `<flowsDir>/<territoryId>.{flow,recording}.json` 入口） |
 | `CombatReplay` | 显式包目录经 `TryResolvePackRootFromPack` 解析 `<packRoot>` 并读取 `global/duties/manifest.json`；`WaymarkLibrary` 扫描 `<packRoot>/duties/*/waymarks.json`（13 份真实活跃文件，CLI 可兼容 `dsr` → `dsw2` 输入别名） |
 
-- **overworld 边界**：195 份野外文件物理位于 `Packs/_official/global/overworld/`，不入 `pack.json`；`ContentPackResolver` 对 overworld 键恒返回 `NotFound("overworld-legacy-only")`；`DutyDataCatalog` 可读取 `global/overworld/overworld.json`，但野外真实激活链路未验证。
+- **overworld 边界**：195 份野外文件物理位于 `Packs/_official/global/overworld/`，以官方专属 `static:overworld/registry` 与 `index/duties/bucket-overworld.index.json`（194 条 `overworldScript`）索引；`ContentPackResolver` 按需加载 `bucket-overworld`，对 `removed_*` 恒返回 `NotFound("overworld-removed")`，对错误角色/非官方包恒拒绝。运行时由 `EncounterHost` 按 `EnableOverworldEncounters`、`PreferBuiltInHunts`（内置 `HuntEncounterModule` 默认优先）与 `OverworldMaturity`（默认 `VerifiedOnly`）门控激活并支持 5s 滞回卸载。
 - **用户包边界**：运行时当前只加载官方 `_official`（以及 `DutyFlow`/录制器的 `Packs/local/duties/` 本地覆盖）；`ContentPackLifecycleService` 尚未接入运行时受管包/授权 UI，Timeline `deploy` 写入的 `Packs/local/duties/<dutyKey>/timeline/` 不会被运行时自动加载。
 
 ## 4. 受管包生命周期、授权与本地稿（`ContentPackLifecycleService`）

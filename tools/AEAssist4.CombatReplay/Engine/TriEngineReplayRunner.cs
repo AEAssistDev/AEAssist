@@ -365,8 +365,21 @@ public sealed class TriEngineReplayRunner
             }
 
             // 可选预热副本机制脚本（离线回放同步等待编译完成，确保首帧即激活 FruEncounterScript 等自定义脚本）。
-            if (options.EnableTrust && timeline.TerritoryId != 0)
-                _ = encounterHost.PrewarmTerritoryForReplay(timeline.TerritoryId, TimeSpan.FromSeconds(15));
+            if (options.EnableTrust)
+            {
+                var prewarmed = timeline.TerritoryId != 0
+                    && encounterHost.PrewarmTerritoryForReplay(timeline.TerritoryId, TimeSpan.FromSeconds(15));
+                if (!prewarmed)
+                {
+                    var actorDataIds = timeline.Actors
+                        .Where(a => a.Kind != ReplayEntityKind.Player && a.DataId != 0u)
+                        .Select(a => a.DataId)
+                        .Distinct()
+                        .ToArray();
+                    if (encounterHost.TryFindOverworldEntryForReplay(actorDataIds, out var owEntryKey))
+                        _ = encounterHost.PrewarmOverworldForReplay(owEntryKey, TimeSpan.FromSeconds(15));
+                }
+            }
 
             // 按 EncounterTimelineLoader 真实目录规范落盘并显式激活；支持仅副本时间轴（encounter-only）自动发现与加载。
             var combatTimelineService = App.Resolve<CombatTimelineService>();
