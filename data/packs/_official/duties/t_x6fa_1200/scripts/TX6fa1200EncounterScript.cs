@@ -219,6 +219,7 @@ public sealed class TX6fa1200EncounterScript : MultiBossEncounterScript
             {
                 _shrunk = false;
                 _warningActive = false;
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -241,7 +242,7 @@ public sealed class TX6fa1200EncounterScript : MultiBossEncounterScript
                 else if (mapEffect.Index == 0x1B && mapEffect.State == 0x00080004u)
                 {
                     _shrunk = false;
-                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(ArenaCenterXZ, 20f, 20f, 45f * DegToRad));
+                    Module.ClearArenaModifier(10);
                 }
             }
 
@@ -249,6 +250,11 @@ public sealed class TX6fa1200EncounterScript : MultiBossEncounterScript
             {
                 if (_warningActive && world.NowSec > _warnEndSec + 0.5f)
                     _warningActive = false;
+                if (_shrunk && (!world.Player.InCombat || (world.HasPrimaryBoss && world.PrimaryBoss.IsDead)))
+                {
+                    _shrunk = false;
+                    Module.ClearArenaModifier(10);
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)

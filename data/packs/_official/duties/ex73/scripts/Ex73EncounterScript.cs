@@ -3678,6 +3678,7 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
             _doomed = PartyBitMask.Empty;
             _numDooms = 0;
             _activeTeleportersMask = 0;
+            Module.ClearArenaModifier(ModIdPrisonIsland);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -3840,6 +3841,10 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
                     }
                     break;
                 }
+            }
+            else
+            {
+                Module.ClearArenaModifier(ModIdPrisonIsland);
             }
 
             var isTank = world.Player.Role == JobRole.Tank;

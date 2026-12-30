@@ -116,8 +116,9 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
         private readonly ulong[] _lcTargetIds = new ulong[8];
         private readonly byte[] _lcOrderBySlot = new byte[8];
         private PartyBitMask _defamMask;
-        private readonly ulong[] _defamPendingIds = new ulong[4];
-        private int _defamPendingCount;
+        private readonly ulong[] _defamIds = new ulong[4];
+        private readonly float[] _defamEnds = new float[4];
+        private int _defamCount;
         private float _lcEndSec;
         private readonly Vector2[] _towerPos = new Vector2[4];
         private readonly float[] _towerEnd = new float[4];
@@ -130,7 +131,9 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
             Array.Clear(_lcTargetIds, 0, 8);
             Array.Clear(_lcOrderBySlot, 0, 8);
             _defamMask = PartyBitMask.Empty;
-            _defamPendingCount = 0;
+            Array.Clear(_defamIds, 0, _defamIds.Length);
+            Array.Clear(_defamEnds, 0, _defamEnds.Length);
+            _defamCount = 0;
             _lcEndSec = 0f;
             _towerCount = 0;
         }
@@ -138,6 +141,9 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
             sink.RegisterOwnedActionId(AidTower);
+            sink.RegisterOwnedActionId(AidDefamationResolve);
+            sink.RegisterOwnedActionId(AidJumpResolve);
+            sink.RegisterOwnedHeadmarkerId(IconDefamation);
             for (uint i = 0; i < 8u; i++)
                 sink.RegisterOwnedHeadmarkerId(IconLimitCutBase + i);
         }
@@ -154,8 +160,21 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
             }
             else if (iconId == IconDefamation)
             {
-                if (_defamPendingCount < _defamPendingIds.Length)
-                    _defamPendingIds[_defamPendingCount++] = resolved;
+                var endSec = nowSec + 15f;
+                for (var i = 0; i < _defamCount; i++)
+                {
+                    if (_defamIds[i] == resolved)
+                    {
+                        _defamEnds[i] = endSec;
+                        return;
+                    }
+                }
+                if (_defamCount < _defamIds.Length)
+                {
+                    _defamIds[_defamCount] = resolved;
+                    _defamEnds[_defamCount] = endSec;
+                    _defamCount++;
+                }
             }
         }
 
@@ -191,8 +210,35 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
         {
             if (cast.ActionId == AidDefamationResolve)
             {
-                _defamMask = PartyBitMask.Empty;
-                _defamPendingCount = 0;
+                var hitId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.EntityId;
+                var removed = false;
+                if (hitId != 0UL)
+                {
+                    for (var i = _defamCount - 1; i >= 0; i--)
+                    {
+                        if (_defamIds[i] == hitId)
+                        {
+                            _defamCount--;
+                            _defamIds[i] = _defamIds[_defamCount];
+                            _defamEnds[i] = _defamEnds[_defamCount];
+                            removed = true;
+                            break;
+                        }
+                    }
+                }
+                if (!removed && _defamCount > 0)
+                {
+                    // Remove earliest-expiring defamation if server did not supply TargetEntityId.
+                    var oldest = 0;
+                    for (var i = 1; i < _defamCount; i++)
+                    {
+                        if (_defamEnds[i] < _defamEnds[oldest])
+                            oldest = i;
+                    }
+                    _defamCount--;
+                    _defamIds[oldest] = _defamIds[_defamCount];
+                    _defamEnds[oldest] = _defamEnds[_defamCount];
+                }
             }
             else if (cast.ActionId == AidJumpResolve && _lcEndSec > nowSec)
             {
@@ -209,13 +255,18 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
                 Array.Clear(_lcOrderBySlot, 0, 8);
                 _lcEndSec = 0f;
             }
-            for (var i = _defamPendingCount - 1; i >= 0; i--)
+            _defamMask = PartyBitMask.Empty;
+            for (var i = _defamCount - 1; i >= 0; i--)
             {
-                if (world.TryFindPartySlot(_defamPendingIds[i], out var s) && (uint)s < 8u)
+                if (now > _defamEnds[i])
                 {
-                    _defamMask = _defamMask.With(s);
-                    _defamPendingIds[i] = _defamPendingIds[--_defamPendingCount];
+                    _defamCount--;
+                    _defamIds[i] = _defamIds[_defamCount];
+                    _defamEnds[i] = _defamEnds[_defamCount];
+                    continue;
                 }
+                if (world.TryFindPartySlot(_defamIds[i], out var s) && (uint)s < 8u)
+                    _defamMask = _defamMask.With(s);
             }
             for (var i = 0; i < 8; i++)
             {
@@ -275,7 +326,8 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
                     SlotCount = count,
                     Slots = slots,
                     ResolveAtSec = earliestEnd,
-                    AllowedPartyMask = allowed
+                    AllowedPartyMask = allowed,
+                    IsSingleSoakerTowerSet = true
                 });
             }
         }

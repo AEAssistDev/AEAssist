@@ -607,14 +607,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/e07theidolofdarkness/scripts",
-      "sha256": "9687dfcac504e4fd78de9f7571c915fa49a6c09748fe0eb55701823a33da5261",
+      "sha256": "6fbd3905c16160d797c08486d82e83a367f6c61d33009bf48ca9c2b6ef4513b8",
       "sourceId": "_official",
       "territoryId": 904,
       "scriptDirectory": "duties/e07theidolofdarkness/scripts",
       "files": [
         {
           "path": "duties/e07theidolofdarkness/scripts/E07theidolofdarknessEncounterScript.cs",
-          "sha256": "e66588e6c056a85bb846c7a8844d58f9c586ca4c2610009a4072be1f499181e3"
+          "sha256": "9abdf1d4725c3a99aa1a3a399aa42e0a7410465c00989c13dcbed934a75a852e"
         }
       ]
     },

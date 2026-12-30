@@ -90,9 +90,12 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
 
     private sealed class EndsongTetherComponent : EncounterComponent
     {
+        private const uint AidEndsongAoe = 28700u;
+
         private readonly uint _tetherId;
         private readonly float _radiusYalms;
         private readonly ulong[] _sources = new ulong[12];
+        private readonly float[] _expireAtSec = new float[12];
         private int _count;
 
         public EndsongTetherComponent(EncounterModule module, uint tetherId, float radiusYalms) : base(module)
@@ -106,6 +109,7 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
             sink.RegisterOwnedTetherId(_tetherId);
+            sink.RegisterOwnedActionId(AidEndsongAoe);
         }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -115,18 +119,55 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 if (_sources[i] == source.EntityId)
+                {
+                    _expireAtSec[i] = 0f;
                     return;
+                }
             }
             if (_count < _sources.Length)
-                _sources[_count++] = source.EntityId;
+            {
+                _sources[_count] = source.EntityId;
+                _expireAtSec[_count] = 0f;
+                _count++;
+            }
         }
 
         public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {
+            if (tether.TetherId != 0u && tether.TetherId != _tetherId)
+                return;
             for (var i = _count - 1; i >= 0; i--)
             {
-                if (_sources[i] == source.EntityId)
-                    _sources[i] = _sources[--_count];
+                if (_sources[i] == source.EntityId && _expireAtSec[i] <= 0f)
+                    _expireAtSec[i] = nowSec + 0.5f;
+            }
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidEndsongAoe)
+                return;
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_sources[i] == caster.EntityId)
+                {
+                    _count--;
+                    _sources[i] = _sources[_count];
+                    _expireAtSec[i] = _expireAtSec[_count];
+                }
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_expireAtSec[i] > 0f && world.NowSec > _expireAtSec[i])
+                {
+                    _count--;
+                    _sources[i] = _sources[_count];
+                    _expireAtSec[i] = _expireAtSec[_count];
+                }
             }
         }
 
@@ -136,7 +177,8 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
             {
                 if (!world.TryFindActor(_sources[i], out var src) || src.IsDead)
                     continue;
-                sink.SubmitHazard(HazardSpec.Circle(src.PosXZ, _radiusYalms, world.NowSec, world.NowSec + 2f, id: _tetherId ^ unchecked((uint)src.EntityId), actionId: 28700u));
+                var endSec = _expireAtSec[i] > 0f ? MathF.Max(world.NowSec + 0.05f, _expireAtSec[i]) : world.NowSec + 2f;
+                sink.SubmitHazard(HazardSpec.Circle(src.PosXZ, _radiusYalms, world.NowSec, endSec, id: _tetherId ^ unchecked((uint)src.EntityId), actionId: AidEndsongAoe));
             }
         }
     }
