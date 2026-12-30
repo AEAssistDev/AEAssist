@@ -167,8 +167,6 @@ public sealed class M10sEncounterScript : EcsEncounterModule
         b.SimpleAoe(AidSickestTakeOff, HazardShape.Rect, 50f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(AidXtremeSpectacular, HazardShape.Rect, 50f, 18f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(AidSteamBurst, HazardShape.Circle, 9f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
-        b.SimpleAoe(AidBailout1, HazardShape.Circle, 15f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
-        b.SimpleAoe(AidBailout2, HazardShape.Circle, 15f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
 
         b.MapEffect(0x01, 0x00020001u, TagSquareArena);
         b.MapEffect(0x01, 0x00800040u, TagCircleArena);
@@ -252,6 +250,7 @@ public sealed class M10sEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new DeepVarialComponent(this));
 
         ActivatePersistentComponent(new InsaneAirComponent(this, debuffs));
+        ActivatePersistentComponent(new BailoutComponent(this, debuffs));
         ActivatePersistentComponent(new DeepAerialTetherComponent(this, debuffs));
         ActivatePersistentComponent(new DeepAerialTowerComponent(this, debuffs));
     }
@@ -2896,6 +2895,323 @@ public sealed class M10sEncounterScript : EcsEncounterModule
             if (remaining > 0)
                 Array.Copy(_towers, index + 1, _towers, index, remaining);
             _towers[--_count] = default;
+        }
+    }
+
+    /// <summary>
+    /// Handles paired 4-player split light-party Bailout stacks (AidBailout1/AidBailout2, radius 15y).
+    /// Each group soaks its own carrier while avoiding the opposite Bailout circle to prevent magic vuln overlap.
+    /// </summary>
+    private sealed class BailoutComponent : EncounterComponent
+    {
+        private const float BailoutRadiusYalms = 15f;
+        private const float StackGoalRadiusYalms = 12f;
+        private const float ProximityTieBandYalms = 2f;
+
+        private struct BailoutCast
+        {
+            public bool Active;
+            public uint ActionId;
+            public ulong TargetId;
+            public Vector2 FallbackPosXZ;
+            public float StartSec;
+            public float EndSec;
+        }
+
+        private readonly DebuffTrackerComponent _debuffs;
+        private BailoutCast _red;
+        private BailoutCast _blue;
+
+        public BailoutComponent(EncounterModule module, DebuffTrackerComponent debuffs) : base(module)
+        {
+            _debuffs = debuffs;
+        }
+
+        public override void Reset()
+        {
+            _red = default;
+            _blue = default;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidBailout1);
+            sink.RegisterOwnedActionId(AidBailout2);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidBailout1 && cast.ActionId != AidBailout2)
+                return;
+
+            var entry = new BailoutCast
+            {
+                Active = true,
+                ActionId = cast.ActionId,
+                TargetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId,
+                FallbackPosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                StartSec = nowSec,
+                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 0.8f
+            };
+
+            if (cast.ActionId == AidBailout1)
+                _red = entry;
+            else
+                _blue = entry;
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            ClearByAction(cast.ActionId);
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            ClearByAction(cast.ActionId);
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            ClearByAction(cast.ActionId);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_red.Active && world.NowSec > _red.EndSec + 0.5f)
+                _red = default;
+            if (_blue.Active && world.NowSec > _blue.EndSec + 0.5f)
+                _blue = default;
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!_red.Active && !_blue.Active)
+                return;
+
+            var nowSec = world.NowSec;
+            var selfId = world.Player.EntityId;
+            var selfSlot = world.PlayerSlot;
+            var selfPosXZ = world.Player.PosXZ;
+            var selfMask = selfSlot >= 0 ? PartyBitMask.FromSlot(selfSlot) : PartyBitMask.All8;
+
+            Vector2 redPos = default;
+            var redPartyPos = PartyPosition.None;
+            var hasRed = _red.Active && TryResolveCarrier(in world, in _red, out redPos, out redPartyPos);
+            Vector2 bluePos = default;
+            var bluePartyPos = PartyPosition.None;
+            var hasBlue = _blue.Active && TryResolveCarrier(in world, in _blue, out bluePos, out bluePartyPos);
+            if (!hasRed && !hasBlue)
+                return;
+
+            if (hasRed && !hasBlue)
+            {
+                EmitSingleActive(in world, sink, in _red, redPos, selfId, selfPosXZ, selfMask, nowSec);
+                return;
+            }
+            if (hasBlue && !hasRed)
+            {
+                EmitSingleActive(in world, sink, in _blue, bluePos, selfId, selfPosXZ, selfMask, nowSec);
+                return;
+            }
+
+            var pickRed = ResolveOwnIsRed(in world, redPos, redPartyPos, bluePos, bluePartyPos, selfId, selfSlot, selfPosXZ);
+            var myCast = pickRed ? _red : _blue;
+            var oppCast = pickRed ? _blue : _red;
+            var myPos = pickRed ? redPos : bluePos;
+            var oppPos = pickRed ? bluePos : redPos;
+
+            sink.SubmitCombatHint(new CombatHintSpec
+            {
+                Kind = CombatHintKind.Mitigation,
+                TargetEntityId = myCast.TargetId,
+                TargetPartyMask = selfMask,
+                ActionOrStatusId = myCast.ActionId,
+                TriggerAtSec = MathF.Max(nowSec, myCast.EndSec),
+                Severity = 3,
+                HintCode = "bailout_stack"
+            });
+
+            var oppStart = MathF.Max(nowSec, oppCast.EndSec - 0.35f);
+            sink.SubmitHazard(HazardSpec.Circle(
+                oppPos,
+                BailoutRadiusYalms,
+                oppStart,
+                MathF.Max(oppCast.EndSec, nowSec + 0.1f),
+                HazardCertainty.AllyOwnedDynamic,
+                oppCast.TargetId,
+                oppCast.ActionId ^ unchecked((uint)oppCast.TargetId),
+                dangerWeight: 3.0f,
+                targetPartyMask: selfMask,
+                actionId: oppCast.ActionId));
+
+            if (myCast.TargetId != 0UL && myCast.TargetId == selfId)
+            {
+                Span<ulong> carriers = stackalloc ulong[2];
+                carriers[0] = _red.TargetId;
+                carriers[1] = _blue.TargetId;
+                Span<Vector2> avoidCenters = stackalloc Vector2[1];
+                avoidCenters[0] = oppPos;
+                if (StackGatherHelper.TryResolveSelfGatherTarget(
+                        in world,
+                        StackGoalRadiusYalms,
+                        PartyBitMask.Empty,
+                        carriers,
+                        out var gatherCenter,
+                        out var gatherRadius,
+                        avoidOtherStackCenters: avoidCenters))
+                {
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.StackOnAlly,
+                        TargetXZ = gatherCenter,
+                        RadiusYalms = gatherRadius,
+                        TargetEntityId = 0UL,
+                        TargetPartyMask = selfMask,
+                        Weight = 4.5f,
+                        StartSec = myCast.StartSec,
+                        EndSec = myCast.EndSec,
+                        IsMandatory = false
+                    });
+                }
+            }
+            else
+            {
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.StackOnAlly,
+                    TargetXZ = myPos,
+                    RadiusYalms = StackGoalRadiusYalms,
+                    TargetEntityId = myCast.TargetId,
+                    TargetPartyMask = selfMask,
+                    Weight = 4.5f,
+                    StartSec = myCast.StartSec,
+                    EndSec = myCast.EndSec,
+                    IsMandatory = true
+                });
+            }
+        }
+
+        private static void EmitSingleActive(
+            in EncounterWorldView world,
+            IMechanicSink sink,
+            in BailoutCast active,
+            Vector2 activePos,
+            ulong selfId,
+            Vector2 selfPosXZ,
+            PartyBitMask selfMask,
+            float nowSec)
+        {
+            if (active.TargetId != 0UL && active.TargetId == selfId)
+                return;
+
+            var distSq = Vector2.DistanceSquared(selfPosXZ, activePos);
+            if (distSq <= BailoutRadiusYalms * BailoutRadiusYalms)
+            {
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.StackOnAlly,
+                    TargetXZ = activePos,
+                    RadiusYalms = StackGoalRadiusYalms,
+                    TargetEntityId = active.TargetId,
+                    TargetPartyMask = selfMask,
+                    Weight = 3.5f,
+                    StartSec = active.StartSec,
+                    EndSec = active.EndSec,
+                    IsMandatory = false
+                });
+            }
+            else
+            {
+                var hazStart = MathF.Max(nowSec, active.EndSec - 0.35f);
+                sink.SubmitHazard(HazardSpec.Circle(
+                    activePos,
+                    BailoutRadiusYalms,
+                    hazStart,
+                    MathF.Max(active.EndSec, nowSec + 0.1f),
+                    HazardCertainty.AllyOwnedDynamic,
+                    active.TargetId,
+                    active.ActionId ^ unchecked((uint)active.TargetId),
+                    dangerWeight: 2.5f,
+                    targetPartyMask: selfMask,
+                    actionId: active.ActionId));
+            }
+        }
+
+        private bool ResolveOwnIsRed(
+            in EncounterWorldView world,
+            Vector2 redPos,
+            PartyPosition redPartyPos,
+            Vector2 bluePos,
+            PartyPosition bluePartyPos,
+            ulong selfId,
+            int selfSlot,
+            Vector2 selfPosXZ)
+        {
+            if (_red.TargetId != 0UL && _red.TargetId == selfId)
+                return true;
+            if (_blue.TargetId != 0UL && _blue.TargetId == selfId)
+                return false;
+
+            var dRed = Vector2.Distance(selfPosXZ, redPos);
+            var dBlue = Vector2.Distance(selfPosXZ, bluePos);
+            if (MathF.Abs(dRed - dBlue) > ProximityTieBandYalms)
+                return dRed < dBlue;
+
+            var selfPosBit = world.Player.PartyPosition != PartyPosition.None
+                ? world.Player.PartyPosition.ToMask()
+                : PartyPositionMask.None;
+            if (selfPosBit != PartyPositionMask.None)
+            {
+                Span<PartyPosition> carrierPositions = stackalloc PartyPosition[2];
+                carrierPositions[0] = redPartyPos;
+                carrierPositions[1] = bluePartyPos;
+                if (PartyGroupHelper.TryResolveCarrierGroupMask(PartyGroupingMode.Auto, carrierPositions, 0, out var redGroup)
+                    && (redGroup & selfPosBit) != PartyPositionMask.None)
+                    return true;
+                if (PartyGroupHelper.TryResolveCarrierGroupMask(PartyGroupingMode.Auto, carrierPositions, 1, out var blueGroup)
+                    && (blueGroup & selfPosBit) != PartyPositionMask.None)
+                    return false;
+            }
+
+            if (selfSlot >= 0)
+            {
+                if (_debuffs.FireMask.Has(selfSlot) && !_debuffs.WaterMask.Has(selfSlot))
+                    return true;
+                if (_debuffs.WaterMask.Has(selfSlot) && !_debuffs.FireMask.Has(selfSlot))
+                    return false;
+            }
+
+            return dRed <= dBlue;
+        }
+
+        private static bool TryResolveCarrier(in EncounterWorldView world, in BailoutCast entry, out Vector2 posXZ, out PartyPosition partyPos)
+        {
+            if (entry.TargetId != 0UL)
+            {
+                if (entry.TargetId == world.Player.EntityId)
+                {
+                    posXZ = world.Player.PosXZ;
+                    partyPos = world.Player.PartyPosition;
+                    return !world.Player.IsDead;
+                }
+                if (world.TryFindActor(entry.TargetId, out var target))
+                {
+                    posXZ = target.PosXZ;
+                    partyPos = target.PartyPosition;
+                    return !target.IsDead;
+                }
+            }
+            posXZ = entry.FallbackPosXZ;
+            partyPos = PartyPosition.None;
+            return true;
+        }
+
+        private void ClearByAction(uint actionId)
+        {
+            if (actionId == AidBailout1)
+                _red = default;
+            else if (actionId == AidBailout2)
+                _blue = default;
         }
     }
 }

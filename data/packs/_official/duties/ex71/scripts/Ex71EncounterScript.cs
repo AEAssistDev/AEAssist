@@ -254,7 +254,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new WindOfChangeComponent(this));
         ActivatePersistentComponent(new VirtualShiftEarthComponent(this));
         ActivatePersistentComponent(new IceMechanicsComponent(this));
-        ActivatePersistentComponent(new SpreadFromCastComponent(this, AidRadicalShiftAoe, 5f));
+        ActivatePersistentComponent(new RadicalShiftSpreadComponent(this));
         ActivatePersistentComponent(new DimensionalDistortionComponent(this));
         ActivatePersistentComponent(new P2MechanicsComponent(this));
     }
@@ -1312,11 +1312,14 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             var sin = MathF.Sin(cast.RotationRad);
             var rightOffset = new Vector2(localRight.X * cos + localRight.Y * sin, -localRight.X * sin + localRight.Y * cos);
             var leftOffset = new Vector2(localLeft.X * cos + localLeft.Y * sin, -localLeft.X * sin + localLeft.Y * cos);
-            var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f;
+            var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f;
+            // ActionEffect lands ~0.27s past cast.EndSec; pad hazard EndSec by +0.35s (cleared immediately on OnEventCast)
+            // and LegitimateForceFirstEndSec by +0.20s so Earth Wave 1 towers stay deferred through ActionEffect while still clearing by +0.45s.
+            var end = castEnd + 0.35f;
             _aoes[0] = new CleaveEntry { OriginXZ = caster.PosXZ + (rightFirst ? rightOffset : leftOffset), FacingRad = cast.RotationRad, EndSec = end };
             _aoes[1] = new CleaveEntry { OriginXZ = caster.PosXZ + (rightFirst ? leftOffset : rightOffset), FacingRad = cast.RotationRad, EndSec = end + 3.1f };
             _count = 2;
-            _script.LegitimateForceFirstEndSec = end;
+            _script.LegitimateForceFirstEndSec = castEnd + 0.20f;
             _script.LegitimateForceFirstRight = rightFirst;
         }
 
@@ -1351,12 +1354,16 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 return;
             var firstAid = _script.LegitimateForceFirstRight ? AidLegitimateForceFirstR : AidLegitimateForceFirstL;
             var secondAid = _script.LegitimateForceFirstRight ? AidLegitimateForceSecondL : AidLegitimateForceSecondR;
-            // Add +0.5y seam buffer and keep future second cleave lower-weight so the solver clears X=100 cleanly.
-            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15.5f, world.NowSec, _aoes[0].EndSec, id: 71300u, dangerWeight: 5.5f, actionId: firstAid);
+            // Delay active window to final 2.5s so Wind MissingLink chains (79s..81.2s) can freely cross East before 40992 lands at 86.3s,
+            // and floor EndSec until OnEventCast clears it so 40990 never expires 265ms early.
+            var firstEnd = MathF.Max(world.NowSec + 0.15f, _aoes[0].EndSec);
+            var firstStart = MathF.Max(world.NowSec, firstEnd - 2.5f);
+            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15.5f, firstStart, firstEnd, id: 71300u, dangerWeight: 5.5f, actionId: firstAid);
             sink.SubmitHazard(in first);
             if (_count >= 2)
             {
-                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, _aoes[0].EndSec + 0.35f, _aoes[1].EndSec, id: 71301u, dangerWeight: 2.0f, actionId: secondAid);
+                var secondEnd = MathF.Max(firstEnd + 0.5f, _aoes[1].EndSec);
+                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, firstEnd + 0.35f, secondEnd, id: 71301u, dangerWeight: 2.0f, actionId: secondAid);
                 sink.SubmitFutureHazard(in second);
             }
         }
@@ -1841,9 +1848,13 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
     // -------------------------------------------------------------------------
     private sealed class WindOfChangeComponent : EncounterComponent
     {
+        private const float DefaultStatusDurationSec = 19.0f;
+        private const float ActiveLeadSec = 4.0f;
+
         private readonly float[] _dirs = new float[8];
         private readonly bool[] _active = new bool[8];
         private readonly float[] _endSec = new float[8];
+        private ulong _playerId;
 
         public WindOfChangeComponent(EncounterModule module) : base(module) { }
 
@@ -1852,6 +1863,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             Array.Clear(_active, 0, 8);
             Array.Clear(_dirs, 0, 8);
             Array.Clear(_endSec, 0, 8);
+            _playerId = 0UL;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1874,9 +1886,13 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             var slot = actor.PartySlot;
             if ((uint)slot < 8u)
             {
+                // combat-log-v1 StatusApplied omits RemainingSec (0f); fall back to the actual 19s debuff duration instead of 1s.
+                var dur = status.RemainingSec > 1.0f && float.IsFinite(status.RemainingSec)
+                    ? status.RemainingSec
+                    : DefaultStatusDurationSec;
                 _dirs[slot] = dir;
                 _active[slot] = true;
-                _endSec[slot] = nowSec + MathF.Max(1f, status.RemainingSec);
+                _endSec[slot] = nowSec + dur;
             }
         }
 
@@ -1884,15 +1900,18 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         {
             if (cast.ActionId != AidWindOfChange)
                 return;
+            if (cast.TargetEntityId != 0UL && _playerId != 0UL && cast.TargetEntityId != _playerId)
+                return;
             Array.Clear(_active, 0, 8);
             Array.Clear(_endSec, 0, 8);
         }
 
         public override void Update(in EncounterWorldView world)
         {
+            _playerId = world.Player.EntityId;
             for (var i = 0; i < 8; i++)
             {
-                if (_active[i] && _endSec[i] > 0f && world.NowSec > _endSec[i] + 0.5f)
+                if (_active[i] && _endSec[i] > 0f && world.NowSec > _endSec[i] + 0.75f)
                 {
                     _active[i] = false;
                     _endSec[i] = 0f;
@@ -1905,18 +1924,145 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             var slot = world.PlayerSlot;
             if ((uint)slot >= 8u || !_active[slot])
                 return;
+            var endSec = MathF.Max(world.NowSec + 0.15f, _endSec[slot]);
+            var startSec = MathF.Max(world.NowSec, endSec - ActiveLeadSec);
             sink.SubmitKinematicsOverride(new KinematicsSpec
             {
                 Kind = KinematicsKind.Knockback,
                 OriginXZ = world.Player.PosXZ,
                 DirectionRad = _dirs[slot],
                 DistanceYalms = 20f,
-                StartSec = world.NowSec,
-                EndSec = _endSec[slot],
+                StartSec = startSec,
+                EndSec = endSec,
                 IsRadial = false,
                 ImmuneCanNegate = false,
                 TargetPartyMask = PartyBitMask.FromSlot(slot)
             });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Radical Shift spread (41040): 9.7s cast on narrow split platforms needs 2.5s active lead + end pad.
+    // -------------------------------------------------------------------------
+    private sealed class RadicalShiftSpreadComponent : EncounterComponent
+    {
+        private const int MaxEntries = 16;
+        private const float SpreadRadiusWithHitbox = 5.5f;
+        private const float ActiveLeadSec = 2.5f;
+
+        private struct Entry
+        {
+            public bool Active;
+            public ulong CasterId;
+            public ulong TargetId;
+            public float EndSec;
+        }
+
+        private readonly Entry[] _entries = new Entry[MaxEntries];
+
+        public RadicalShiftSpreadComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset() => Array.Clear(_entries, 0, MaxEntries);
+
+        public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidRadicalShiftAoe);
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidRadicalShiftAoe)
+                return;
+            var targetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId;
+            if (targetId == 0UL)
+                return;
+            var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 9.7f) + 0.30f;
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (_entries[i].Active && _entries[i].CasterId == caster.EntityId)
+                {
+                    _entries[i].TargetId = targetId;
+                    _entries[i].EndSec = endSec;
+                    return;
+                }
+            }
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (!_entries[i].Active)
+                {
+                    _entries[i] = new Entry { Active = true, CasterId = caster.EntityId, TargetId = targetId, EndSec = endSec };
+                    return;
+                }
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidRadicalShiftAoe)
+                return;
+            ClearByCaster(caster.EntityId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidRadicalShiftAoe)
+                return;
+            ClearByCaster(caster.EntityId);
+        }
+
+        public override void OnActorDeath(in EncounterActor actor, float nowSec) => ClearByActor(actor.EntityId);
+
+        public override void OnActorDestroyed(in EncounterActor actor, float nowSec) => ClearByActor(actor.EntityId);
+
+        private void ClearByCaster(ulong casterId)
+        {
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (_entries[i].Active && _entries[i].CasterId == casterId)
+                    _entries[i].Active = false;
+            }
+        }
+
+        private void ClearByActor(ulong actorId)
+        {
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (_entries[i].Active && (_entries[i].CasterId == actorId || _entries[i].TargetId == actorId))
+                    _entries[i].Active = false;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (_entries[i].Active && world.NowSec > _entries[i].EndSec + 0.5f)
+                    _entries[i].Active = false;
+            }
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var selfId = world.Player.EntityId;
+            for (var i = 0; i < MaxEntries; i++)
+            {
+                if (!_entries[i].Active)
+                    continue;
+                ref readonly var e = ref _entries[i];
+                if (e.TargetId == selfId)
+                    continue;
+                if (!world.TryFindActor(e.TargetId, out var tgt) || tgt.IsDead)
+                    continue;
+                var endSec = MathF.Max(world.NowSec + 0.15f, e.EndSec);
+                var startSec = MathF.Max(world.NowSec, endSec - ActiveLeadSec);
+                sink.SubmitHazard(HazardSpec.Circle(
+                    tgt.PosXZ,
+                    SpreadRadiusWithHitbox,
+                    startSec,
+                    endSec,
+                    HazardCertainty.AllyOwnedDynamic,
+                    tgt.EntityId,
+                    AidRadicalShiftAoe ^ (uint)(i + 1),
+                    dangerWeight: 3.5f,
+                    actionId: AidRadicalShiftAoe));
+            }
         }
     }
 
