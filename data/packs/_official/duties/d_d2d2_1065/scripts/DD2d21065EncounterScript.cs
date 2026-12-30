@@ -216,7 +216,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ArenaChangeComponent(this, ArenaCenter));
             ActivatePersistentComponent(new BodySlamCenterComponent(this, ArenaCenter));
             ActivatePersistentComponent(new KnockbackComponent(this, 31234u, 10f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30190u, HazardShape.Donut, 20f, 11f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 8.0f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30190u, HazardShape.Donut, 20f, 11f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 8.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30184u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 10.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30191u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4.0f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -331,13 +331,13 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x39CCu, 0x39CDu], priority: 15, reasonCode: "nidhogg_add"));
             ActivatePersistentComponent(new FettersComponent(this));
             ActivatePersistentComponent(new TouchdownHintComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30209u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4.0f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30209u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4.0f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 30224u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f, defaultDurationSec: 7.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30200u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4.0f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 30202u, 6f, defaultDurationSec: 5.0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30198u, HazardShape.Rect, 80f, 11f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5.0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30195u, HazardShape.Rect, 30f, 34f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30197u, HazardShape.Rect, 68f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30198u, HazardShape.Rect, 80f, 11f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5.0f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30195u, HazardShape.Rect, 30f, 34f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30197u, HazardShape.Rect, 68f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.5f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 30205u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 30207u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

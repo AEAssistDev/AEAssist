@@ -1999,7 +1999,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
             {
                 if ((cast.ActionId != AidNearTide && cast.ActionId != AidFarTide) || _count + 2 > MaxEntries)
                     return;
-                var origin = caster.PosXZ;
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                 var activation = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 var firstInner = cast.ActionId == AidNearTide;
                 _steps[_count++] = new TideStep { IsInner = firstInner, OriginXZ = origin, ActivateAtSec = activation };

@@ -490,7 +490,7 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new BarbequeComponent(this));
             ActivatePersistentComponent(new MediumRearNeerDoneWellComponent(this, kb1, kb2));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22822u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 22807u, HazardShape.Rect, 50f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 22807u, HazardShape.Rect, 50f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22808u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22806u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 7f));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 169u, 5f, durationSec: 6.7f, clearActionId: 22819u));
@@ -717,9 +717,9 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
 
         private sealed class MediumRearNeerDoneWellComponent(EncounterModule module, HuffAndPuff1Component kb1, HuffAndPuff2Component kb2) : EncounterComponent(module)
         {
-            private readonly SimpleAoeComponent _a1 = new(module, 22814u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 10.5f);
-            private readonly SimpleAoeComponent _a2 = new(module, 22815u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 16f);
-            private readonly SimpleAoeComponent _a3 = new(module, 20045u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 8f);
+            private readonly SimpleAoeComponent _a1 = new(module, 22814u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 10.5f);
+            private readonly SimpleAoeComponent _a2 = new(module, 22815u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 16f);
+            private readonly SimpleAoeComponent _a3 = new(module, 20045u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 8f);
 
             public override void Reset() { _a1.Reset(); _a2.Reset(); _a3.Reset(); }
             public override void RegisterOwnedIds(IMechanicSink sink) { _a1.RegisterOwnedIds(sink); _a2.RegisterOwnedIds(sink); _a3.RegisterOwnedIds(sink); }

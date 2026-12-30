@@ -288,4 +288,90 @@ public sealed class CrossDutyDungeonRegressionTests
         Assert.Equal(0, r2.SelfSlotIndex);
         Assert.Equal(towerEast, r2.SelfAnchorXZ);
     }
+
+    [Fact]
+    public void Wave2_CastLocationOrigin_AnchorsOffsetHelperCastsAtCastLocationAndFallsBackWhenMissing()
+    {
+        var module = new TestEncounterModule(ArenaBoundsSpec.Rect(new Vector2(-35f, -271f), 19.5f, 19.5f));
+        // Reproduces c010trash 30630u (CT=12 TA=true) / d05aitiascope 25680u (CT=12 TA=true) / CT=10..14 offset helpers.
+        var comp = new SimpleAoeComponent(
+            module,
+            actionId: 30630u,
+            shape: HazardShape.Rect,
+            param1: 40f,
+            param2: 2.5f,
+            param3: 0f,
+            originSource: AoeOriginSource.CastLocation,
+            isChargeRect: false,
+            defaultDurationSec: 5f);
+
+        var bossPos = new Vector2(-35f, -271f);
+        var offsetCastLoc = new Vector2(-54f, -261f);
+        var caster = new EncounterActor { EntityId = 900UL, PositionYalms = new Vector3(bossPos.X, 0f, bossPos.Y), IsHostile = true, PartySlot = -1 };
+        var self = new EncounterActor { EntityId = 100UL, PositionYalms = new Vector3(-35f, 0f, -265f), Role = JobRole.MagicDps, PartySlot = 0 };
+
+        // 1. When CastLocation is present and offset from caster.PosXZ, hazard MUST anchor at CastLocation.
+        comp.OnCastStarted(in caster, new ActorCastInfo
+        {
+            ActionId = 30630u,
+            HasLocation = true,
+            LocationXZ = offsetCastLoc,
+            RotationRad = MathF.PI * 0.5f,
+            EndSec = 15.0f
+        }, nowSec: 10.0f);
+        var sink1 = new RecordingMechanicSink();
+        comp.Emit(BuildWorld(module, 10.5f, in self, [self], [self, caster], in caster), sink1);
+        var h1 = Assert.Single(sink1.Hazards);
+        Assert.Equal(offsetCastLoc, h1.OriginXZ);
+
+        // 2. When HasLocation is false (legacy/synthetic event), CastLocation safely falls back to caster.PosXZ.
+        comp.Reset();
+        comp.OnCastStarted(in caster, new ActorCastInfo
+        {
+            ActionId = 30630u,
+            HasLocation = false,
+            RotationRad = MathF.PI * 0.5f,
+            EndSec = 25.0f
+        }, nowSec: 20.0f);
+        var sink2 = new RecordingMechanicSink();
+        comp.Emit(BuildWorld(module, 20.5f, in self, [self], [self, caster], in caster), sink2);
+        var h2 = Assert.Single(sink2.Hazards);
+        Assert.Equal(bossPos, h2.OriginXZ);
+    }
+
+    [Fact]
+    public void Wave2_ChargeRectSourceActor_StillAnchorsAtCasterAndTargetsCastLocation()
+    {
+        var module = new TestEncounterModule(ArenaBoundsSpec.Circle(Vector2.Zero, 25f));
+        // Preserved CT=8 charge rect must keep SourceActor origin at casterPos and extend toward CastLocation.
+        var charge = new SimpleAoeComponent(
+            module,
+            actionId: 7932u,
+            shape: HazardShape.Rect,
+            param1: 20f,
+            param2: 4f,
+            param3: 0f,
+            originSource: AoeOriginSource.SourceActor,
+            isChargeRect: true,
+            defaultDurationSec: 4.5f);
+
+        var startPos = new Vector2(-10f, 0f);
+        var endPos = new Vector2(10f, 0f);
+        var caster = new EncounterActor { EntityId = 900UL, PositionYalms = new Vector3(startPos.X, 0f, startPos.Y), IsHostile = true, PartySlot = -1 };
+        var self = new EncounterActor { EntityId = 100UL, PositionYalms = new Vector3(0f, 0f, 8f), Role = JobRole.MagicDps, PartySlot = 0 };
+
+        charge.OnCastStarted(in caster, new ActorCastInfo
+        {
+            ActionId = 7932u,
+            HasLocation = true,
+            LocationXZ = endPos,
+            RotationRad = MathF.PI * 0.5f,
+            EndSec = 14.5f
+        }, nowSec: 10.0f);
+        var sink = new RecordingMechanicSink();
+        charge.Emit(BuildWorld(module, 10.5f, in self, [self], [self, caster], in caster), sink);
+        var h = Assert.Single(sink.Hazards);
+        Assert.Equal(startPos, h.OriginXZ);
+        Assert.Equal(20f, h.Param1, precision: 2);
+    }
 }

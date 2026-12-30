@@ -303,7 +303,7 @@ public sealed class D11antitowerEncounterScript : MultiBossEncounterScript
             // Verified ActionIds (CrossCheckedCommunity BMR + CN Lumina, T1111/C141 The Antitower).
             ActivatePersistentComponent(new JitteringJounceComponent(this));
             // 31832 (3.0s cone) / 31839 (4.0s circle) / 31838 (6.0s circle): all ta=false, r=0 -> SourceActor.
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 31832u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 31832u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 31839u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 31838u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 6f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

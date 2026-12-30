@@ -234,7 +234,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CleaveComponent(this, 3532u, HazardShape.Cone, 7.5f, 0.785f, activeOnlyDuringCast: false, enemyOids: [0xE84u]));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3535u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3529u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3528u, HazardShape.Donut, 25f, 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3528u, HazardShape.Donut, 25f, 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
         }
 
         /// <summary>Tracks Void Call towers (0x1E99F3) with dynamic soaker counts.</summary>
