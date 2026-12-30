@@ -464,7 +464,12 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
             public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
                 if (tether.TetherId == 0u || tether.TetherId == TetherChains)
-                    ClearAssignmentByEntity(tether.TargetEntityId);
+                {
+                    if (tether.TargetEntityId != 0UL)
+                        ClearAssignmentByEntity(tether.TargetEntityId);
+                    else if (source.EntityId != 0UL)
+                        ClearAssignmentBySourceOrEntity(source.EntityId);
+                }
             }
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -555,6 +560,19 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                         _assignedBossDataId[i] = 0u;
                         _assignedPlayerEntity[i] = 0UL;
                         return;
+                    }
+                }
+            }
+
+            private void ClearAssignmentBySourceOrEntity(ulong entityId)
+            {
+                for (var i = 0; i < 8; i++)
+                {
+                    if (_assignedBossEntityId[i] == entityId || _assignedPlayerEntity[i] == entityId)
+                    {
+                        _assignedBossEntityId[i] = 0UL;
+                        _assignedBossDataId[i] = 0u;
+                        _assignedPlayerEntity[i] = 0UL;
                     }
                 }
             }

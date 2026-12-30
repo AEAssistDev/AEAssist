@@ -70,6 +70,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             {
                 _shrunk = false;
                 _warningActive = false;
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -150,6 +151,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(AidIceScream);
                 sink.RegisterOwnedActionId(AidFrozenSwirlVisual);
                 sink.RegisterOwnedActionId(AidFrozenSwirl);
+                sink.RegisterOwnedTetherId(TetherFreeze);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -717,6 +719,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             {
                 _shrunk = false;
                 _warningActive = false;
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

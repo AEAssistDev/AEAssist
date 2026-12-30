@@ -935,6 +935,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                 sink.RegisterOwnedActionId(AidFireSphereAoe);
                 sink.RegisterOwnedActionId(AidFireSpherePrime1);
                 sink.RegisterOwnedActionId(AidFireSpherePrimeAoe);
+                sink.RegisterOwnedTetherId(TetherStar);
             }
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)

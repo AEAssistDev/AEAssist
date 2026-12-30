@@ -276,6 +276,8 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
                 Module.ClearArenaModifier(10);
             }
 
+            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(15644u);
+
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId == 15644u)
@@ -291,7 +293,7 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
                 if (state == 0x00040008u)
                 {
                     _shifted = false;
-                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultArena);
+                    Module.ClearArenaModifier(10);
                 }
                 else if (state == 0x00010002u)
                 {

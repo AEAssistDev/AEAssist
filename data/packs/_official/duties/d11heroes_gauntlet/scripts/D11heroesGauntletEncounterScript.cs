@@ -1000,7 +1000,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 {
                     for (var i = 0; i < _count; i++)
                     {
-                        var spec = HazardSpec.Circle(_craters[i], CraterRadiusYalms, world.NowSec, world.NowSec + 1f, id: 0x113C00u + (uint)i, dangerWeight: 1.5f);
+                        var spec = HazardSpec.Circle(_craters[i], CraterRadiusYalms, world.NowSec, world.NowSec + 1f, id: 0x113C00u + (uint)i, dangerWeight: 5f);
                         sink.SubmitHazard(in spec);
                     }
                     return;

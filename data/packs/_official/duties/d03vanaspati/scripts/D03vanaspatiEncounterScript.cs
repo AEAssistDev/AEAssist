@@ -308,7 +308,7 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
                     var id = 0x032BB000u ^ unchecked((uint)b.EntityId) ^ unchecked((uint)(b.EntityId >> 32));
                     sink.SubmitHazard(HazardSpec.Circle(
                         b.PosXZ, BubbleRadius, world.NowSec, world.NowSec + 1.0f,
-                        HazardCertainty.DeterministicStatic, b.EntityId, id, dangerWeight: 1.5f));
+                        HazardCertainty.DeterministicStatic, b.EntityId, id, dangerWeight: 5f));
                 }
 
                 // During AetherSprayWater knockback, forbid getting knocked into any bubble

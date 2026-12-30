@@ -107,6 +107,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 _warningActive = false;
+                Module.ClearArenaModifier(10);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -586,6 +587,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                 _fencesPending = false;
                 _fencesSolid = false;
                 _fencesActivationSec = 0f;
+                Module.ClearArenaModifier(11);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1032,7 +1034,11 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                 _center = center;
             }
 
-            public override void Reset() => _warningActive = false;
+            public override void Reset()
+            {
+                _warningActive = false;
+                Module.ClearArenaModifier(12);
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {

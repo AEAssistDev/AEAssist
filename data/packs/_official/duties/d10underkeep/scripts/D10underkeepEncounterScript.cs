@@ -99,6 +99,7 @@ public sealed class D10underkeepEncounterScript : MultiBossEncounterScript
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
                 sink.RegisterOwnedActionId(AidEnforcementRay);
+                sink.RegisterOwnedTetherId(TetherOrbTeleport);
             }
 
             public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)

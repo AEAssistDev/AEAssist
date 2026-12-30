@@ -128,10 +128,15 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
         {
             private const uint TetherId = 6u;
             private const uint StatueDataId = 0xEA8u;
+            private ulong _tetherSourceId;
             private ulong _tetherTargetId;
             private float _endSec;
 
-            public override void Reset() => _tetherTargetId = 0UL;
+            public override void Reset()
+            {
+                _tetherSourceId = 0UL;
+                _tetherTargetId = 0UL;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -142,6 +147,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
             {
                 if (tether.TetherId == TetherId && tether.TargetEntityId != 0UL)
                 {
+                    _tetherSourceId = source.EntityId;
                     _tetherTargetId = tether.TargetEntityId;
                     _endSec = nowSec + 10.1f;
                 }
@@ -149,14 +155,22 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
 
             public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
-                if ((tether.TetherId == 0u || tether.TetherId == TetherId) && tether.TargetEntityId == _tetherTargetId)
+                if ((tether.TetherId == 0u || tether.TetherId == TetherId)
+                    && (tether.TargetEntityId == _tetherTargetId
+                        || (tether.TargetEntityId == 0UL && source.EntityId != 0UL && (source.EntityId == _tetherSourceId || source.EntityId == _tetherTargetId))))
+                {
+                    _tetherSourceId = 0UL;
                     _tetherTargetId = 0UL;
+                }
             }
 
             public override void Update(in EncounterWorldView world)
             {
                 if (_tetherTargetId != 0UL && world.NowSec > _endSec + 0.5f)
+                {
+                    _tetherSourceId = 0UL;
                     _tetherTargetId = 0UL;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -223,7 +237,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
             {
                 _warningActive = false;
                 _shrunk = false;
-                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(center, 26.5f));
+                Module.ClearArenaModifier(10);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(FumesActionId);

@@ -444,7 +444,7 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
                 _outOfBounds = false;
                 _donutActive = false;
                 _vacuumActive = false;
-                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, BuildArenaBounds(StartingRadius, AllWallsMask));
+                Module.ClearArenaModifier(10);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)

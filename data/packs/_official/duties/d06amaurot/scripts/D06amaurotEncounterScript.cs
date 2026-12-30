@@ -316,7 +316,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
                     {
                         if (!_breaking[i] || _broken[i])
                             continue;
-                        var plat = HazardSpec.Rect(AlcovePositions[i], 0f, 2f, 2f, world.NowSec, world.NowSec + 6f, backLengthYalms: 2f, id: 0x63000000u ^ (uint)i, dangerWeight: 1f);
+                        var plat = HazardSpec.Rect(AlcovePositions[i], 0f, 2f, 2f, world.NowSec, world.NowSec + 6f, backLengthYalms: 2f, id: 0x63000000u ^ (uint)i, dangerWeight: 5f);
                         sink.SubmitHazard(in plat);
                     }
                 }

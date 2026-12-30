@@ -534,6 +534,7 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             {
                 _circleMode = false;
                 _warningActive = false;
+                Module.ClearArenaModifier(10);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidHydroRing);
@@ -596,6 +597,7 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             private readonly ulong[] _bubbleIds = new ulong[MaxBubbles];
             private int _count;
             private bool _spawning;
+            private uint _spawningActionId;
 
             public AiryBubbleComponent(EncounterModule module) : base(module) { }
 
@@ -604,18 +606,31 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
                 Array.Clear(_bubbleIds, 0, _count);
                 _count = 0;
                 _spawning = false;
+                _spawningActionId = 0u;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidBlowingBubbles);
+                sink.RegisterOwnedActionId(AidTroubleBubbles);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId is AidTroubleBubbles or AidBlowingBubbles)
+                {
                     _spawning = true;
+                    _spawningActionId = cast.ActionId;
+                }
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId is AidTroubleBubbles or AidBlowingBubbles)
+                {
                     _spawning = false;
+                    _spawningActionId = 0u;
+                }
             }
 
             public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
@@ -667,7 +682,8 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
                         ArenaCenterXZ, 5f, world.NowSec, world.NowSec + 1.5f,
-                        id: 0x031100u, dangerWeight: 2f));
+                        id: 0x031100u, dangerWeight: 2f,
+                        actionId: _spawningActionId != 0u ? _spawningActionId : AidBlowingBubbles));
                 }
 
                 var endSec = world.NowSec + 1.5f;
@@ -940,6 +956,7 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             {
                 _shrunk = false;
                 _warningActive = false;
+                Module.ClearArenaModifier(11);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

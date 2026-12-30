@@ -227,14 +227,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d02tower_of_babil/scripts",
-      "sha256": "856fc9659c4cc092812a914c0ee938a3327f04cf4f9dc5a79e0215b7fd89ef56",
+      "sha256": "f8db1a9947715873f9f9fd0157aa8d752637fe5184f1113ed52b9a6378a18846",
       "sourceId": "_official",
       "territoryId": 969,
       "scriptDirectory": "duties/d02tower_of_babil/scripts",
       "files": [
         {
           "path": "duties/d02tower_of_babil/scripts/D02towerOfBabilEncounterScript.cs",
-          "sha256": "354d53d9f341c78ea3bf8d9bb12238c9b174c3b2f4454c5e5215c6be7f77b043"
+          "sha256": "41fa15b7ca0b51b6680665746f8d847d40fbe3c4c36f2252cad5ccef154d464f"
         }
       ]
     },
@@ -255,14 +255,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03vanaspati/scripts",
-      "sha256": "6c5c9f242baa5873433405abedd8821e1e2cbc25de6994aee57ae374b6775636",
+      "sha256": "1fcfd5ea2d0d51ec25e056e89f2ce3b7179fbaaa97049b059d00f1ad5e641ac0",
       "sourceId": "_official",
       "territoryId": 970,
       "scriptDirectory": "duties/d03vanaspati/scripts",
       "files": [
         {
           "path": "duties/d03vanaspati/scripts/D03vanaspatiEncounterScript.cs",
-          "sha256": "16005b1af3b2ff1d6d4055f98dd474fddb069fd4584415beae32a1c4ee2f7a0b"
+          "sha256": "76db98eb9f416b783d375277cb393d25d44012271aba4362797787d4edb5608d"
         }
       ]
     },
@@ -311,14 +311,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d05aitiascope/scripts",
-      "sha256": "5cfc75cd51cd9381c209ada9aaffcfdb77b480c0b082dd6305c392dc1bd9afe8",
+      "sha256": "fecb021f84850f761d123924b5d934307d2a4f7b4052398bb06e992a22e69e9f",
       "sourceId": "_official",
       "territoryId": 978,
       "scriptDirectory": "duties/d05aitiascope/scripts",
       "files": [
         {
           "path": "duties/d05aitiascope/scripts/D05aitiascopeEncounterScript.cs",
-          "sha256": "0b3893b1fe064fcaec34b78868a28feb6de6929d57ebb5bc609491fb6240334b"
+          "sha256": "ee461865580506193159307489e24f40e5ded6dbaa0a41a700b53aa0bd0f1aba"
         }
       ]
     },
@@ -429,14 +429,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d10fell_court_of_troia/scripts",
-      "sha256": "5dcaff84a37e1157ac9c629a9c7ac9b0701f7c9396dd734f2720265fd743d57b",
+      "sha256": "460587155506b810db4906eafe6233904528308b4deb9be1aa6e1bb7e07c4346",
       "sourceId": "_official",
       "territoryId": 1070,
       "scriptDirectory": "duties/d10fell_court_of_troia/scripts",
       "files": [
         {
           "path": "duties/d10fell_court_of_troia/scripts/D10fellCourtOfTroiaEncounterScript.cs",
-          "sha256": "684f707e27adae0ef51b4718e0e97bb2b3cdf5a65f601e01a2e3841a97a5c33c"
+          "sha256": "75b673bbb73adb72b28cfb554dbb4ce38e78ed449749352887fed51ae9255bcc"
         }
       ]
     },
@@ -1436,14 +1436,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/v031quaqua/scripts",
-      "sha256": "e00a297a546a4179726b9134db538520c33b76a13decf6e7e1e6a2cd6293efc9",
+      "sha256": "d6b60895ecb95d87e7952ee4fe75c382bbad69424348b34ab7e7532020359eb6",
       "sourceId": "_official",
       "territoryId": 1176,
       "scriptDirectory": "duties/v031quaqua/scripts",
       "files": [
         {
           "path": "duties/v031quaqua/scripts/V031quaquaEncounterScript.cs",
-          "sha256": "7bf66d8b1e0c1dd77ad088cc11285d418fa95d8a9b6fdebf5e3a3dcb72200e15"
+          "sha256": "284ffcc275d02849b1d0b75e5d8663e8e3475c6cc1fe452a5f86bee1e82cb4bf"
         }
       ]
     },
@@ -1453,14 +1453,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/v1sildihnsubterrane/scripts",
-      "sha256": "d34ed9f42a639249baf06667c12c069f49995d679aaf433b47e87d9b9babedef",
+      "sha256": "f51d7f31375f92fee89797a332a577fab70fa13f9dc5d910de20455c08307692",
       "sourceId": "_official",
       "territoryId": 1069,
       "scriptDirectory": "duties/v1sildihnsubterrane/scripts",
       "files": [
         {
           "path": "duties/v1sildihnsubterrane/scripts/V1sildihnsubterraneEncounterScript.cs",
-          "sha256": "0de0beddb25a5d2dafa59e0a4e483a68286fcf0808192968a3feb4f6f9427091"
+          "sha256": "013e98d860999e4d18d0314af14433cbc078621acb355524e5ad8d45a7d1075c"
         }
       ]
     },

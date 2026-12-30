@@ -184,9 +184,17 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
 
             public override void Update(in EncounterWorldView world)
             {
-                for (var i = 0; i < _baitCount; i++)
+                for (var i = _baitCount - 1; i >= 0; i--)
                 {
-                    if (!world.TryFindActor(_baits[i].SourceId, out var src))
+                    var hasActor = world.TryFindActor(_baits[i].SourceId, out var src);
+                    if (world.NowSec > _baits[i].EndSec + 1f || (hasActor && src.IsDead))
+                    {
+                        var rem = _baitCount - i - 1;
+                        if (rem > 0) Array.Copy(_baits, i + 1, _baits, i, rem);
+                        _baitCount--;
+                        continue;
+                    }
+                    if (!hasActor)
                         continue;
                     if (src.HitboxRadius > 3f && _baits[i].HalfWidth < 4f)
                     {
@@ -339,7 +347,7 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
             {
                 _count = 0;
                 _cloudActive = false;
-                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
+                Module.ClearArenaModifier(10);
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(22926u);
@@ -355,7 +363,7 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
                 else if (mapEffect.State == 0x00080004u)
                 {
                     _cloudActive = false;
-                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
+                    Module.ClearArenaModifier(10);
                 }
             }
 

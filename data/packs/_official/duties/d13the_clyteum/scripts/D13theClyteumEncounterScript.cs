@@ -212,7 +212,12 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
 
             public BleedingRingComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _ringActive = _enteredFloor = false;
+            public override void Reset()
+            {
+                _ringActive = false;
+                _enteredFloor = false;
+                Module.ClearArenaModifier(RingIndex);
+            }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
             {

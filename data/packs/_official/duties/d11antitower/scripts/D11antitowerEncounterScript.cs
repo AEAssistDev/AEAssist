@@ -362,11 +362,8 @@ public sealed class D11antitowerEncounterScript : MultiBossEncounterScript
             {
                 if (tether.TetherId != 0u && tether.TetherId != TetherJounce)
                     return;
-                if (_active && (source.EntityId == _sourceId || tether.TargetEntityId == _targetId))
-                {
-                    _active = false;
-                    _targetId = 0UL;
-                }
+                if (_active && (source.EntityId == _sourceId || (tether.TargetEntityId != 0UL && tether.TargetEntityId == _targetId) || source.EntityId == _targetId))
+                    _endSec = MathF.Min(_endSec, nowSec + 0.5f);
             }
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

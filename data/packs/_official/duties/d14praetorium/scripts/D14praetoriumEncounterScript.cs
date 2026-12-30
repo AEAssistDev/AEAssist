@@ -86,6 +86,7 @@ public sealed class D14praetoriumEncounterScript : MultiBossEncounterScript
                 _started = false;
                 _warningInit = false;
                 _deadlineSec = 0f;
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)

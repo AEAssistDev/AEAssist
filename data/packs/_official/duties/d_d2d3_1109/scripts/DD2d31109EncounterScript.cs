@@ -147,10 +147,15 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
         private sealed class BibliocideTetherComponent(EncounterModule module) : EncounterComponent(module)
         {
             private const uint TetherId = 3u;
+            private ulong _sourceId;
             private ulong _targetId;
             private float _endSec;
 
-            public override void Reset() => _targetId = 0UL;
+            public override void Reset()
+            {
+                _sourceId = 0UL;
+                _targetId = 0UL;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -161,6 +166,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
             {
                 if (tether.TetherId == TetherId && tether.TargetEntityId != 0UL)
                 {
+                    _sourceId = source.EntityId;
                     _targetId = tether.TargetEntityId;
                     _endSec = nowSec + 5f;
                 }
@@ -168,14 +174,22 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
 
             public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
-                if ((tether.TetherId == 0u || tether.TetherId == TetherId) && tether.TargetEntityId == _targetId)
+                if ((tether.TetherId == 0u || tether.TetherId == TetherId)
+                    && (tether.TargetEntityId == _targetId
+                        || (tether.TargetEntityId == 0UL && source.EntityId != 0UL && (source.EntityId == _sourceId || source.EntityId == _targetId))))
+                {
+                    _sourceId = 0UL;
                     _targetId = 0UL;
+                }
             }
 
             public override void Update(in EncounterWorldView world)
             {
                 if (_targetId != 0UL && world.NowSec > _endSec + 0.5f)
+                {
+                    _sourceId = 0UL;
                     _targetId = 0UL;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -268,7 +282,22 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId == VoidCallActionId)
+                if (cast.ActionId != VoidCallActionId)
+                    return;
+
+                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var removedAny = false;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (Vector2.DistanceSquared(_positions[i], pos) <= 9f)
+                    {
+                        _count--;
+                        _positions[i] = _positions[_count];
+                        _ends[i] = _ends[_count];
+                        removedAny = true;
+                    }
+                }
+                if (!removedAny)
                     _count = 0;
             }
 
@@ -301,6 +330,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
                         SlotIndex = slotCount,
                         AnchorXZ = _positions[i],
                         CoreRadiusYalms = 3f,
+                        MinSoakers = 1,
                         AllowedPositions = PartyPositionMask.All,
                         IsVitalSlot = true
                     };

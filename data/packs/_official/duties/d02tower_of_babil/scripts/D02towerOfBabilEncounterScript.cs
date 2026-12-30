@@ -115,6 +115,8 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 ClearState();
+                _bossPositive = false;
+                _isRectSplit = false;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -456,7 +458,7 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
 
         private sealed class ArenaChangeComponent(EncounterModule module) : EncounterComponent(module)
         {
-            public override void Reset() => Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(UpperArenaCenter, 19.5f, 19.5f));
+            public override void Reset() => Module.ClearArenaModifier(10);
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
             {
@@ -465,7 +467,7 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                 if (mapEffect.State == 0x00020001u)
                     Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(LowerArenaCenter, 19.5f, 19.5f));
                 else if (mapEffect.State == 0x00080004u)
-                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(UpperArenaCenter, 19.5f, 19.5f));
+                    Module.ClearArenaModifier(10);
             }
         }
 
