@@ -101,6 +101,39 @@ public sealed class D05AitiascopeRhitahtynRegressionTests : IDisposable
     }
 
     [Fact]
+    public void LateSkewerKeepsShelterAndHazardUntilCastFinishes()
+    {
+        StartSkewer();
+        Map(1, 0x00200010, 120.6f);
+        Map(1, 0x00080004, 127.9f);
+        var west = new Vector2(2f, 136f);
+        Emit(131.7f, west);
+        Assert.True(_sink.HasGoal && _sink.GoalIsMandatory);
+        Assert.Equal(west, _sink.Goal.TargetPosition);
+        Assert.True(Assert.Single(_sink.Hazards.ToArray()).EndSec > 131.7f);
+        _module.DispatchCastFinished(_boss, new ActorCastInfo { ActionId = 25680 }, 131.8f);
+        Emit(131.81f, west);
+        Assert.False(_sink.HasGoal);
+        Assert.Empty(_sink.Hazards.ToArray());
+    }
+
+    [Fact]
+    public void FinishingOneBlastPreservesTheOthersIdentity()
+    {
+        var first = new EncounterActor { EntityId = 3, DataId = 9020 };
+        var last = first with { EntityId = 4 };
+        var a = new ActorCastInfo { ActionId = 25684, HasLocation = true, LocationXZ = new(1f, 134f), EndSec = 10f };
+        var b = new ActorCastInfo { ActionId = 25684, HasLocation = true, LocationXZ = new(8f, 134f), EndSec = 11f };
+        _module.DispatchCastStarted(first, a, 6.5f);
+        _module.DispatchCastStarted(last, b, 7.5f);
+        Emit(9.9f, Vector2.Zero);
+        var id = Assert.Single(_sink.Hazards.ToArray(), h => h.Origin == b.LocationXZ).Id;
+        _module.DispatchCastFinished(first, a, 10f);
+        Emit(10.1f, Vector2.Zero);
+        Assert.Equal(id, Assert.Single(_sink.Hazards.ToArray()).Id);
+    }
+
+    [Fact]
     public void WithoutShelterForecastSkewerStillEmitsCastRectangle()
     {
         StartSkewer();
@@ -144,6 +177,7 @@ public sealed class D05AitiascopeRhitahtynRegressionTests : IDisposable
         var b = new Vector2(0.992f, 140.978f);
         var charge = new EncounterActor { EntityId = 2, DataId = 0x346D, PositionYalms = new Vector3(0.992f, -211.405f, 133.989f) };
         Emit(120.1f, a, charge);
+        var forecastId = Assert.Single(_sink.Hazards.ToArray(), h => h.Origin == b).Id;
         _module.DispatchCastStarted(first, new ActorCastInfo { ActionId = 25684, LocationXZ = a, HasLocation = true, EndSec = 130.589f }, 127.102f);
         _module.DispatchCastStarted(last, new ActorCastInfo { ActionId = 25684, LocationXZ = b, HasLocation = true, EndSec = 131.62f }, 128.133f);
         // 同一颗炸弹在旧版 8 秒预估及 1.5 秒宽限后仍留在场上，不能再次开启预测。
@@ -155,7 +189,7 @@ public sealed class D05AitiascopeRhitahtynRegressionTests : IDisposable
         _module.DispatchCastFinished(first, new ActorCastInfo { ActionId = 25684 }, 130.546f);
         Emit(130.56f, a, charge);
         Assert.DoesNotContain(_sink.Hazards.ToArray(), h => h.Origin == a);
-        Assert.Contains(_sink.Hazards.ToArray(), h => h.Origin == b);
+        Assert.Equal(forecastId, Assert.Single(_sink.Hazards.ToArray(), h => h.Origin == b).Id);
         _module.DispatchCastFinished(last, new ActorCastInfo { ActionId = 25684 }, 131.625f);
         Emit(134f, a, charge);
         Emit(134.1f, a, charge);

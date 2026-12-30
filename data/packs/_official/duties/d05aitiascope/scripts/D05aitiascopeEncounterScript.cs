@@ -254,9 +254,11 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (!SafespotsActive || world.NowSec > _skewerEndSec)
+                if (!SafespotsActive)
                     return;
 
+                // 结算可能晚于读条预估。只延长本帧输出，保留 Update 的原始超时基准。
+                var end = MathF.Max(world.NowSec + 0.01f, _skewerEndSec);
                 var west = new Vector2(_open ? 2f : 7f, _northwest ? 136f : 152f);
                 var east = new Vector2(_open ? 20f : 15f, _northwest ? 152f : 136f);
                 var useEast = _preferEast ?? shrapnel.WestBlocked ??
@@ -269,14 +271,14 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
                     TargetPartyMask = PartyBitMask.All8,
                     Weight = 5f,
                     StartSec = world.NowSec,
-                    EndSec = _skewerEndSec,
+                    EndSec = end,
                     IsMandatory = true
                 });
 
                 // 开口前整个走廊都在盾穿范围内，先对齐缺口，避免提前把走廊判为无路可走。
                 if (_open)
                 {
-                    var spec = HazardSpec.Rect(ArenaCenter, 0f, 19.5f, 7f, MathF.Max(world.NowSec, _skewerEndSec - 0.35f), _skewerEndSec, backLengthYalms: 19.5f, id: 25680u, dangerWeight: 2f, actionId: 25680u);
+                    var spec = HazardSpec.Rect(ArenaCenter, 0f, 19.5f, 7f, MathF.Max(world.NowSec, end - 0.35f), end, backLengthYalms: 19.5f, id: 25680u, dangerWeight: 2f, actionId: 25680u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -334,11 +336,13 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
             {
                 public Vector2 Position;
                 public float EndSec;
+                public uint Id;
                 public ulong CasterId;
             }
 
             private readonly Blast[] _blasts = new Blast[18];
             private int _count;
+            private uint _nextId = 25684u;
             private bool _markerLoaded;
 
             public bool? WestBlocked { get; private set; }
@@ -346,6 +350,7 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 _count = 0;
+                _nextId = 25684u;
                 _markerLoaded = false;
                 WestBlocked = null;
             }
@@ -395,14 +400,14 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
                 if (i == _blasts.Length)
                     return;
                 if (i == _count)
-                    _count++;
-                _markerLoaded = true;
-                _blasts[i] = new Blast
                 {
-                    Position = cast.LocationXZ,
-                    EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3.5f,
-                    CasterId = caster.EntityId
-                };
+                    _blasts[i].Id = _nextId++;
+                    _count++;
+                }
+                _markerLoaded = true;
+                _blasts[i].Position = cast.LocationXZ;
+                _blasts[i].EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3.5f;
+                _blasts[i].CasterId = caster.EntityId;
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -425,7 +430,10 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
             {
                 _blasts[i] = _blasts[--_count];
                 if (_count == 0)
+                {
+                    _nextId = 25684u;
                     WestBlocked = null;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -434,7 +442,7 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var blast = ref _blasts[i];
                     var end = MathF.Max(world.NowSec + 0.01f, blast.EndSec);
-                    var spec = HazardSpec.Circle(blast.Position, 6f, MathF.Max(world.NowSec, end - 0.35f), end, id: 25684u + (uint)i, actionId: 25684u);
+                    var spec = HazardSpec.Circle(blast.Position, 6f, MathF.Max(world.NowSec, end - 0.35f), end, id: blast.Id, actionId: 25684u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -444,7 +452,7 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
                 _markerLoaded = true;
                 _count = src.Length;
                 for (var i = 0; i < _count; i++)
-                    _blasts[i] = new Blast { Position = src[i], EndSec = endSec };
+                    _blasts[i] = new Blast { Id = _nextId++, Position = src[i], EndSec = endSec };
             }
         }
     }
