@@ -1467,4 +1467,62 @@ public sealed class DutyFlowAuditFixesTests
         });
         Assert.Equal("lever_control_terminal_11", afterWarp.NodeId);
     }
+
+    [Fact]
+    public void DohnMhegCorridorEventRangeWaypointsPreventSetPosSkip()
+    {
+        var flowPath = Path.Combine(FindRepoDutiesDirectory(), "d02dohn_mheg", "flow.json");
+        var doc = JsonSerializer.Deserialize(File.ReadAllText(flowPath), DutyFlowJsonContext.Default.DutyFlowDocument);
+        Assert.NotNull(doc);
+        var validation = DutyFlowValidator.Validate(doc!);
+        Assert.Empty(validation.Issues);
+
+        var pull8 = doc!.Nodes.Single(n => n.Id == "pull_8");
+        var pull10 = doc.Nodes.Single(n => n.Id == "pull_10");
+        var pull11 = doc.Nodes.Single(n => n.Id == "pull_11");
+        var wp13 = doc.Nodes.Single(n => n.Id == "wp_13");
+
+        Assert.Contains(pull8.Waypoints, wp =>
+            MathF.Abs(wp.X - (-31.09f)) < 0.01f && MathF.Abs(wp.Y - 1.917f) < 0.01f && MathF.Abs(wp.Z - (-83.63f)) < 0.01f);
+        Assert.True(pull10.Waypoints.Count >= 2);
+        Assert.Equal(new Vector3(-76.1f, 15.368f, -155.1f), pull10.Waypoints[0].ToVector3());
+        Assert.Equal(new Vector3(-71.235f, 16.183f, -168.812f), pull10.Waypoints[1].ToVector3());
+        Assert.Equal(new Vector3(-26.48f, 13.797f, -216.79f), pull11.Waypoints[^1].ToVector3());
+        Assert.Contains(wp13.Waypoints, wp =>
+            MathF.Abs(wp.X - 7.79f) < 0.01f && MathF.Abs(wp.Y - 22.751f) < 0.01f && MathF.Abs(wp.Z - (-306.66f)) < 0.01f);
+
+        // 模拟 SetPos 从 chest_9 推进到 pull_10：首跳必须先踩入 EventRange id=7878184 贴地路点，绝不直接跨到 (-71.235, 16.183, -168.812)。
+        var chest9Pos = new Vector3(-54.491f, 1.747f, -105.262f);
+        var port = new StubFlowPort();
+        var engine = new DutyFlowEngine(port);
+        var startResult = engine.Start(doc, DutyFlowRoleCategory.Caster, chest9Pos, nowSec: 0f);
+        Assert.True(startResult.IsValid, string.Join("; ", startResult.Issues.Select(i => i.Message)));
+        var pull10Index = doc.Nodes.FindIndex(n => n.Id == "pull_10");
+        Assert.True(pull10Index >= 0);
+        Assert.True(engine.JumpToNode(pull10Index, chest9Pos, nowSec: 0f));
+
+        var step1 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = chest9Pos
+        });
+        Assert.True(step1.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(-76.1f, 15.368f, -155.1f), step1.MoveRequest.TargetPosition);
+
+        var step2 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1.5f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-76.1f, 15.368f, -155.1f)
+        });
+        Assert.True(step2.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(-71.235f, 16.183f, -168.812f), step2.MoveRequest.TargetPosition);
+
+        var step3 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 2f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-71.235f, 16.183f, -168.812f)
+        });
+        Assert.True(step3.MoveRequest.IsActive);
+        Assert.Equal(pull10.Position.ToVector3(), step3.MoveRequest.TargetPosition);
+    }
 }
