@@ -106,7 +106,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         bool suppressInterrupt = false, bool suppressCleanse = false, bool urgentOnly = false,
         bool acrUsesSwiftcast = false, ulong cleansePartyMask = 0,
         RaiseSelectionMode raiseMode = RaiseSelectionMode.All,
-        long? raidwideAtMs = null, long? tankBusterAtMs = null)
+        long? raidwideAtMs = null, long? tankBusterAtMs = null, bool suppressRaise = false)
     {
         holdFrame = false;
         // 忍者结印（496）或天地人（1186）激活期间，穿插任意宿主 oGCD（浴血/内丹/亲疏/插言等）均会直接断印出兔头（2272）或打断天地人。
@@ -123,7 +123,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
                 return immediate;
         }
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts, acrUsesSwiftcast,
-            raiseMode, raidwideAtMs, tankBusterAtMs);
+            raiseMode, raidwideAtMs, tankBusterAtMs, suppressNormalRaise: suppressRaise);
         if (raise is not null || holdFrame)
             return raise;
         if (!suppressCleanse && SelectCleanse(frame, holdCasts, cleansePartyMask) is { } cleanse)
@@ -133,9 +133,10 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     }
 
     public FrameworkActionChoice? SelectDeferredHardcastRaise(in CombatFrame frame, bool canUseOgcd, out bool holdFrame,
-        bool holdCasts = false, bool acrUsesSwiftcast = false, long? raidwideAtMs = null, long? tankBusterAtMs = null)
+        bool holdCasts = false, bool acrUsesSwiftcast = false, long? raidwideAtMs = null, long? tankBusterAtMs = null,
+        bool suppressRaise = false)
         => _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts, acrUsesSwiftcast,
-            RaiseSelectionMode.HardcastOnly, raidwideAtMs, tankBusterAtMs);
+            RaiseSelectionMode.HardcastOnly, raidwideAtMs, tankBusterAtMs, suppressNormalRaise: suppressRaise);
 
     public FrameworkActionChoice? SelectDeferredUtility(in CombatFrame frame, bool canUseOgcd)
         => !canUseOgcd || IsNinjaMudraOrTenChiJinActive(in frame)

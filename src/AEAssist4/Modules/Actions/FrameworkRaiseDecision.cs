@@ -70,7 +70,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
 
     public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame, bool holdCasts = false,
         bool acrUsesSwiftcast = false, RaiseSelectionMode mode = RaiseSelectionMode.All,
-        long? raidwideAtMs = null, long? tankBusterAtMs = null)
+        long? raidwideAtMs = null, long? tankBusterAtMs = null, bool suppressNormalRaise = false)
     {
         holdFrame = false;
         var window = frame.ExecutionWindow;
@@ -85,7 +85,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
 
         var normalRaiseId = ActionFor(job);
         var resurrectionRestricted = HasStatus(frame, frame.Player.ObjectId, ResurrectionRestrictedStatus);
-        var normalRaiseAllowed = normalRaiseId != 0 && Learned(normalRaiseId)
+        var normalRaiseAllowed = !suppressNormalRaise && normalRaiseId != 0 && Learned(normalRaiseId)
             && !resurrectionRestricted;
         var hasVariantRaise = TrySelectVariantRaise(resurrectionRestricted, out var variantRaiseId);
         var variantRaise = false;
