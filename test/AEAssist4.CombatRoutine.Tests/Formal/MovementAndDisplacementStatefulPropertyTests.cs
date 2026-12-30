@@ -221,7 +221,13 @@ public sealed class MovementAndDisplacementStatefulPropertyTests
                     _ => LatchResetOp.None,
                 }));
 
-        stepGen.Array[8, 40].Sample(trace =>
+        // 旧请求到期前切换到新请求。新请求读条结束后才起算，799ms 仍保持，800ms 解除。
+        var first = new LatchFrameStep(0, true, true, true, 1, 1, 1, false, false, false, LatchResetOp.None);
+        var next = first with { RequestKey = 2, DtMs = 1 };
+        CheckTrace([first, next, next with { DtMs = 799, IsCasting = true }, next, next with { DtMs = 799 }, next]);
+        stepGen.Array[8, 40].Sample(CheckTrace, iter: 250, threads: 1);
+
+        static void CheckTrace(LatchFrameStep[] trace)
         {
             var latch = new MovementStartLatch();
             var model = new ReferenceStartLatchModel();
@@ -272,11 +278,7 @@ public sealed class MovementAndDisplacementStatefulPropertyTests
                     epSes = step.SessionKey;
                     epTgt = step.TargetKey;
                     epBaseArmCount = latch.ArmCount;
-                    epArmedAtMs = latch.IsActive
-                        && eligibleContinuous
-                        && latch.DeadlineMs > nowMs
-                        ? latch.ArmedAtMs
-                        : null;
+                    epArmedAtMs = null;
                     epExpiredOnce = false;
                 }
 
@@ -324,8 +326,9 @@ public sealed class MovementAndDisplacementStatefulPropertyTests
                         latch.ArmCount - epBaseArmCount <= 1,
                         $"Single starvation episode armed more than once: delta={latch.ArmCount - epBaseArmCount}");
 
-                    if (latch.IsActive && epArmedAtMs is null)
-                        epArmedAtMs = latch.ArmedAtMs;
+                    // 切换请求时旧锁存尚未释放，等参考模型处理完当前帧再记录首次武装时间。
+                    if (model.IsActive && epArmedAtMs is null)
+                        epArmedAtMs = model.ArmedAtMs;
 
                     if (epArmedAtMs is { } armedAt && nowMs >= armedAt + MovementStartLatch.DefaultHoldMs)
                         epExpiredOnce = true;
@@ -337,7 +340,7 @@ public sealed class MovementAndDisplacementStatefulPropertyTests
                     }
                 }
             }
-        }, iter: 250, threads: 1);
+        }
     }
 
     private readonly record struct ArbiterTraceFrame(
