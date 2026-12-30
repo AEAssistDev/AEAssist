@@ -101,7 +101,8 @@ public sealed class NinjaCombatRunTests
         Assert.True(world.TryUseAction(2245, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
         world.Advance(700);
         Assert.True(world.TryGetStatus(614, (uint)world.Player.ObjectId, out var hideRemaining));
-        Assert.True(hideRemaining > 1_000_000);
+        // 隐遁（614）为无倒计时常驻状态，模拟与真机口径一致上报 RemainingMs = 0 且不随时间过期。
+        Assert.Equal(0L, hideRemaining);
 
         world.SetStatuses([new(world.Player.ObjectId, 1186, world.Player.ObjectId, 6_000, 0)]);
         Assert.True(world.TryUseAction(18874, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);

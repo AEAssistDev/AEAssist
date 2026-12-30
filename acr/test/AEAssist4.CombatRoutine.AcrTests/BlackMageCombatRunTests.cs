@@ -73,7 +73,8 @@ public sealed class BlackMageCombatRunTests
         Assert.True(world.TryGetStatus(BlackMageJobFacts.LeyLinesStatus, (uint)world.Player.ObjectId, out var llRemaining));
         Assert.True(world.TryGetStatus(BlackMageJobFacts.CircleOfPowerStatus, (uint)world.Player.ObjectId, out var copRemaining));
         Assert.InRange(llRemaining, 19_000, 20_000);
-        Assert.InRange(copRemaining, 19_000, 20_000);
+        // 魔纹加持为黑魔纹场域光环，真机上报 RemainingMs = 0（随 20s 黑魔纹到期而消失）。
+        Assert.Equal(0L, copRemaining);
 
         // 2. Umbral Soul scales recast with SpellSpeed + Circle of Power haste.
         world.Advance(400);
