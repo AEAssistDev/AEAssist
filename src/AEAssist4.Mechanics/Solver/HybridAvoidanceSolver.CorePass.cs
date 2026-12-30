@@ -648,6 +648,28 @@ public sealed partial class HybridAvoidanceSolver
                 in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: bestCtg, combatValueCost: bestCombatCost);
         }
 
+        // 玩家已在完整联合视界、场地与硬约束上全部满足（仅因软输出价值如近战攻击环进入 L0/L1 寻优）时，
+        // 若未找到更优可行点，必须立刻原地 L0Stay，严禁进入 Wave 0 降级把联合安全玩家推进 Wave +1，也严禁跌落 Unavoidable。
+        if (stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf)
+        {
+            workspace.WaypointCount = 0;
+            var safeStayCtg = workspace.ActiveFutureHazardCount > 0
+                ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, player.Position, nowSec, stage0RefEndSec, in combatValue, in config)
+                : 0f;
+            var safeStayCvCost = combatValue.IsActive
+                ? combatValue.EvaluateCost(player.Position, player.Position, stayMinSdf, safeStayCtg)
+                : 0f;
+            var safeStayStoch = ComputeStochasticSummary(player.Position, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+            return BuildResult(
+                workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
+                planNeedsMove: false, target: player.Position, nextWp: player.Position, wpCount: 0,
+                hasWait: false, waitPt: player.Position, waitDur: 0f,
+                deadlineSec: earliestThreatSec, goalDeadlineSec: float.PositiveInfinity,
+                goalSatisfiedAtSelf: true, tier: SolveTier.L0Stay, minSdf: stayMinSdf, evaluated: evaluated,
+                expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in safeStayStoch,
+                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: safeStayCtg, combatValueCost: safeStayCvCost);
+        }
+
         // 多波阶段降级（Wave 0 优先求生）：当 Wave 0 与后续 Wave +1 联合视界无同时安全解时，
         // 将晚于 Wave 0 截止窗的远期威胁降级为 FutureHazards 做 Cost-to-Go 偏置，优先求解 Wave 0 安全落点，
         // 避免因 T+6s 的半场/月环而放弃 T+0.7s 的分散/点名求生并跌落盲目 Unavoidable。
