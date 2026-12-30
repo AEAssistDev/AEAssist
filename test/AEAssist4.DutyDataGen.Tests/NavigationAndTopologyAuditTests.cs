@@ -343,4 +343,96 @@ public sealed class NavigationAndTopologyAuditTests
         var fixedFindings = NavigationAuditCommand.AnalyzeScriptSources("synth_duty", 1001u, [new ScriptSource("Fixed.cs", "Fixed.cs", fixedSource)]);
         Assert.Empty(fixedFindings);
     }
+
+    [Fact]
+    public void NavigationAuditCommand_RoslynRules_FlagNeverRestoredArenaModifierAndIslandWithoutAffordance()
+    {
+        const string riskySource = """
+            public sealed class RiskySplitBossModule : EncounterModule
+            {
+                internal void SetArenaModifierSynced(ushort id, short prio, ArenaModifierOp op, in ArenaBoundsSpec bounds)
+                {
+                    SetArenaModifier(id, prio, op, in bounds);
+                }
+
+                private sealed class OneWaySplitComponent(RiskySplitBossModule module) : EncounterComponent(module)
+                {
+                    public override void Reset()
+                    {
+                        module.ClearArenaModifierSynced(10);
+                    }
+
+                    public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+                    {
+                        module.SetArenaModifierSynced(10, 20, ArenaModifierOp.ReplaceOuter, in splitBounds);
+                    }
+
+                    public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+                    {
+                        sink.SubmitPlatformIsland(new PlatformIslandSpec { IslandId = 0, Bounds = islandA, ElevationY = 0f, IsWalkableNow = true });
+                    }
+                }
+            }
+            """;
+
+        var riskyFindings = NavigationAuditCommand.AnalyzeScriptSources("p7n_synth", 1085u, [new ScriptSource("RiskySplit.cs", "RiskySplit.cs", riskySource)]);
+        Assert.Contains(riskyFindings, static f => f.Code == "NAV_ARENA_MODIFIER_NEVER_RESTORED_IN_FIGHT" && f.ComponentName == "OneWaySplitComponent");
+        Assert.Contains(riskyFindings, static f => f.Code == "NAV_ISLAND_WITHOUT_AFFORDANCE" && f.ComponentName == "OneWaySplitComponent");
+        Assert.DoesNotContain(riskyFindings, static f => f.Code == "NAV_ARENA_MODIFIER_NEVER_RESTORED_IN_FIGHT" && f.ComponentName == "RiskySplitBossModule");
+
+        const string safeSource = """
+            public sealed class SafeSplitBossModule : EncounterModule
+            {
+                private sealed class MapEffectSplitComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void Reset()
+                    {
+                        Module.ClearArenaModifier(10);
+                    }
+
+                    public override void OnMapEffect(in MapEffectEvent mapEffect)
+                    {
+                        if (mapEffect.State == 1u)
+                            Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, in splitBounds);
+                        else
+                            Module.ClearArenaModifier(10);
+                    }
+
+                    public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+                    {
+                        sink.SubmitPlatformIsland(new PlatformIslandSpec { IslandId = 0, Bounds = islandA, ElevationY = 0f, IsWalkableNow = true });
+                        sink.SubmitAffordance(new AffordanceSpec { Id = 1u, FromIslandId = 0, ToIslandId = 1 });
+                    }
+                }
+            }
+            """;
+
+        var safeFindings = NavigationAuditCommand.AnalyzeScriptSources("p7n_safe", 1085u, [new ScriptSource("SafeSplit.cs", "SafeSplit.cs", safeSource)]);
+        Assert.Empty(safeFindings);
+    }
+
+    [Fact]
+    public void NavigationAuditCommand_NormalSavageParity_FlagsMissingMapEffectOrModifier()
+    {
+        var catalog = new List<ArenaCatalogEntry>
+        {
+            new("p7nagdistis", 1085u, "Raid", "P7nagdistisEncounterScript", 0, "Circle", 100f, 100f, 20f, 0f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: true, UsesPlatformIsland: true, UsesMapEffect: false, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("p7sagdistis", 1086u, "Raid", "P7sagdistisEncounterScript", 0, "Circle", 100f, 100f, 20f, 0f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: true, UsesPlatformIsland: true, UsesMapEffect: true, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("m4nwickedthunder", 1230u, "Raid", "M4nBoss", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: false, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: false, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("m4swickedthunder", 1231u, "Raid", "M4sBoss", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: false, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("p8nhephaistos", 1087u, "Raid", "P8nBoss", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: true, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("p8shephaistos", 1088u, "Raid", "P8sBoss", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: true, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false)
+        };
+
+        var findings = NavigationAuditCommand.CheckNormalSavageArenaParity(catalog);
+        Assert.Equal(2, findings.Count);
+        Assert.Contains(findings, static f => f.Code == "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP" && f.DutyKey == "p7nagdistis");
+        Assert.Contains(findings, static f => f.Code == "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP" && f.DutyKey == "m4nwickedthunder");
+    }
 }

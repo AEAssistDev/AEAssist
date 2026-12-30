@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AEAssist4.DutyFlow;
 using AEAssist4.Mechanics;
 using AEAssist4.Scripting;
@@ -19,6 +20,8 @@ internal readonly record struct ScriptClassFeatures(
     bool HasSetArenaModifier,
     bool UsesComplexPolygon,
     bool UsesPlatformIsland,
+    bool UsesAffordance,
+    bool UsesReplaceWithIsland,
     bool UsesMapEffect,
     bool HasPointAnchorGoal,
     bool HasMandatoryPointAnchor,
@@ -139,6 +142,15 @@ internal static class NavigationAuditCommand
     {
         "Update", "OnActorDestroyed", "OnStatusGain", "OnStatusLose", "OnMapEffect", "OnDirectorUpdate", "ResetRun", "OnReset"
     };
+
+    private static readonly HashSet<string> ResetMethodNames = new(StringComparer.Ordinal)
+    {
+        "Reset", "ResetRun", "OnReset"
+    };
+
+    private static readonly Regex RaidDifficultyKeyRegex = new(
+        @"^(?<series>[peoma]\d+)(?<diff>n|s\d*)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>打印命令用法。</summary>
     public static void PrintUsage()
@@ -388,6 +400,9 @@ internal static class NavigationAuditCommand
             .OrderBy(static e => e.DutyKey, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static e => e.StageIndex)
             .ToList();
+
+        foreach (var parityFinding in CheckNormalSavageArenaParity(sortedCatalog))
+            scriptFindingBag.Add(parityFinding);
 
         var sortedScriptFindings = scriptFindingBag
             .OrderBy(static f => SeverityRank(f.Severity))
@@ -727,7 +742,7 @@ internal static class NavigationAuditCommand
                 var ownMethods = cls.Members.OfType<MethodDeclarationSyntax>().ToList();
                 var ownTokensText = string.Join(" ", ownMethods.Select(static m => m.ToString()));
 
-                // 规则 1：NAV_ARENA_MODIFIER_SINGLE_CAST_RECOVERY
+                // 规则 1/1b：NAV_ARENA_MODIFIER_SINGLE_CAST_RECOVERY / NAV_ARENA_MODIFIER_NEVER_RESTORED_IN_FIGHT
                 CheckSingleCastArenaRecovery(dutyKey, territoryId, source.RelativePath, enclosingBoss ?? className, className, ownMethods, findings);
 
                 // 规则 2：NAV_TIGHT_POINT_ANCHOR_MISSING_EXACT
@@ -735,6 +750,9 @@ internal static class NavigationAuditCommand
 
                 // 规则 3：NAV_MANDATORY_ENTITY_ANCHOR_NO_ARENA_MOD
                 CheckMandatoryEntityAnchorWithoutBounds(dutyKey, territoryId, source.RelativePath, enclosingBoss ?? className, className, cls, trees, ownMethods, ownTokensText, findings);
+
+                // 规则 4：NAV_ISLAND_WITHOUT_AFFORDANCE
+                CheckIslandWithoutAffordance(dutyKey, territoryId, source.RelativePath, enclosingBoss ?? className, className, cls, trees, ownMethods, findings);
             }
         }
 
@@ -753,20 +771,28 @@ internal static class NavigationAuditCommand
         var modifyCalls = new List<InvocationExpressionSyntax>();
         var recoveryCallsByMethod = new Dictionary<string, int>(StringComparer.Ordinal);
         var helperRecoveryMethods = new HashSet<string>(StringComparer.Ordinal);
+        var ownHasMapEffect = false;
 
         foreach (var method in ownMethods)
         {
             var methodName = method.Identifier.Text;
+            if (methodName is "OnMapEffect" or "OnLegacyMapEffect")
+                ownHasMapEffect = true;
+
+            // 排除 wrapper 方法自身定义体（如 internal void SetArenaModifierSynced(...)）
+            if (methodName is "SetArenaModifierSynced" or "ClearArenaModifierSynced")
+                continue;
+
             var hasRecovery = false;
             foreach (var inv in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var invokedName = GetInvokedMemberName(inv);
-                if (invokedName == "ClearArenaModifier")
+                if (invokedName is "ClearArenaModifier" or "ClearArenaModifierSynced")
                 {
                     hasRecovery = true;
                     recoveryCallsByMethod[methodName] = recoveryCallsByMethod.GetValueOrDefault(methodName) + 1;
                 }
-                else if (invokedName == "SetArenaModifier")
+                else if (invokedName is "SetArenaModifier" or "SetArenaModifierSynced")
                 {
                     if (IsDefaultRestoreSetArenaModifier(inv))
                     {
@@ -780,60 +806,51 @@ internal static class NavigationAuditCommand
                 }
             }
 
-            if (hasRecovery && !RecoveryLifecycleMethods.Contains(methodName) && methodName != "OnCastFinished")
+            if (hasRecovery && !RecoveryLifecycleMethods.Contains(methodName) && !ResetMethodNames.Contains(methodName) && methodName != "OnCastFinished")
                 helperRecoveryMethods.Add(methodName);
         }
 
-        if (modifyCalls.Count == 0 || recoveryCallsByMethod.Count == 0)
+        if (modifyCalls.Count == 0)
             return;
 
-        // 检查是否在 OnCastFinished 之外的生命周期方法直接或通过辅助方法调用恢复
+        // 检查是否在 Reset/ResetRun/OnReset 之外的方法直接或通过 helper 调用恢复
+        var hasNonResetRecovery = false;
         var hasSafeLifecycleRecovery = false;
         var hasOnCastFinishedRecovery = recoveryCallsByMethod.ContainsKey("OnCastFinished");
 
         foreach (var method in ownMethods)
         {
             var methodName = method.Identifier.Text;
-            if (!RecoveryLifecycleMethods.Contains(methodName) || methodName is "ResetRun" or "OnReset")
+            if (ResetMethodNames.Contains(methodName) || methodName is "SetArenaModifierSynced" or "ClearArenaModifierSynced")
                 continue;
 
-            if (recoveryCallsByMethod.ContainsKey(methodName))
-            {
-                hasSafeLifecycleRecovery = true;
-                break;
-            }
-
-            if (helperRecoveryMethods.Count > 0)
+            var methodRecovers = recoveryCallsByMethod.ContainsKey(methodName);
+            if (!methodRecovers && helperRecoveryMethods.Count > 0)
             {
                 foreach (var inv in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    var name = GetInvokedMemberName(inv);
-                    if (helperRecoveryMethods.Contains(name))
+                    if (helperRecoveryMethods.Contains(GetInvokedMemberName(inv)))
                     {
-                        hasSafeLifecycleRecovery = true;
+                        methodRecovers = true;
                         break;
                     }
                 }
             }
 
-            if (hasSafeLifecycleRecovery)
-                break;
-        }
-
-        // 若 OnCastFinished 通过 helper 调用了恢复，也计入 OnCastFinished 恢复
-        if (!hasOnCastFinishedRecovery && helperRecoveryMethods.Count > 0)
-        {
-            foreach (var method in ownMethods.Where(static m => m.Identifier.Text == "OnCastFinished"))
+            if (methodRecovers)
             {
-                if (method.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(inv => helperRecoveryMethods.Contains(GetInvokedMemberName(inv))))
-                {
+                hasNonResetRecovery = true;
+                if (methodName == "OnCastFinished")
                     hasOnCastFinishedRecovery = true;
-                    break;
-                }
+                else if (RecoveryLifecycleMethods.Contains(methodName))
+                    hasSafeLifecycleRecovery = true;
             }
         }
 
-        if (hasOnCastFinishedRecovery && !hasSafeLifecycleRecovery)
+        if (hasSafeLifecycleRecovery)
+            return;
+
+        if (hasOnCastFinishedRecovery)
         {
             var line = modifyCalls[0].GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             findings.Add(new NavigationScriptFinding(
@@ -846,7 +863,208 @@ internal static class NavigationAuditCommand
                 FilePath: relPath,
                 Line: line,
                 Message: $"Component '{componentName}' calls SetArenaModifier and restores bounds only via OnCastFinished without Update/OnActorDestroyed/OnStatusGain/OnMapEffect fallback."));
+            return;
         }
+
+        if (!hasNonResetRecovery && !ownHasMapEffect)
+        {
+            var line = modifyCalls[0].GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            findings.Add(new NavigationScriptFinding(
+                Severity: "High",
+                Code: "NAV_ARENA_MODIFIER_NEVER_RESTORED_IN_FIGHT",
+                DutyKey: dutyKey,
+                TerritoryId: territoryId,
+                ModuleName: moduleName,
+                ComponentName: componentName,
+                FilePath: relPath,
+                Line: line,
+                Message: $"Component '{componentName}' calls SetArenaModifier without any in-fight ClearArenaModifier/default-bounds restore (outside Reset/ResetRun/OnReset) or OnMapEffect handler."));
+        }
+    }
+
+    private static void CheckIslandWithoutAffordance(
+        string dutyKey,
+        uint territoryId,
+        string relPath,
+        string moduleName,
+        string componentName,
+        ClassDeclarationSyntax cls,
+        (ScriptSource Source, SyntaxTree Tree)[] trees,
+        List<MethodDeclarationSyntax> ownMethods,
+        List<NavigationScriptFinding> findings)
+    {
+        InvocationExpressionSyntax? hitCall = null;
+        foreach (var method in ownMethods)
+        {
+            foreach (var inv in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (GetInvokedMemberName(inv) == "SubmitPlatformIsland")
+                {
+                    hitCall = inv;
+                    break;
+                }
+            }
+            if (hitCall is not null)
+                break;
+        }
+
+        if (hitCall is null)
+            return;
+
+        var scopeName = FindEnclosingModuleClass(cls)?.Identifier.Text ?? moduleName;
+        var features = ExtractClassFeatures(scopeName, trees);
+        if (features.UsesAffordance || features.UsesReplaceWithIsland)
+            return;
+
+        var line = hitCall.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        findings.Add(new NavigationScriptFinding(
+            Severity: "Medium",
+            Code: "NAV_ISLAND_WITHOUT_AFFORDANCE",
+            DutyKey: dutyKey,
+            TerritoryId: territoryId,
+            ModuleName: scopeName,
+            ComponentName: componentName,
+            FilePath: relPath,
+            Line: line,
+            Message: $"Component '{componentName}' submits PlatformIslandSpec without SubmitAffordance or ReplaceWithIsland in module '{scopeName}'."));
+    }
+
+    /// <summary>汇总同系列 Raid 普通/零式场地动态边界与 MapEffect 覆盖差异。</summary>
+    internal static List<NavigationScriptFinding> CheckNormalSavageArenaParity(IReadOnlyList<ArenaCatalogEntry> catalog)
+    {
+        var findings = new List<NavigationScriptFinding>();
+        var groupedBySeries = new Dictionary<string, Dictionary<string, (uint TerritoryId, string ModuleName, bool IsSavage, bool AnyModifier, bool AnyModWithMapEffect)>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in catalog)
+        {
+            if (string.IsNullOrWhiteSpace(entry.DutyKey))
+                continue;
+            var match = RaidDifficultyKeyRegex.Match(entry.DutyKey);
+            if (!match.Success)
+                continue;
+
+            var series = match.Groups["series"].Value.ToLowerInvariant();
+            var diff = match.Groups["diff"].Value.ToLowerInvariant();
+            var isSavage = diff.StartsWith('s');
+
+            if (!groupedBySeries.TryGetValue(series, out var byDuty))
+            {
+                byDuty = new Dictionary<string, (uint, string, bool, bool, bool)>(StringComparer.OrdinalIgnoreCase);
+                groupedBySeries[series] = byDuty;
+            }
+
+            var hasMod = entry.HasSetArenaModifier;
+            var hasModMap = entry.HasSetArenaModifier && entry.UsesMapEffect;
+
+            if (byDuty.TryGetValue(entry.DutyKey, out var existing))
+            {
+                byDuty[entry.DutyKey] = (
+                    existing.TerritoryId != 0u ? existing.TerritoryId : entry.TerritoryId,
+                    existing.ModuleName,
+                    existing.IsSavage,
+                    existing.AnyModifier || hasMod,
+                    existing.AnyModWithMapEffect || hasModMap);
+            }
+            else
+            {
+                byDuty[entry.DutyKey] = (entry.TerritoryId, entry.ModuleName, isSavage, hasMod, hasModMap);
+            }
+        }
+
+        foreach (var (series, byDuty) in groupedBySeries.OrderBy(static kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var normals = byDuty.Where(static kv => !kv.Value.IsSavage).ToList();
+            var savages = byDuty.Where(static kv => kv.Value.IsSavage).ToList();
+            if (normals.Count == 0 || savages.Count == 0)
+                continue;
+
+            var normalHasMod = normals.Any(static kv => kv.Value.AnyModifier);
+            var normalHasModMap = normals.Any(static kv => kv.Value.AnyModWithMapEffect);
+            var savageHasMod = savages.Any(static kv => kv.Value.AnyModifier);
+            var savageHasModMap = savages.Any(static kv => kv.Value.AnyModWithMapEffect);
+
+            var checkMapEffectGap = normalHasModMap != savageHasModMap;
+            var checkModifierGap = normalHasMod != savageHasMod;
+            if (!checkMapEffectGap && !checkModifierGap)
+                continue;
+
+            if (savageHasModMap && !normalHasModMap)
+            {
+                var refKey = savages.First(static kv => kv.Value.AnyModWithMapEffect).Key;
+                foreach (var n in normals.Where(static kv => !kv.Value.AnyModWithMapEffect))
+                {
+                    var detail = n.Value.AnyModifier
+                        ? "uses SetArenaModifier without OnMapEffect"
+                        : "does not use SetArenaModifier or OnMapEffect";
+                    findings.Add(new NavigationScriptFinding(
+                        Severity: "Medium",
+                        Code: "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP",
+                        DutyKey: n.Key,
+                        TerritoryId: n.Value.TerritoryId,
+                        ModuleName: n.Value.ModuleName,
+                        ComponentName: null,
+                        FilePath: string.Empty,
+                        Line: 0,
+                        Message: $"Series '{series}' counterpart '{refKey}' uses SetArenaModifier + OnMapEffect, but '{n.Key}' {detail}."));
+                }
+            }
+            else if (normalHasModMap && !savageHasModMap)
+            {
+                var refKey = normals.First(static kv => kv.Value.AnyModWithMapEffect).Key;
+                foreach (var s in savages.Where(static kv => !kv.Value.AnyModWithMapEffect))
+                {
+                    var detail = s.Value.AnyModifier
+                        ? "uses SetArenaModifier without OnMapEffect"
+                        : "does not use SetArenaModifier or OnMapEffect";
+                    findings.Add(new NavigationScriptFinding(
+                        Severity: "Medium",
+                        Code: "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP",
+                        DutyKey: s.Key,
+                        TerritoryId: s.Value.TerritoryId,
+                        ModuleName: s.Value.ModuleName,
+                        ComponentName: null,
+                        FilePath: string.Empty,
+                        Line: 0,
+                        Message: $"Series '{series}' counterpart '{refKey}' uses SetArenaModifier + OnMapEffect, but '{s.Key}' {detail}."));
+                }
+            }
+            else if (savageHasMod && !normalHasMod)
+            {
+                var refKey = savages.First(static kv => kv.Value.AnyModifier).Key;
+                foreach (var n in normals.Where(static kv => !kv.Value.AnyModifier))
+                {
+                    findings.Add(new NavigationScriptFinding(
+                        Severity: "Medium",
+                        Code: "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP",
+                        DutyKey: n.Key,
+                        TerritoryId: n.Value.TerritoryId,
+                        ModuleName: n.Value.ModuleName,
+                        ComponentName: null,
+                        FilePath: string.Empty,
+                        Line: 0,
+                        Message: $"Series '{series}' counterpart '{refKey}' uses SetArenaModifier, but '{n.Key}' does not."));
+                }
+            }
+            else if (normalHasMod && !savageHasMod)
+            {
+                var refKey = normals.First(static kv => kv.Value.AnyModifier).Key;
+                foreach (var s in savages.Where(static kv => !kv.Value.AnyModifier))
+                {
+                    findings.Add(new NavigationScriptFinding(
+                        Severity: "Medium",
+                        Code: "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP",
+                        DutyKey: s.Key,
+                        TerritoryId: s.Value.TerritoryId,
+                        ModuleName: s.Value.ModuleName,
+                        ComponentName: null,
+                        FilePath: string.Empty,
+                        Line: 0,
+                        Message: $"Series '{series}' counterpart '{refKey}' uses SetArenaModifier, but '{s.Key}' does not."));
+                }
+            }
+        }
+
+        return findings;
     }
 
     private static void CheckTightPointAnchors(
@@ -1013,6 +1231,8 @@ internal static class NavigationAuditCommand
         var hasSetArena = false;
         var usesComplex = false;
         var usesIsland = false;
+        var usesAffordance = false;
+        var usesReplaceWithIsland = false;
         var usesMapEffect = false;
         var hasPointAnchor = false;
         var hasMandatoryPointAnchor = false;
@@ -1041,10 +1261,14 @@ internal static class NavigationAuditCommand
             foreach (var inv in scope.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = GetInvokedMemberName(inv);
-                if (name is "SetArenaModifier" or "ClearArenaModifier")
+                if (name is "SetArenaModifier" or "ClearArenaModifier" or "SetArenaModifierSynced" or "ClearArenaModifierSynced")
                     hasSetArena = true;
                 else if (name is "SubmitPlatformIsland")
                     usesIsland = true;
+                else if (name is "SubmitAffordance")
+                    usesAffordance = true;
+                else if (name is "ReplaceWithIsland")
+                    usesReplaceWithIsland = true;
             }
 
             foreach (var id in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
@@ -1054,6 +1278,10 @@ internal static class NavigationAuditCommand
                     usesComplex = true;
                 else if (text is "PlatformIslandSpec")
                     usesIsland = true;
+                else if (text is "AffordanceSpec")
+                    usesAffordance = true;
+                else if (text is "ReplaceWithIsland")
+                    usesReplaceWithIsland = true;
                 else if (text is "OnMapEffect" or "TileGridMapEffectComponent")
                     usesMapEffect = true;
                 else if (text == "PointAnchor")
@@ -1096,6 +1324,8 @@ internal static class NavigationAuditCommand
             HasSetArenaModifier: hasSetArena,
             UsesComplexPolygon: usesComplex,
             UsesPlatformIsland: usesIsland,
+            UsesAffordance: usesAffordance,
+            UsesReplaceWithIsland: usesReplaceWithIsland,
             UsesMapEffect: usesMapEffect,
             HasPointAnchorGoal: hasPointAnchor,
             HasMandatoryPointAnchor: hasMandatoryPointAnchor,
