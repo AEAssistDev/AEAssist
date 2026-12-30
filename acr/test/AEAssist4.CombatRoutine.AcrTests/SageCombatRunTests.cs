@@ -111,6 +111,36 @@ public sealed class SageCombatRunTests
         Assert.DoesNotContain(disabledRun, a => a.ActualId == 24285u);
     }
 
+    [Theory]
+    [InlineData(false, -1L, true)]
+    [InlineData(true, -1L, true)]
+    [InlineData(false, 0L, false)]
+    [InlineData(true, null, false)]
+    public void AutoKardiaReappliesOnlyWhenOwnKardionHasExpired(bool indexed, long? remainingMs, bool reapply)
+    {
+        var tank = Ally(FirstAlly, 2, 75, 5);
+        InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: true, (_, combat, rotation) =>
+        {
+            var frame = BuildResolveFrame(
+                rotation.ActionCatalog, 10_000, false, [tank], [Hostile(Enemy, 3, dummy: true).Snapshot],
+                [
+                    new StatusSnapshot(tank.ObjectId, SageJobFacts.KardionStatus, FirstAlly + 1, 0, 1),
+                    new StatusSnapshot(tank.ObjectId, SageJobFacts.KardionStatus, 1, remainingMs, 1)
+                ],
+                new SageGauge(1, 0, false, 15_000), canSubmitGcd: false, canSubmitOgcd: true,
+                onCooldownActionKeys: ["psyche", "rhizomata"]) with
+            {
+                StatusIndex = indexed ? new StatusIndex(new[] { 1 }, new[] { 1, -1 }, 0) : default
+            };
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var decision = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+            Assert.Equal(reapply ? SageActions.Kardia.Key : SageActions.Soteria.Key, decision.Intent.ActionKey);
+            Assert.Equal(reapply ? ActionTarget.ForObjectId(tank.ObjectId) : ActionTarget.Self, decision.Intent.Target);
+            return true;
+        });
+    }
+
     [Fact]
     public void EmergencyAddersgallHealTargetsInReachAllyAndPreservesHostileTarget()
     {
