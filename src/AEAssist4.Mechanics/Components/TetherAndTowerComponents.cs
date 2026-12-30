@@ -150,7 +150,8 @@ public sealed class Towers : EncounterComponent
         {
             for (var i = 0; i < _count; i++)
             {
-                if (_towers[i].SourceEntityId == caster.EntityId)
+                if (_towers[i].SourceEntityId == caster.EntityId
+                    && Vector2.DistanceSquared(_towers[i].PosXZ, pos) <= 0.25f)
                 {
                     _towers[i] = spec;
                     return;
