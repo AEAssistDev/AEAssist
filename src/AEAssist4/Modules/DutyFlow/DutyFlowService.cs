@@ -1146,6 +1146,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var enabled = _configuration.DutyFlow.Enabled && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
         if (!enabled && !recording)
         {
+            // StopCore 可能遇到临时 IPC 失败；保持轻量清理轮询，让租约网关按退避周期重试恢复。
+            _dutyControl.SetAutoCutsceneSkipModuleLease(false);
             // 中止后仍可在原地恢复，此处只跟踪副本会话。
             if (_sessionDefeatedBossIds.Count > 0 && !_auras.IsBetweenAreas())
                 UpdateSessionTracking(_duty.IsBoundByDuty() || _duty.IsOver(), _duty.GetCurrentTerritoryId());

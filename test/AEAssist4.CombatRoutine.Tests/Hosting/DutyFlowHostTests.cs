@@ -148,6 +148,25 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void StoppedDutyFlowContinuesRetryingCutsceneModuleRestore()
+    {
+        _world.SetHeader(1048u, 1);
+        Encounter(DutyState.InProgress, started: false);
+        _duty.StartCycle();
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+
+        _control.AutoCutsceneSkipUnloadFailures = 1;
+        _duty.StopCycle();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+        Assert.Equal(1, _control.AutoCutsceneSkipReleaseAttempts);
+
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        Assert.Equal(2, _control.AutoCutsceneSkipReleaseAttempts);
+    }
+
+    [Fact]
     public void OneFullRunSurvivesAWipeAndStopsAfterTheDefaultSingleClear()
     {
         _duty.StartCycle();
