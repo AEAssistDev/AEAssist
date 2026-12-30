@@ -1348,4 +1348,181 @@ public sealed class DutyFlowAuditFixesTests
         Assert.True(docs[1167u].Nodes.Count(n => n.Kind == DutyFlowNodeKind.Transition) >= 3);
         Assert.True(docs[1292u].Nodes.Count(n => n.Kind == DutyFlowNodeKind.Transition) >= 3);
     }
+
+    [Fact]
+    public void WalkThroughTransitionNudgeUsesDirectWalkNearAnchorAndNavexWhenFar()
+    {
+        var port = new StubFlowPort();
+        var warp = new DutyFlowNode
+        {
+            Id = "portal_regular",
+            Kind = DutyFlowNodeKind.Transition,
+            Position = new DutyFlowVector3(-299.852f, -175f, 16.5f),
+            ToleranceYalms = 2.5f,
+            Waypoints = [new DutyFlowVector3(-299.982f, -175f, 33.615f)],
+            DataId = 0u,
+            BypassNavmesh = false,
+            ExpectedDestination = new DutyFlowVector3(399.827f, 0.002f, -175.718f),
+            TransitionMinDisplacementYalms = 12f,
+            TransitionTimeoutSec = 20f
+        };
+        var next = new DutyFlowNode
+        {
+            Id = "after_portal",
+            Position = new DutyFlowVector3(400f, 0.1f, -177.5f)
+        };
+
+        var engine = StartEngine(port, new Vector3(-299.982f, -175f, 33.615f), warp, next);
+        var arrivedPos = warp.Position.ToVector3();
+        var waitStart = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = arrivedPos
+        });
+        Assert.Equal(DutyFlowState.WaitingTransition, waitStart.State);
+        Assert.False(waitStart.MoveRequest.IsActive);
+
+        // 锚点近距（<= 1.7y）轻推必须走 BypassNavmesh + DirectMoveDirectionXZ 直行穿透门框。
+        var nearNudge = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 4.5f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = arrivedPos
+        });
+        Assert.Equal(DutyFlowState.WaitingTransition, nearNudge.State);
+        Assert.True(nearNudge.MoveRequest.IsActive);
+        Assert.True(nearNudge.MoveRequest.BypassNavmesh);
+        Assert.True(nearNudge.MoveRequest.DirectMoveDirectionXZ.LengthSquared() > 0.5f);
+        Assert.True(nearNudge.MoveRequest.DirectMoveDirectionXZ.Y < -0.9f);
+
+        // 玩家意外远离锚点（> 1.7y）时必须回退 Navex 寻路带回锚点。
+        var farPos = new Vector3(arrivedPos.X, arrivedPos.Y, arrivedPos.Z + 5f);
+        var farRecover = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 5.0f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = farPos
+        });
+        Assert.Equal(DutyFlowState.WaitingTransition, farRecover.State);
+        Assert.True(farRecover.MoveRequest.IsActive);
+        Assert.Equal(arrivedPos, farRecover.MoveRequest.TargetPosition);
+        Assert.False(farRecover.MoveRequest.BypassNavmesh);
+        Assert.Equal(Vector2.Zero, farRecover.MoveRequest.DirectMoveDirectionXZ);
+    }
+
+    [Fact]
+    public void TowerOfBabilTransitionsReachBlueLinesAndAdvanceFromBoss1LogPosition()
+    {
+        var flowPath = Path.Combine(FindRepoDutiesDirectory(), "d02tower_of_babil", "flow.json");
+        var doc = JsonSerializer.Deserialize(File.ReadAllText(flowPath), DutyFlowJsonContext.Default.DutyFlowDocument);
+        Assert.NotNull(doc);
+        var validation = DutyFlowValidator.Validate(doc!);
+        Assert.Empty(validation.Issues);
+
+        var trans10 = doc!.Nodes.Single(n => n.Id == "trans_10");
+        Assert.NotEmpty(trans10.Waypoints);
+        Assert.InRange(trans10.Position.Z, 2.31f, 23.05f);
+        Assert.Equal(-175f, trans10.Position.Y, 2);
+
+        var trans21 = doc.Nodes.Single(n => n.Id == "trans_21");
+        Assert.NotEmpty(trans21.Waypoints);
+        Assert.InRange(trans21.Position.Z, -153.0f, -151.67f);
+        Assert.Equal(0f, trans21.Position.Y, 2);
+
+        // 以附件日志老一战后真实玩家坐标驱动 trans_10 -> lever_control_terminal_11。
+        var port = new StubFlowPort();
+        var engine = new DutyFlowEngine(port);
+        var logPos = new Vector3(-296.89f, -175f, 62.727f);
+        var startResult = engine.Start(doc, DutyFlowRoleCategory.Melee, logPos, nowSec: 0f);
+        Assert.True(startResult.IsValid, string.Join("; ", startResult.Issues.Select(i => i.Message)));
+        var trans10Index = doc.Nodes.FindIndex(n => n.Id == "trans_10");
+        Assert.True(trans10Index >= 0);
+        Assert.True(engine.JumpToNode(trans10Index, logPos, nowSec: 0f));
+
+        var toCorridor = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = logPos
+        });
+        Assert.True(toCorridor.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(-299.982f, -175f, 33.615f), toCorridor.MoveRequest.TargetPosition);
+
+        // 通过走廊路点后朝触发盒内部 trans_10.position 推进。
+        engine.Tick(new DutyFlowContext
+        {
+            NowSec = 2f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-299.982f, -175f, 33.615f)
+        });
+        var toBlueLine = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 2.5f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-299.9f, -175f, 28f)
+        });
+        Assert.True(toBlueLine.MoveRequest.IsActive);
+        Assert.Equal(trans10.Position.ToVector3(), toBlueLine.MoveRequest.TargetPosition);
+
+        // 穿过蓝线 (z=23.10) 后瞬移至电梯平台，状态机应自动推进至 lever_control_terminal_11。
+        var afterWarp = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 4f, TerritoryId = 969u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = trans10.ExpectedDestination!.Value.ToVector3()
+        });
+        Assert.Equal("lever_control_terminal_11", afterWarp.NodeId);
+    }
+
+    [Fact]
+    public void DohnMhegCorridorEventRangeWaypointsPreventSetPosSkip()
+    {
+        var flowPath = Path.Combine(FindRepoDutiesDirectory(), "d02dohn_mheg", "flow.json");
+        var doc = JsonSerializer.Deserialize(File.ReadAllText(flowPath), DutyFlowJsonContext.Default.DutyFlowDocument);
+        Assert.NotNull(doc);
+        var validation = DutyFlowValidator.Validate(doc!);
+        Assert.Empty(validation.Issues);
+
+        var pull8 = doc!.Nodes.Single(n => n.Id == "pull_8");
+        var pull10 = doc.Nodes.Single(n => n.Id == "pull_10");
+        var pull11 = doc.Nodes.Single(n => n.Id == "pull_11");
+        var wp13 = doc.Nodes.Single(n => n.Id == "wp_13");
+
+        Assert.Contains(pull8.Waypoints, wp =>
+            MathF.Abs(wp.X - (-31.09f)) < 0.01f && MathF.Abs(wp.Y - 1.917f) < 0.01f && MathF.Abs(wp.Z - (-83.63f)) < 0.01f);
+        Assert.True(pull10.Waypoints.Count >= 2);
+        Assert.Equal(new Vector3(-76.1f, 15.368f, -155.1f), pull10.Waypoints[0].ToVector3());
+        Assert.Equal(new Vector3(-71.235f, 16.183f, -168.812f), pull10.Waypoints[1].ToVector3());
+        Assert.Equal(new Vector3(-26.48f, 13.797f, -216.79f), pull11.Waypoints[^1].ToVector3());
+        Assert.Contains(wp13.Waypoints, wp =>
+            MathF.Abs(wp.X - 7.79f) < 0.01f && MathF.Abs(wp.Y - 22.751f) < 0.01f && MathF.Abs(wp.Z - (-306.66f)) < 0.01f);
+
+        // 模拟 SetPos 从 chest_9 推进到 pull_10：首跳必须先踩入 EventRange id=7878184 贴地路点，绝不直接跨到 (-71.235, 16.183, -168.812)。
+        var chest9Pos = new Vector3(-54.491f, 1.747f, -105.262f);
+        var port = new StubFlowPort();
+        var engine = new DutyFlowEngine(port);
+        var startResult = engine.Start(doc, DutyFlowRoleCategory.Caster, chest9Pos, nowSec: 0f);
+        Assert.True(startResult.IsValid, string.Join("; ", startResult.Issues.Select(i => i.Message)));
+        var pull10Index = doc.Nodes.FindIndex(n => n.Id == "pull_10");
+        Assert.True(pull10Index >= 0);
+        Assert.True(engine.JumpToNode(pull10Index, chest9Pos, nowSec: 0f));
+
+        var step1 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = chest9Pos
+        });
+        Assert.True(step1.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(-76.1f, 15.368f, -155.1f), step1.MoveRequest.TargetPosition);
+
+        var step2 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 1.5f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-76.1f, 15.368f, -155.1f)
+        });
+        Assert.True(step2.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(-71.235f, 16.183f, -168.812f), step2.MoveRequest.TargetPosition);
+
+        var step3 = engine.Tick(new DutyFlowContext
+        {
+            NowSec = 2f, TerritoryId = 821u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(-71.235f, 16.183f, -168.812f)
+        });
+        Assert.True(step3.MoveRequest.IsActive);
+        Assert.Equal(pull10.Position.ToVector3(), step3.MoveRequest.TargetPosition);
+    }
 }

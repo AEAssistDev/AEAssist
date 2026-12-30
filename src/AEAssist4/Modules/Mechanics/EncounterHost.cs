@@ -124,6 +124,10 @@ public sealed class EncounterHost : IDisposable
     private float _activeOverworldMissingSinceSec;
     private readonly HashSet<(string EntryKey, int ReloadVersion)> _failedOverworldKeys = [];
     private int _failedOverworldCount;
+    private PartyPositionOverrideTable? _partyPositionOverrides;
+
+    /// <summary>设置队内站位覆写表（供感知管线或 UI 传入队友 MT..D4 显式映射）。</summary>
+    public void SetPartyPositionOverrides(PartyPositionOverrideTable? overrides) => _partyPositionOverrides = overrides;
 
     private sealed record PendingCompileLog(string DutyKey, bool Succeeded, double ElapsedMs, int DiagnosticCount, string? Error);
 
@@ -537,7 +541,7 @@ public sealed class EncounterHost : IDisposable
         try
         {
             PushLiveFrameMarkersToWorld(in frame);
-            var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule, isAntiKnockbackPlanned: isAntiKnockbackPlanned);
+            var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule, partyOverrides: _partyPositionOverrides, isAntiKnockbackPlanned: isAntiKnockbackPlanned);
             if (newlyActivatedModule && _prewarmEventCount > 0)
                 ReplayBufferedPrewarmEvents(activeModule!, nowSec);
             var timeOffsetSec = nowSec - world.NowSec;
@@ -802,6 +806,7 @@ public sealed class EncounterHost : IDisposable
         var selection = _configuration.Mechanics.GetEffectiveSelection(_activeDutyKey);
         _activeStrategyId = selection.StrategyId;
         _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection, _activeWaymarks);
+        _activeScriptResult?.Script?.AttachStrategyCatalog(_activeStrategies, _activeWaymarks);
         _activeScriptResult?.Script?.ApplyStrategy(selection);
     }
 
@@ -1321,7 +1326,10 @@ public sealed class EncounterHost : IDisposable
                 token.ThrowIfCancellationRequested();
                 var elapsedMs = Math.Max(0L, (_computeClock?.ElapsedMicroseconds ?? startUs) - startUs) / 1000.0;
                 if (loaded.Succeeded && loaded.Script is not null)
+                {
+                    loaded.Script.AttachStrategyCatalog(DutyStrategyCatalog.Empty, null);
                     loaded.Script.ApplyStrategy(selection);
+                }
 
                 PendingPrewarmCommit commit;
                 if (loaded.Succeeded && loaded.Script is not null)
@@ -1873,7 +1881,10 @@ public sealed class EncounterHost : IDisposable
 
             var elapsedMs = Math.Max(0L, (_computeClock?.ElapsedMicroseconds ?? startUs) - startUs) / 1000.0;
             if (loaded.Succeeded && loaded.Script is not null)
+            {
+                loaded.Script.AttachStrategyCatalog(strategies, waymarks);
                 loaded.Script.ApplyStrategy(selection);
+            }
 
             PendingPrewarmCommit commit;
             if (loaded.Succeeded && loaded.Script is not null)
@@ -1998,15 +2009,19 @@ public sealed class EncounterHost : IDisposable
         PendingPrewarmCommit? scriptCommit;
         EncounterScriptLoadResult? prevScript = null;
         var discardScript = false;
+        var clearedPendingScript = false;
 
         lock (_scriptSwapLock)
         {
             if (_pendingScriptClear)
             {
                 _pendingScriptClear = false;
+                clearedPendingScript = true;
                 prevScript = Interlocked.Exchange(ref _activeScriptResult, null);
                 var droppedCommit = _pendingPrewarmCommit;
                 _pendingPrewarmCommit = null;
+                _pendingCatalogCommit = null;
+                Volatile.Write(ref _catalogPrewarmInFlight, 0);
                 if (droppedCommit?.Loaded is not null)
                     droppedCommit.Loaded.Dispose();
                 Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
@@ -2051,6 +2066,9 @@ public sealed class EncounterHost : IDisposable
                 }
             }
         }
+
+        if (clearedPendingScript)
+            ResetActiveDutyStateForReload();
 
         if (catalogCommit is not null && !_disposed && !_catalogInitialized)
         {
@@ -2120,6 +2138,7 @@ public sealed class EncounterHost : IDisposable
             var effectiveSelection = _configuration.Mechanics.GetEffectiveSelection(_activeDutyKey);
             _activeStrategyId = effectiveSelection.StrategyId;
             _activeStrategyRuntime = _activeStrategies.CreateRuntime(effectiveSelection, _activeWaymarks);
+            _activeScriptResult?.Script?.AttachStrategyCatalog(_activeStrategies, _activeWaymarks);
             _activeScriptResult?.Script?.ApplyStrategy(effectiveSelection);
             FlushPendingCompileLog();
         }
@@ -2590,18 +2609,37 @@ public sealed class EncounterHost : IDisposable
         prev?.Dispose();
     }
 
+    private void ResetActiveDutyStateForReload()
+    {
+        ClearPrewarmEventBuffer();
+        _prewarmedSessionUnbound = false;
+        ClearActiveOverworldState();
+        _activeTerritoryId = 0u;
+        _lastLoggedMissTerritoryId = 0u;
+        _activeDutyKey = null;
+        _hunt = null;
+        _activeStrategyId = string.Empty;
+        _lastActiveModule = null;
+        _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeWaymarks = null;
+        _activeStrategyRuntime = DutyStrategyRuntime.Default;
+        _activeDefaultArenaSpec = null;
+        _lastEncounterTimeOffsetSec = 0f;
+    }
+
     private void OnContentPackSnapshotChanged(ContentPackRuntimeSnapshot snapshot, ContentPackChangeReason reason)
     {
         if (_disposed)
             return;
 
+        ContentPackLocator.InvalidateCache();
         _contentPackResolver = null;
         _contentPackResolverInitialized = false;
         _catalogInitialized = false;
-        ClearActiveOverworldState();
 
         CancellationTokenSource? prevCts;
         PendingPrewarmCommit? staleCommit;
+        bool inEvaluateFrame;
         lock (_scriptSwapLock)
         {
             _failedOverworldKeys.Clear();
@@ -2611,17 +2649,23 @@ public sealed class EncounterHost : IDisposable
             _prewarmCts = null;
             staleCommit = _pendingPrewarmCommit;
             _pendingPrewarmCommit = null;
+            _pendingCatalogCommit = null;
+            Volatile.Write(ref _catalogPrewarmInFlight, 0);
             Volatile.Write(ref _prewarmingDutyKey, null);
             Volatile.Write(ref _prewarmingManifestTerritoryId, 0u);
             Volatile.Write(ref _prewarmTask, null);
-            if (_inEvaluateFrame)
+            inEvaluateFrame = _inEvaluateFrame;
+            if (inEvaluateFrame)
                 _pendingScriptClear = true;
         }
 
         CancelTokenSourceSafely(prevCts);
         staleCommit?.Loaded?.Dispose();
-        if (!_inEvaluateFrame)
+        if (!inEvaluateFrame)
+        {
+            ResetActiveDutyStateForReload();
             DisposeActiveScript();
+        }
     }
 
     private static bool IsValidDutyKey(string dutyKey)
