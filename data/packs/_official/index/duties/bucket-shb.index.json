@@ -443,14 +443,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d13paglthan/scripts",
-      "sha256": "0c8ec8f82408398162609f15a6ba13f93803346d928712ec9000da6a94ee078c",
+      "sha256": "57ef971b299dde279c793e83a8e4c7b90da05c5ee9b32e99d14af248f4e2d41d",
       "sourceId": "_official",
       "territoryId": 938,
       "scriptDirectory": "duties/d13paglthan/scripts",
       "files": [
         {
           "path": "duties/d13paglthan/scripts/D13paglthanEncounterScript.cs",
-          "sha256": "0941e66235b29b64fa94e0fe3b48bc207b9da1456db4f0778ccdfd98ee4858c7"
+          "sha256": "d6f0a9bb371a97a99da7f7a617fe2fb12d6c428704ff11a1834285e8dc2e069b"
         }
       ]
     },
@@ -964,14 +964,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t07diamondweapon/scripts",
-      "sha256": "da8adc9e2b8b0eabedd4b202422242c298afe166aebf19a4fe5f0c4ce94eb133",
+      "sha256": "f4a9efc6b92d2b375278de00df38b7ef2647e55b21fc6cb4694bb6561171f04d",
       "sourceId": "_official",
       "territoryId": 950,
       "scriptDirectory": "duties/t07diamondweapon/scripts",
       "files": [
         {
           "path": "duties/t07diamondweapon/scripts/T07diamondweaponEncounterScript.cs",
-          "sha256": "ce88f89474ac68f9622f4924ff7905ade8ca76d848f4de50fb64d824c9d7393b"
+          "sha256": "0d4fe4acd1f175ed103163b56c8d51d590dce0ff8e1e2e07fd349601802b4766"
         }
       ]
     },

@@ -435,4 +435,68 @@ public sealed class NavigationAndTopologyAuditTests
         Assert.Contains(findings, static f => f.Code == "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP" && f.DutyKey == "p7nagdistis");
         Assert.Contains(findings, static f => f.Code == "NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP" && f.DutyKey == "m4nwickedthunder");
     }
+
+    [Fact]
+    public void NavigationAuditCommand_ExtractClassFeatures_DistinguishesMapEffectInArenaModifier()
+    {
+        const string separatedSource = """
+            public sealed class M11sLikeModule : EncounterModule
+            {
+                private sealed class ArenaChangesComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void OnDirectorUpdate(in DirectorUpdateEvent directorUpdate)
+                    {
+                        Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, in splitArena);
+                    }
+                }
+
+                private sealed class MeteorainPortalsComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void OnMapEffect(in MapEffectEvent mapEffect)
+                    {
+                        _portalMask |= 1;
+                    }
+                }
+            }
+            """;
+
+        var sepFeatures = NavigationAuditCommand.ExtractClassFeatures(
+            "M11sLikeModule",
+            [new ScriptSource("M11sLike.cs", "M11sLike.cs", separatedSource)]);
+        Assert.True(sepFeatures.HasSetArenaModifier);
+        Assert.True(sepFeatures.UsesMapEffect);
+        Assert.False(sepFeatures.UsesMapEffectInArenaModifier);
+
+        var catalog = new List<ArenaCatalogEntry>
+        {
+            new("m11n", 1324u, "Raid", "M11nModule", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: false, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false),
+            new("m11s", 1325u, "Raid", "M11sLikeModule", 0, "Rect", 100f, 100f, 20f, 20f, 0f, 0, 0f,
+                HasSetArenaModifier: true, UsesComplexPolygon: false, UsesPlatformIsland: false, UsesMapEffect: true, HasPointAnchorGoal: false, HasMandatoryPointAnchor: false)
+        };
+        var map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["m11n"] = false,
+            ["m11s"] = sepFeatures.UsesMapEffectInArenaModifier
+        };
+        Assert.Empty(NavigationAuditCommand.CheckNormalSavageArenaParity(catalog, map));
+
+        const string coupledSource = """
+            public sealed class P10sLikeModule : EncounterModule
+            {
+                private sealed class BorderComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void OnMapEffect(in MapEffectEvent mapEffect)
+                    {
+                        Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, in bounds);
+                    }
+                }
+            }
+            """;
+
+        var coupledFeatures = NavigationAuditCommand.ExtractClassFeatures(
+            "P10sLikeModule",
+            [new ScriptSource("P10sLike.cs", "P10sLike.cs", coupledSource)]);
+        Assert.True(coupledFeatures.UsesMapEffectInArenaModifier);
+    }
 }

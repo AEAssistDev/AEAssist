@@ -23,6 +23,7 @@ internal readonly record struct ScriptClassFeatures(
     bool UsesAffordance,
     bool UsesReplaceWithIsland,
     bool UsesMapEffect,
+    bool UsesMapEffectInArenaModifier,
     bool HasPointAnchorGoal,
     bool HasMandatoryPointAnchor,
     bool HasTerrainHintKeyword);
@@ -298,6 +299,7 @@ internal static class NavigationAuditCommand
         };
 
         var catalogBag = new ConcurrentBag<ArenaCatalogEntry>();
+        var arenaMapEffectByDuty = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var scriptFindingBag = new ConcurrentBag<NavigationScriptFinding>();
         var compiledCount = 0;
         var cachedCount = 0;
@@ -376,12 +378,12 @@ internal static class NavigationAuditCommand
                         {
                             var mod = multi.GetBossModule(s);
                             var bounds = mod.DefaultBounds;
-                            EmitModuleEntryAndFindings(effectiveDutyKey, effectiveTerrId, contentType, mod, s, bounds, flowBossPts, trees, catalogBag, scriptFindingBag);
+                            EmitModuleEntryAndFindings(effectiveDutyKey, effectiveTerrId, contentType, mod, s, bounds, flowBossPts, trees, catalogBag, arenaMapEffectByDuty, scriptFindingBag);
                         }
                     }
                     else if (instance is EncounterModule singleMod)
                     {
-                        EmitModuleEntryAndFindings(effectiveDutyKey, effectiveTerrId, contentType, singleMod, 0, singleMod.DefaultBounds, flowBossPts, trees, catalogBag, scriptFindingBag);
+                        EmitModuleEntryAndFindings(effectiveDutyKey, effectiveTerrId, contentType, singleMod, 0, singleMod.DefaultBounds, flowBossPts, trees, catalogBag, arenaMapEffectByDuty, scriptFindingBag);
                     }
                 }
                 catch (Exception ex)
@@ -401,7 +403,7 @@ internal static class NavigationAuditCommand
             .ThenBy(static e => e.StageIndex)
             .ToList();
 
-        foreach (var parityFinding in CheckNormalSavageArenaParity(sortedCatalog))
+        foreach (var parityFinding in CheckNormalSavageArenaParity(sortedCatalog, arenaMapEffectByDuty))
             scriptFindingBag.Add(parityFinding);
 
         var sortedScriptFindings = scriptFindingBag
@@ -662,10 +664,13 @@ internal static class NavigationAuditCommand
         List<Vector3>? flowBossPts,
         (ScriptSource Source, SyntaxTree Tree)[] trees,
         ConcurrentBag<ArenaCatalogEntry> catalogBag,
+        ConcurrentDictionary<string, bool> arenaMapEffectByDuty,
         ConcurrentBag<NavigationScriptFinding> scriptFindingBag)
     {
         var moduleName = mod.GetType().Name;
         var features = ExtractClassFeatures(moduleName, trees);
+        if (features.UsesMapEffectInArenaModifier)
+            arenaMapEffectByDuty[dutyKey] = true;
 
         float? refFloorY = null;
         if (flowBossPts is { Count: > 0 } && bounds.Shape != ArenaShape.Unbounded)
@@ -930,7 +935,9 @@ internal static class NavigationAuditCommand
     }
 
     /// <summary>汇总同系列 Raid 普通/零式场地动态边界与 MapEffect 覆盖差异。</summary>
-    internal static List<NavigationScriptFinding> CheckNormalSavageArenaParity(IReadOnlyList<ArenaCatalogEntry> catalog)
+    internal static List<NavigationScriptFinding> CheckNormalSavageArenaParity(
+        IReadOnlyList<ArenaCatalogEntry> catalog,
+        IReadOnlyDictionary<string, bool>? arenaMapEffectByDuty = null)
     {
         var findings = new List<NavigationScriptFinding>();
         var groupedBySeries = new Dictionary<string, Dictionary<string, (uint TerritoryId, string ModuleName, bool IsSavage, bool AnyModifier, bool AnyModWithMapEffect)>>(StringComparer.OrdinalIgnoreCase);
@@ -954,7 +961,9 @@ internal static class NavigationAuditCommand
             }
 
             var hasMod = entry.HasSetArenaModifier;
-            var hasModMap = entry.HasSetArenaModifier && entry.UsesMapEffect;
+            var hasModMap = arenaMapEffectByDuty is not null
+                ? entry.HasSetArenaModifier && arenaMapEffectByDuty.TryGetValue(entry.DutyKey, out var flag) && flag
+                : entry.HasSetArenaModifier && entry.UsesMapEffect;
 
             if (byDuty.TryGetValue(entry.DutyKey, out var existing))
             {
@@ -1234,6 +1243,7 @@ internal static class NavigationAuditCommand
         var usesAffordance = false;
         var usesReplaceWithIsland = false;
         var usesMapEffect = false;
+        var usesMapEffectInArenaModifier = false;
         var hasPointAnchor = false;
         var hasMandatoryPointAnchor = false;
         var hasTerrainKeyword = false;
@@ -1318,6 +1328,53 @@ internal static class NavigationAuditCommand
 
             if (!hasTerrainKeyword && ContainsTerrainKeyword(scope.ToString()))
                 hasTerrainKeyword = true;
+
+            // 按每个类声明的直接成员（不跨嵌套类聚合）判断是否同一组件既改边界又处理 MapEffect。
+            var classDeclsInScope = scope is ClassDeclarationSyntax
+                ? scope.DescendantNodesAndSelf().OfType<ClassDeclarationSyntax>()
+                : scope.DescendantNodes().OfType<ClassDeclarationSyntax>();
+            foreach (var cls in classDeclsInScope)
+            {
+                var classModifiesArena = false;
+                var classUsesMapEffect = false;
+                foreach (var member in cls.Members)
+                {
+                    if (member is TypeDeclarationSyntax)
+                        continue;
+                    if (member is MethodDeclarationSyntax md && md.Identifier.Text is "OnMapEffect" or "OnLegacyMapEffect")
+                        classUsesMapEffect = true;
+                    if (!classModifiesArena)
+                    {
+                        var isWrapper = member is MethodDeclarationSyntax md2
+                            && md2.Identifier.Text is "SetArenaModifierSynced" or "ClearArenaModifierSynced";
+                        if (!isWrapper)
+                        {
+                            foreach (var inv in member.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+                            {
+                                var invName = GetInvokedMemberName(inv);
+                                if (invName is "SetArenaModifier" or "SetArenaModifierSynced")
+                                {
+                                    classModifiesArena = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!classUsesMapEffect)
+                    {
+                        foreach (var id in member.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                        {
+                            if (id.Identifier.Text == "TileGridMapEffectComponent")
+                            {
+                                classUsesMapEffect = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (classModifiesArena && classUsesMapEffect)
+                    usesMapEffectInArenaModifier = true;
+            }
         }
 
         return new ScriptClassFeatures(
@@ -1327,6 +1384,7 @@ internal static class NavigationAuditCommand
             UsesAffordance: usesAffordance,
             UsesReplaceWithIsland: usesReplaceWithIsland,
             UsesMapEffect: usesMapEffect,
+            UsesMapEffectInArenaModifier: usesMapEffectInArenaModifier,
             HasPointAnchorGoal: hasPointAnchor,
             HasMandatoryPointAnchor: hasMandatoryPointAnchor,
             HasTerrainHintKeyword: hasTerrainKeyword);
