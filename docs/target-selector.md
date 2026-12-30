@@ -99,3 +99,27 @@ ACR 通过 `.AoeTargeting((frame, context, targets) => decision)` 结合 `AEAssi
 - **玩家无法伤害指定目标**：说明为「对某的攻击无效」（英文 `ineffective against targets X`、`dealing of damage to X`）的玩家状态，按目标名或目标状态名排除对应目标（例如愤怒/悲叹、防护程序M/F）。
 
 解析只使用状态表的文本（客户端当前语言，已适配简中与英文）；读不到文本、语言不匹配或未命中任何说明句式时不会排除目标。限制随帧内状态实时变化，目标恢复可伤害后立即回到候选。
+
+## 外部 IPC 接口
+
+插件启动后自动注册以下 `AEAssist4.*` Dalamud IPC 端点，仅使用 BCL 基元类型（`bool`、`int`、`string`、`object?`），供外部插件查询运行状态与修改持久化配置。
+
+### 主动攻击 IPC
+
+| 通道名 | 签名 | 说明 |
+|---|---|---|
+| `AEAssist4.GetProactiveAttackEnabled` | `Func<bool>` | 返回主动攻击开关状态（卸载后返回 `false`） |
+| `AEAssist4.SetProactiveAttackEnabled` | `Action<bool>` | 设置主动攻击开关；值变化时保存配置并写入日志，不影响调度启停/暂停状态 |
+| `AEAssist4.GetProactiveAttackState` | `Func<string>` | 返回 JSON 对象（卸载后返回 `"{}"`）：`enabled`、`autorotationActive`、`isEnabled`、`isPaused`、`isStopped`、`isActive`（`enabled && autorotationActive`） |
+
+### 目标选择器 IPC
+
+| 通道名 | 签名 | 说明 |
+|---|---|---|
+| `AEAssist4.GetTargetSelectorEnabled` | `Func<bool>` | 返回自动选敌总开关状态（卸载后返回 `false`） |
+| `AEAssist4.SetTargetSelectorEnabled` | `Action<bool>` | 设置自动选敌总开关；值变化时保存配置并令 150 ms 评估节流立即失效 |
+| `AEAssist4.GetTargetSelectorPriority` | `Func<int>` | 返回归一后的固定选敌优先级（`0=Nearest`、`1=HighestMaxHp`、`2=LowestMaxHp`、`3=HighestCurrentHp`、`4=LowestCurrentHp`；非法值归一为 `0`） |
+| `AEAssist4.SetTargetSelectorPriority` | `Func<int, bool>` | 校验整数是否属于 `0–4`；非法或卸载后返回 `false` 且不修改配置，合法返回 `true`（变更时保存配置并失效节流） |
+| `AEAssist4.GetTargetSelectorConfig` | `Func<string>` | 返回包含全部 9 个可写配置字段的 JSON 对象（可直接回传 `SetTargetSelectorConfig`）：`enabled`、`disableOnDeath`、`prioritizeAttackMarkers`、`excludeIgnoreMarkedTargets`、`excludeTrainingDummies`、`allowUnengagedInDeepDungeon`、`keepCurrentTarget`、`attackEnemiesWhileTargetingAlly`、`priority`（`int` 0–4） |
+| `AEAssist4.SetTargetSelectorConfig` | `Func<string, bool>` | 接收 JSON 对象执行局部更新（Merge Patch），键名大小写不敏感；`priority` 同时支持整数 `0–4` 与枚举名字符串（忽略 `_`/`-` 且大小写不敏感，如 `"Nearest"`、`"near"`、`"highest_max_hp"`）。先全量校验所有键名、类型与值范围，任一非法（含未知键）或卸载后返回 `false` 且原子不改写任何字段、不落盘；合法且有变化时一次性保存配置并失效节流，空对象 `{}` 或全部同值时幂等返回 `true` 不重复写盘 |
+| `AEAssist4.GetTargetSelectorState` | `Func<string>` | 返回运行状态与嵌套 `config` 对象的 JSON：`enabled`、`isActive`（`enabled && !isSuspended`）、`isSuspended`（`isExternalSuspended \|\| isTimelineSuspended`）、`isExternalSuspended`、`isTimelineSuspended`、`activeScene`（`"None"`/`"Fixed"`/`"Fate"`/`"Hunt"`/`"DeepDungeon"`/`"Field"`）、`automaticTargetObjectId`、`virtualAttackTargetObjectId`、`lastSelectionIsVirtualTarget`、`lastSwitchTriggeredByDutyRule`、`lastSwitchDutyRuleNameKey`、`priority`、`priorityName`、`timelinePriorityOverride`、`config` |
