@@ -18,6 +18,7 @@ public sealed class SageCombatRunTests
 {
     private const ulong Enemy = 10;
     private const ulong FirstAlly = 20;
+    private static readonly StatusIndex TwoMatchingStatuses = new(new[] { 1 }, new[] { 1, -1 }, 0);
 
     [Theory]
     [InlineData(1, 24283u, 0u)]
@@ -130,7 +131,7 @@ public sealed class SageCombatRunTests
                 new SageGauge(1, 0, false, 15_000), canSubmitGcd: false, canSubmitOgcd: true,
                 onCooldownActionKeys: ["psyche", "rhizomata"]) with
             {
-                StatusIndex = indexed ? new StatusIndex(new[] { 1 }, new[] { 1, -1 }, 0) : default
+                StatusIndex = indexed ? TwoMatchingStatuses : default
             };
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var decision = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
