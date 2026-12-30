@@ -1,0 +1,346 @@
+using System.Numerics;
+using AEAssist4.DutyDataGen;
+using AEAssist4.DutyDataGen.Lumina;
+using AEAssist4.Scripting;
+using Xunit;
+
+namespace AEAssist4.DutyDataGen.Tests;
+
+/// <summary>
+/// 离线寻路与动态地形体检工具的零 sqpack 合成单元测试。
+/// </summary>
+public sealed class NavigationAndTopologyAuditTests
+{
+    private static void AddQuad(List<CollisionTriangle> tris, float x0, float x1, float z0, float z1, float y, bool isDynamicSgb = false, int sourceId = 0)
+    {
+        var a = new Vector3(x0, y, z0);
+        var b = new Vector3(x0, y, z1);
+        var c = new Vector3(x1, y, z1);
+        var d = new Vector3(x1, y, z0);
+        var n = Vector3.UnitY;
+        tris.Add(new CollisionTriangle(a, b, c, n, 0u, false, isDynamicSgb, sourceId));
+        tris.Add(new CollisionTriangle(a, c, d, n, 0u, false, isDynamicSgb, sourceId));
+    }
+
+    private static void AddWall(List<CollisionTriangle> tris, float x0, float x1, float z, float y0, float y1, int sourceId = 0)
+    {
+        var a = new Vector3(x0, y0, z);
+        var b = new Vector3(x1, y0, z);
+        var c = new Vector3(x1, y1, z);
+        var d = new Vector3(x0, y1, z);
+        var n = Vector3.UnitZ;
+        tris.Add(new CollisionTriangle(a, b, c, n, 0u, false, false, sourceId));
+        tris.Add(new CollisionTriangle(a, c, d, n, 0u, false, false, sourceId));
+    }
+
+    [Fact]
+    public void AnalyzeSegmentProfile_DetectsWaterfallCliffAndFlatBufferBeforeDrop()
+    {
+        var tris = new List<CollisionTriangle>();
+        // 上层平台 Z in [0, 6], Y = 0
+        AddQuad(tris, -4f, 4f, 0f, 6f, 0f);
+        // 中层平台 Z in [6, 10], Y = -18 (18y 垂直断崖)
+        AddQuad(tris, -4f, 4f, 6f, 10f, -18f);
+        // 底层平台 Z in [10, 16], Y = -48 (30y 垂直断崖)
+        AddQuad(tris, -4f, 4f, 10f, 16f, -48f);
+
+        var world = new SpatialCollisionWorld(tris, ["waterfall"]);
+        var prof = world.AnalyzeSegmentProfile(new Vector3(0f, 0f, 1f), new Vector3(0f, -18f, 9f));
+
+        Assert.True(prof.MaxStepDropY >= 17.5f, $"Expected >=17.5y step drop, got {prof.MaxStepDropY:F2}");
+        Assert.NotNull(prof.DistanceToFirstDropEdgeYalms);
+        Assert.InRange(prof.DistanceToFirstDropEdgeYalms!.Value, 3.0f, 6.0f);
+    }
+
+    [Fact]
+    public void AnalyzeSegmentProfile_DetectsStaticWallOnDirectWalk()
+    {
+        var tris = new List<CollisionTriangle>();
+        AddQuad(tris, -5f, 5f, 0f, 20f, 0f);
+        // 放置横跨通道的 PushPlayerOut 静态盒
+        var localToWorld = PcbCollisionParser.BuildTransformMatrix(new Vector3(0f, 1f, 10f), Vector3.Zero, new Vector3(4f, 4f, 3f));
+        Assert.True(Matrix4x4.Invert(localToWorld, out var worldToLocal));
+        var boxes = new List<CollisionBoxVolume>
+        {
+            new("lgb", "default", "static_blocker", 1u, "Box", PushPlayerOut: true, Enabled: true, IsControllableSgb: false,
+                WorldCenter: new Vector3(0f, 1f, 10f), Scale: new Vector3(4f, 4f, 3f), WorldToLocal: worldToLocal)
+        };
+
+        var world = new SpatialCollisionWorld(tris, ["floor"], boxes);
+        var prof = world.AnalyzeSegmentProfile(new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, 19f));
+
+        Assert.True(prof.HasStaticWallBlock);
+        Assert.Contains("static_blocker", prof.WallBlockSource, StringComparison.Ordinal);
+
+        // 也验证纯三角面厚实陡墙阻挡（连续跨越多个采样点）
+        var wallTris = new List<CollisionTriangle>();
+        AddQuad(wallTris, -5f, 5f, 0f, 20f, 0f);
+        AddWall(wallTris, -4f, 4f, 8.0f, 0f, 3f);
+        AddWall(wallTris, -4f, 4f, 8.6f, 0f, 3f);
+        AddWall(wallTris, -4f, 4f, 9.2f, 0f, 3f);
+        AddWall(wallTris, -4f, 4f, 9.8f, 0f, 3f);
+        var wallWorld = new SpatialCollisionWorld(wallTris, ["wall"]);
+        var wallProf = wallWorld.AnalyzeSegmentProfile(new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, 19f));
+        Assert.True(wallProf.HasStaticWallBlock);
+
+        // 验证无墙平地直走段不会因 MinWallDistYalms == -1f 误报阻挡
+        var openTris = new List<CollisionTriangle>();
+        AddQuad(openTris, -10f, 10f, 0f, 20f, 0f);
+        var openWorld = new SpatialCollisionWorld(openTris, ["open"]);
+        var openProf = openWorld.AnalyzeSegmentProfile(new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, 19f));
+        Assert.False(openProf.HasStaticWallBlock);
+    }
+
+    [Fact]
+    public void AuditArenaInWorld_DetectsNarrowBridgeBetweenTwoPlatforms()
+    {
+        var tris = new List<CollisionTriangle>();
+        // 南平台 Z in [-20, -6], X in [-12, 12]
+        AddQuad(tris, -12f, 12f, -20f, -6f, 0f);
+        // 北平台 Z in [6, 20], X in [-12, 12]
+        AddQuad(tris, -12f, 12f, 6f, 20f, 0f);
+        // 中间 1.0y 宽独木桥 X in [-0.5, 0.5], Z in [-6, 6]
+        AddQuad(tris, -0.5f, 0.5f, -6f, 6f, 0f);
+
+        var world = new SpatialCollisionWorld(tris, ["bridge"]);
+        var baseItem = new ArenaCatalogItem(
+            DutyKey: "synth_bridge",
+            TerritoryId: 999u,
+            ContentType: "Dungeon",
+            ModuleName: "SynthBridgeBoss",
+            StageIndex: 2,
+            Shape: "Circle",
+            CenterX: 0f,
+            CenterZ: 0f,
+            HalfWidthOrRadius: 20f,
+            HalfLength: 0f,
+            RotationRad: 0f,
+            CutoutCount: 0,
+            ReferenceFloorY: 0f,
+            HasSetArenaModifier: false,
+            UsesComplexPolygon: false,
+            UsesPlatformIsland: false,
+            UsesMapEffect: false,
+            HasPointAnchorGoal: true,
+            HasMandatoryPointAnchor: true);
+
+        var unguarded = ArenaTopologyAuditor.AuditArenaInWorld(baseItem, world);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", unguarded.Flags);
+        Assert.Equal("HighRisk", unguarded.Severity);
+
+        var guarded = ArenaTopologyAuditor.AuditArenaInWorld(baseItem with { HasSetArenaModifier = true }, world);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", guarded.Flags);
+        Assert.Equal("CoveredByScript", guarded.Severity);
+    }
+
+    [Fact]
+    public void AuditArenaInWorld_DetectsCenterVoidHoleAndDynamicSgbFloor_AndFlatArenaIsOk()
+    {
+        // 1. 中心大坑（外环 18x18 去掉中心 8x8）
+        var holeTris = new List<CollisionTriangle>();
+        AddQuad(holeTris, -18f, 18f, -18f, -6f, 0f);
+        AddQuad(holeTris, -18f, 18f, 6f, 18f, 0f);
+        AddQuad(holeTris, -18f, -6f, -6f, 6f, 0f);
+        AddQuad(holeTris, 6f, 18f, -6f, 6f, 0f);
+        var holeWorld = new SpatialCollisionWorld(holeTris, ["hole"]);
+
+        var item = new ArenaCatalogItem(
+            "synth_arena", 1000u, "Trial", "SynthBoss", 0, "Rect",
+            0f, 0f, 18f, 18f, 0f, 0, 0f,
+            false, false, false, false, false, false);
+
+        var holeRes = ArenaTopologyAuditor.AuditArenaInWorld(item, holeWorld);
+        Assert.Contains("ArenaVoidHole", holeRes.Flags);
+        Assert.Equal("HighRisk", holeRes.Severity);
+
+        // 2. 动态 SGB 地板
+        var dynTris = new List<CollisionTriangle>();
+        AddQuad(dynTris, -18f, 18f, -18f, 18f, 0f, isDynamicSgb: true);
+        var dynWorld = new SpatialCollisionWorld(dynTris, ["dyn"]);
+        var dynRes = ArenaTopologyAuditor.AuditArenaInWorld(item, dynWorld);
+        Assert.Contains("ArenaDynamicSgbFloor", dynRes.Flags);
+        Assert.Equal("HighRisk", dynRes.Severity);
+
+        // 3. 完整平地圆台
+        var flatTris = new List<CollisionTriangle>();
+        AddQuad(flatTris, -25f, 25f, -25f, 25f, 0f);
+        var flatWorld = new SpatialCollisionWorld(flatTris, ["flat"]);
+        var flatRes = ArenaTopologyAuditor.AuditArenaInWorld(item with { Shape = "Circle", HalfWidthOrRadius = 18f, HalfLength = 0f }, flatWorld);
+        Assert.Empty(flatRes.Flags);
+        Assert.Equal("Ok", flatRes.Severity);
+    }
+
+    [Fact]
+    public void AuditArenaInWorld_CustomDiffAndDynamicCoverOverNarrowBridge_Detected()
+    {
+        var tris = new List<CollisionTriangle>();
+        // 静态底层：南北平台 + 1.0y 独木桥
+        AddQuad(tris, -12f, 12f, -20f, -6f, 0f, isDynamicSgb: false);
+        AddQuad(tris, -12f, 12f, 6f, 20f, 0f, isDynamicSgb: false);
+        AddQuad(tris, -0.5f, 0.5f, -6f, 6f, 0f, isDynamicSgb: false);
+        // 动态 SGB 盖板：把中间深渊填平（Y=0.1）
+        AddQuad(tris, -12f, 12f, -6f, 6f, 0.1f, isDynamicSgb: true);
+
+        var world = new SpatialCollisionWorld(tris, ["bridge_with_cover"]);
+        var customDiffItem = new ArenaCatalogItem(
+            DutyKey: "synth_customdiff",
+            TerritoryId: 1002u,
+            ContentType: "Dungeon",
+            ModuleName: "SynthCustomDiffBoss",
+            StageIndex: 2,
+            Shape: "CustomDiff",
+            CenterX: 0f,
+            CenterZ: 0f,
+            HalfWidthOrRadius: 20f,
+            HalfLength: 0f,
+            RotationRad: 0f,
+            CutoutCount: 1,
+            ReferenceFloorY: 0f,
+            HasSetArenaModifier: false,
+            UsesComplexPolygon: false,
+            UsesPlatformIsland: false,
+            UsesMapEffect: false,
+            HasPointAnchorGoal: true,
+            HasMandatoryPointAnchor: true);
+
+        var unguarded = ArenaTopologyAuditor.AuditArenaInWorld(customDiffItem, world);
+        Assert.Contains("ArenaDynamicSgbFloor", unguarded.Flags);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", unguarded.Flags);
+        Assert.Equal("HighRisk", unguarded.Severity);
+
+        var guarded = ArenaTopologyAuditor.AuditArenaInWorld(
+            customDiffItem with { HasSetArenaModifier = true, UsesComplexPolygon = true },
+            world);
+        Assert.Contains("ArenaDynamicSgbFloor", guarded.Flags);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", guarded.Flags);
+        Assert.Equal("CoveredByScript", guarded.Severity);
+    }
+
+    [Fact]
+    public void AuditArenaInWorld_TerrainNarrowBridgeCoveredByBgPart_Detected()
+    {
+        var tris = new List<CollisionTriangle>();
+        // 地形底盘 tr1312.pcb（sourceId=0）：南北平台 + 1.0y 独木桥
+        AddQuad(tris, -14f, 14f, -20f, -6f, 0f, isDynamicSgb: false, sourceId: 0);
+        AddQuad(tris, -14f, 14f, 6f, 20f, 0f, isDynamicSgb: false, sourceId: 0);
+        AddQuad(tris, -0.5f, 0.5f, -6f, 6f, 0f, isDynamicSgb: false, sourceId: 0);
+        // 同高度 bgparts 盖板 n4d2_a3_stc59.pcb（sourceId=1）：填平中间深渊
+        AddQuad(tris, -14f, 14f, -6f, 6f, 0.02f, isDynamicSgb: false, sourceId: 1);
+
+        var world = new SpatialCollisionWorld(tris, ["tr1312.pcb", "n4d2_a3_stc59.pcb"]);
+        var item = new ArenaCatalogItem(
+            DutyKey: "synth_bgpart_cover",
+            TerritoryId: 1003u,
+            ContentType: "Dungeon",
+            ModuleName: "SynthBgPartCoverBoss",
+            StageIndex: 2,
+            Shape: "CustomDiff",
+            CenterX: 0f,
+            CenterZ: 0f,
+            HalfWidthOrRadius: 20f,
+            HalfLength: 0f,
+            RotationRad: 0f,
+            CutoutCount: 1,
+            ReferenceFloorY: 0f,
+            HasSetArenaModifier: false,
+            UsesComplexPolygon: false,
+            UsesPlatformIsland: false,
+            UsesMapEffect: false,
+            HasPointAnchorGoal: true,
+            HasMandatoryPointAnchor: true);
+
+        var unguarded = ArenaTopologyAuditor.AuditArenaInWorld(item, world);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", unguarded.Flags);
+        Assert.Contains("ArenaBgPartCoverOverVoid", unguarded.Flags);
+        Assert.Equal("HighRisk", unguarded.Severity);
+
+        var guarded = ArenaTopologyAuditor.AuditArenaInWorld(
+            item with { HasSetArenaModifier = true, UsesComplexPolygon = true },
+            world);
+        Assert.Contains("ArenaNarrowBridgeOrSplit", guarded.Flags);
+        Assert.Contains("ArenaBgPartCoverOverVoid", guarded.Flags);
+        Assert.Equal("CoveredByScript", guarded.Severity);
+    }
+
+    [Fact]
+    public void NavigationAuditCommand_RoslynRules_FlagSingleCastRecoveryAndTightPointAnchor()
+    {
+        const string buggySource = """
+            public sealed class BuggyBossModule : EncounterModule
+            {
+                private sealed class RiskyComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void OnCastStarted(in CastEvent cast)
+                    {
+                        Module.SetArenaModifier(1, 10, ArenaModifierOp.ReplaceOuter, customArena);
+                    }
+
+                    public override void OnCastFinished(in CastEvent cast)
+                    {
+                        Module.SetArenaModifier(1, 10, ArenaModifierOp.ReplaceOuter, DefaultArena);
+                    }
+
+                    public override void AddAIHints(in EncounterWorldView world, IMechanicSink sink)
+                    {
+                        sink.SubmitGoal(new GoalHintSpec
+                        {
+                            Kind = GoalHintKind.PointAnchor,
+                            TargetXZ = wp,
+                            RadiusYalms = 0.10f,
+                            DeadbandYalms = 0.10f,
+                            IsMandatory = true
+                        });
+                    }
+                }
+            }
+            """;
+
+        var buggyFindings = NavigationAuditCommand.AnalyzeScriptSources("synth_duty", 1001u, [new ScriptSource("Buggy.cs", "Buggy.cs", buggySource)]);
+        Assert.Contains(buggyFindings, static f => f.Code == "NAV_ARENA_MODIFIER_SINGLE_CAST_RECOVERY");
+        Assert.Contains(buggyFindings, static f => f.Code == "NAV_TIGHT_POINT_ANCHOR_MISSING_EXACT");
+
+        const string fixedSource = """
+            public sealed class FixedBossModule : EncounterModule
+            {
+                private sealed class SafeComponent(EncounterModule module) : EncounterComponent(module)
+                {
+                    public override void OnCastStarted(in CastEvent cast)
+                    {
+                        Module.SetArenaModifier(1, 10, ArenaModifierOp.ReplaceOuter, customArena);
+                    }
+
+                    public override void Update(in EncounterWorldView world)
+                    {
+                        Deactivate();
+                    }
+
+                    public override void OnCastFinished(in CastEvent cast)
+                    {
+                        Deactivate();
+                    }
+
+                    private void Deactivate()
+                    {
+                        Module.SetArenaModifier(1, 10, ArenaModifierOp.ReplaceOuter, DefaultArena);
+                    }
+
+                    public override void AddAIHints(in EncounterWorldView world, IMechanicSink sink)
+                    {
+                        sink.SubmitGoal(new GoalHintSpec
+                        {
+                            Kind = GoalHintKind.PointAnchor,
+                            TargetXZ = wp,
+                            RadiusYalms = 0.10f,
+                            DeadbandYalms = 0.10f,
+                            RequiresExactOccupancy = true,
+                            IsMandatory = true
+                        });
+                    }
+                }
+            }
+            """;
+
+        var fixedFindings = NavigationAuditCommand.AnalyzeScriptSources("synth_duty", 1001u, [new ScriptSource("Fixed.cs", "Fixed.cs", fixedSource)]);
+        Assert.Empty(fixedFindings);
+    }
+}
