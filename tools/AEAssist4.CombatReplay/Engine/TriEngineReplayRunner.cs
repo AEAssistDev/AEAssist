@@ -30,12 +30,15 @@ namespace AEAssist4.CombatReplay.Engine;
 /// 通过 <see cref="CoreEntry.Initialize(IServiceCollection, Action{IServiceCollection}?)"/> 驱动单一宿主 DI 实例
 /// （<see cref="MechanicsCoordinator"/>、<see cref="EncounterHost"/>、<see cref="MechanicsWorldHintsChannel"/>、
 /// <see cref="TimelineSessionCoordinator"/> 与 <see cref="CombatRoutineService"/>），
+/// 将每帧 Boss 事件通过 <see cref="ReplayCombatEventCapture"/> 同步投递至同一 <see cref="CombatFrame"/>，
 /// 直接复用 <see cref="DeterministicDelayedTacticalExecutor"/> 与 <see cref="ClientPositionPacketQuantizer"/>，
 /// 彻底消灭双份脑裂与假几何。
 /// </summary>
 public sealed class TriEngineReplayRunner
 {
     private const long BaseSimTimeMs = 0L;
+    // Keep replay events separate from player actions (1) and simulated world events (2).
+    private const ushort ReplayCaptureSourceOrdinal = 4;
     private const float SprintDurationSec = 10.0f;
     private const float SprintCooldownSec = 60.0f;
     private static readonly PropertyInfo? PerceptionSinkProperty =
@@ -655,7 +658,6 @@ public sealed class TriEngineReplayRunner
 
                 // (a) 收集外生事件并应用下行延迟 + 确定性抖动（落实 DownlinkLatencyMs 与 ServerTickJitterMaxMs）。
                 frameActionEffects.Clear();
-                ushort ordinal = 0;
 
                 while (eventCursor < timeline.Events.Count && timeline.Events[eventCursor].AtMs <= elapsedMs)
                 {
@@ -685,7 +687,7 @@ public sealed class TriEngineReplayRunner
                                     insertAt--;
                                 castList.Insert(insertAt, entry);
                                 bossTrackBars.Add(new GanttBarItem(te.AtMs, te.AtMs + dur, te.Label ?? $"Cast {te.ActionId}", te.ActionId, "boss-cast"));
-                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastStarted, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId)
+                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastStarted, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId)
                                 {
                                     EffectPositionYalms = castLocXZ is { } cl ? new Vector3(cl.X, 0f, cl.Y) : null,
                                     TargetsLocalPlayer = tgtObjId == selfObjectId,
@@ -751,7 +753,7 @@ public sealed class TriEngineReplayRunner
                                     frameActionEffects.Add(te);
                                 }
                                 Vector3? effectPos = te.X.HasValue && te.Z.HasValue ? new Vector3(te.X.Value, 0f, te.Z.Value) : null;
-                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.ActionEffect, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)
+                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.ActionEffect, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)
                                 {
                                     EffectPositionYalms = effectPos,
                                     TargetsLocalPlayer = tgtObjId == selfObjectId,
@@ -789,7 +791,7 @@ public sealed class TriEngineReplayRunner
                                         activeCasts.Remove(srcObjId);
                                 }
                                 Vector3? finishPos = te.X.HasValue && te.Z.HasValue ? new Vector3(te.X.Value, 0f, te.Z.Value) : null;
-                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastFinished, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)
+                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastFinished, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)
                                 {
                                     EffectPositionYalms = finishPos,
                                     TargetsLocalPlayer = tgtObjId == selfObjectId,
@@ -813,7 +815,7 @@ public sealed class TriEngineReplayRunner
                                     if (castList.Count == 0)
                                         activeCasts.Remove(srcObjId);
                                 }
-                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastCancelled, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                                downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastCancelled, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             }
                             break;
 
@@ -823,14 +825,14 @@ public sealed class TriEngineReplayRunner
                             var stStacks = (byte)Math.Clamp(te.AuxValue, 1u, 255u);
                             activeStatuses[(stTarget, te.ActionId)] = (srcObjId, te.ActionId, te.AtMs + stDur, stStacks, te.ExtraParam);
                             world.ApplyNpcStatus(stTarget, te.ActionId, srcObjId, stDur, stStacks, extraParam: te.ExtraParam);
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.StatusApplied, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, stTarget, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.StatusApplied, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, stTarget, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.StatusRemoved:
                             var rmTarget = tgtObjId ?? srcObjId;
                             activeStatuses.Remove((rmTarget, te.ActionId));
                             world.RemoveNpcStatus(rmTarget, te.ActionId);
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.StatusRemoved, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, rmTarget)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.StatusRemoved, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, rmTarget)));
                             break;
 
                         case ReplayTimelineEventKind.Headmarker:
@@ -839,39 +841,40 @@ public sealed class TriEngineReplayRunner
                             if (te.ActionId == 0 || !actorById.TryGetValue(markerTargetId, out var markerTarget)
                                 || markerTarget.ObjectId == 0 || !markerTarget.IsPresentAt(te.AtMs))
                                 break;
-                            var markerSourceId = actorById.TryGetValue(te.SourceActorId, out var markerSource) && markerSource.IsPresentAt(te.AtMs)
-                                ? markerSource.ObjectId : 0UL;
+                            var markerSourceId = actorById.TryGetValue(te.SourceActorId, out var markerSource)
+                                && markerSource.ObjectId != 0 && markerSource.IsPresentAt(te.AtMs)
+                                ? markerSource.ObjectId : markerTarget.ObjectId;
                             downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(
-                                CombatEventKind.Headmarker, markerSourceId, te.ActionId, simNowMs, ++ordinal, seq, markerTarget.ObjectId, AuxiliaryValue: te.AuxValue)));
+                                CombatEventKind.Headmarker, markerSourceId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, markerTarget.ObjectId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.Tether:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.Tether, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.Tether, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.TetherBroken:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.TetherBroken, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.TetherBroken, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.NpcYell:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.NpcYell, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.NpcYell, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.PlayActionTimeline:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.PlayActionTimeline, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.PlayActionTimeline, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.EventObjectState:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventObjectState, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventObjectState, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.EventObjectAnimation:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventObjectAnimation, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventObjectAnimation, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.EventVfx:
                             var vfxTarget = tgtObjId ?? srcObjId;
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventVfx, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, vfxTarget, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.EventVfx, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, vfxTarget, AuxiliaryValue: te.AuxValue)));
                             extendedDownlinkQueue.Add((deliverAtMs, seq, new ExtendedCombatEvent(
                                 ExtendedCombatEventKind.TargetVfx,
                                 srcObjId,
@@ -882,7 +885,7 @@ public sealed class TriEngineReplayRunner
                             break;
 
                         case ReplayTimelineEventKind.DirectorUpdate:
-                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.DirectorUpdate, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, AuxiliaryValue: te.AuxValue)));
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.DirectorUpdate, srcObjId, te.ActionId, simNowMs, ReplayCaptureSourceOrdinal, seq, AuxiliaryValue: te.AuxValue)));
                             extendedDownlinkQueue.Add((deliverAtMs, seq, new ExtendedCombatEvent(
                                 ExtendedCombatEventKind.DirectorUpdate,
                                 srcObjId,
@@ -897,7 +900,7 @@ public sealed class TriEngineReplayRunner
                                 srcObjId,
                                 te.MapEffectState != 0u ? te.MapEffectState : te.ActionId,
                                 simNowMs,
-                                ++ordinal,
+                                ReplayCaptureSourceOrdinal,
                                 seq,
                                 AuxiliaryValue: te.MapEffectIndex)));
                             break;
@@ -908,7 +911,7 @@ public sealed class TriEngineReplayRunner
                                 srcObjId,
                                 te.MapEffectState != 0u ? te.MapEffectState : te.ActionId,
                                 simNowMs,
-                                ++ordinal,
+                                ReplayCaptureSourceOrdinal,
                                 seq,
                                 AuxiliaryValue: te.MapEffectIndex != 0 ? te.MapEffectIndex : te.AuxValue)));
                             break;
@@ -943,14 +946,8 @@ public sealed class TriEngineReplayRunner
                 if (frameEventsBuf.Count > 1)
                     frameEventsBuf.Sort(static (a, b) => a.SourceSequence.CompareTo(b.SourceSequence));
 
-                foreach (var ev in frameEventsBuf)
-                {
-                    // The generic sensor also reads world events. Queuing markers in both paths would replay them.
-                    if (ev.Kind == CombatEventKind.Headmarker)
-                        world.EmitHeadmarker(ev.TargetObjectId ?? ev.ActorObjectId, ev.ActionId, ev.ActorObjectId, ev.AuxiliaryValue);
-                    else
-                        eventCapture.EnqueueFrameEvent(ev);
-                }
+                if (frameEventsBuf.Count > 0)
+                    eventCapture.EnqueueFrameEvents(frameEventsBuf);
 
                 frameExtendedBuf.Clear();
                 var extWriteIdx = 0;

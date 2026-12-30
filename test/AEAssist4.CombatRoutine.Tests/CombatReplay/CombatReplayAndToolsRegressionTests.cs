@@ -282,7 +282,7 @@ public sealed class CombatReplayAndToolsRegressionTests
     {
         const long markerMs = 9_000;
         const long downlinkMs = 500;
-        // Put the marker past the generic sensor's preview of pending events.
+        // Exercise a scripted marker after several frames of ordinary events.
         var events = Enumerable.Range(1, 80).Select(i => new ReplayTimelineEvent
         {
             Sequence = i, AtMs = i * 100L, Kind = ReplayTimelineEventKind.ActionEffect,
@@ -294,7 +294,7 @@ public sealed class CombatReplayAndToolsRegressionTests
             SourceActorId = sourceId, TargetActorId = targetId, ActionId = 543,
         });
 
-        var report = RunTenderValleyReplay(events, markerMs + 4_500, downlinkMs);
+        var report = RunHeadmarkerReplay(events, markerMs + 4_500, downlinkMs);
 
         Assert.DoesNotContain(report.Frames, f => f.AtMs < markerMs + downlinkMs && f.MoveTargetX.HasValue);
         var last = report.Frames[^1];
@@ -304,7 +304,7 @@ public sealed class CombatReplayAndToolsRegressionTests
     [Fact]
     public void TriEngineReplayRunnerDoesNotRefreshSpreadForUnknownTarget()
     {
-        var report = RunTenderValleyReplay(
+        var report = RunHeadmarkerReplay(
         [
             new ReplayTimelineEvent
             {
@@ -323,16 +323,58 @@ public sealed class CombatReplayAndToolsRegressionTests
 
         Assert.DoesNotContain(report.Frames, f => f.AtMs < 1_000 && HasAllySpread(f));
         Assert.Contains(report.Frames, f => f.AtMs >= 1_000 && f.AtMs < 4_000 && HasAllySpread(f));
-        Assert.DoesNotContain(report.Frames, f => f.AtMs >= 7_000 && HasAllySpread(f));
+        // The 5.1 s spread expires at 5.6 s even though the marker arrives 500 ms late.
+        Assert.Contains(report.Frames, f => f.AtMs is >= 5_250 and <= 5_500 && HasAllySpread(f));
+        Assert.DoesNotContain(report.Frames, f => f.AtMs >= 5_850 && HasAllySpread(f));
     }
 
-    private static TriEngineReplayReport RunTenderValleyReplay(IReadOnlyList<ReplayTimelineEvent> events, long durationMs, long downlinkMs)
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(350L)]
+    public void TriEngineReplayRunnerKeepsGenericSpreadAfterMultipleEffectsInOneTick(long jitterMs)
     {
-        const string duty = "d07tendervalley";
+        // With 350 ms of jitter, the fourth event reaches the client before the marker.
+        var report = RunHeadmarkerReplay(
+        [
+            new ReplayTimelineEvent
+            {
+                Sequence = 1, AtMs = 100, Kind = ReplayTimelineEventKind.ActionEffect,
+                SourceActorId = 100, TargetActorId = 1, ActionId = 7,
+            },
+            new ReplayTimelineEvent
+            {
+                Sequence = 2, AtMs = 100, Kind = ReplayTimelineEventKind.ActionEffect,
+                SourceActorId = 100, TargetActorId = 2, ActionId = 7,
+            },
+            new ReplayTimelineEvent
+            {
+                Sequence = 3, AtMs = 500, Kind = ReplayTimelineEventKind.Headmarker,
+                SourceActorId = 100, TargetActorId = 2, ActionId = 139,
+            },
+            new ReplayTimelineEvent
+            {
+                Sequence = 4, AtMs = 550, Kind = ReplayTimelineEventKind.ActionEffect,
+                SourceActorId = 100, TargetActorId = 1, ActionId = 7,
+            },
+        ], durationMs: 2_000, downlinkMs: 500, useTenderValley: false, jitterMs: jitterMs);
+
+        static bool HasGenericSpread(TriReplayFrameSnapshot frame) =>
+            frame.Hazards.Any(h => h.Kind == "Circle" && h.X == -120f && h.Z == -554f && h.Param1 == 5f);
+
+        var arrivalMs = 1_000 + ClientPositionPacketQuantizer.ComputeDeterministicJitterMs(139, 3, jitterMs);
+        Assert.DoesNotContain(report.Frames, f => f.AtMs < arrivalMs && HasGenericSpread(f));
+        Assert.Contains(report.Frames, f => f.AtMs >= arrivalMs && HasGenericSpread(f));
+    }
+
+    private static TriEngineReplayReport RunHeadmarkerReplay(
+        IReadOnlyList<ReplayTimelineEvent> events, long durationMs, long downlinkMs,
+        bool useTenderValley = true, long jitterMs = 0)
+    {
+        var duty = useTenderValley ? "d07tendervalley" : "unknown";
         var timeline = new ReplayFightTimeline
         {
-            FightKey = "tender-valley-headmarker",
-            TerritoryId = 1203,
+            FightKey = "headmarker",
+            TerritoryId = useTenderValley ? 1203u : 99999u,
             DurationMs = durationMs,
             Actors =
             [
@@ -350,7 +392,7 @@ public sealed class CombatReplayAndToolsRegressionTests
                 },
                 new ReplayActorTrack
                 {
-                    ActorId = 100, ObjectId = 0x4000_0001, Kind = ReplayEntityKind.Boss, DataId = 0x4164,
+                    ActorId = 100, ObjectId = 0x4000_0001, Kind = ReplayEntityKind.Boss, DataId = useTenderValley ? 0x4164u : 0u,
                     Waypoints = [new ReplayActorWaypoint(0, -130, -554, 0)],
                 },
             ],
@@ -367,7 +409,7 @@ public sealed class CombatReplayAndToolsRegressionTests
             AutoApproachTargetInCombat = false,
             DutiesDirectory = ReplayActionGeometryFactory.ResolveDutiesDirectory(),
             ModuleKey = duty,
-            NetworkProfile = NetworkSimulationProfile.ZeroLatency with { DownlinkLatencyMs = downlinkMs },
+            NetworkProfile = NetworkSimulationProfile.ZeroLatency with { DownlinkLatencyMs = downlinkMs, ServerTickJitterMaxMs = jitterMs },
         });
     }
 

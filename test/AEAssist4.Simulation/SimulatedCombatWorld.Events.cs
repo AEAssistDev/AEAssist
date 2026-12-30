@@ -692,8 +692,8 @@ public sealed partial class SimulatedCombatWorld
         => EmitFrameEvent(CombatEventKind.Tether, sourceObjectId, tetherId, targetObjectId);
 
     /// <summary>向帧事件流写入一条头顶标点事件（<see cref="CombatEventKind.Headmarker"/>）。</summary>
-    public void EmitHeadmarker(ulong targetObjectId, uint headmarkerId, ulong actorObjectId = 0, uint auxiliaryValue = 0)
-        => EmitFrameEvent(CombatEventKind.Headmarker, actorObjectId != 0 ? actorObjectId : targetObjectId, headmarkerId, targetObjectId, auxiliaryValue);
+    public void EmitHeadmarker(ulong targetObjectId, uint headmarkerId, ulong actorObjectId = 0)
+        => EmitFrameEvent(CombatEventKind.Headmarker, actorObjectId != 0 ? actorObjectId : targetObjectId, headmarkerId, targetObjectId);
 
     /// <summary>向帧事件流写入一条 NPC 喊话事件（<see cref="CombatEventKind.NpcYell"/>）。</summary>
     public void EmitNpcYell(ulong sourceObjectId, ushort yellId)
