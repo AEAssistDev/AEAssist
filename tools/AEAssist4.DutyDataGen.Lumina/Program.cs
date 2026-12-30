@@ -50,6 +50,7 @@ public static partial class Program
                 "import-trust" => TrustImporter.Run(ParseStrictOptions(args, ["game", "data", "trust-dir", "audit", "report"], [])),
                 "import-autoduty" => AutoDutyImporter.Run(ParseStrictOptions(args, ["game", "data", "autoduty-dir", "territories", "report"], [])),
                 "audit-flows" => RunAuditFlows(args),
+                "audit-arenas" => ArenaTopologyAuditor.Run(ParseStrictOptions(args, ["game", "catalog", "duty", "out"], [])),
                 "dump-actions" => ExcelSheetDumper.RunDumpActions(ParseStrictOptions(args, ["game", "game-dir", "ids", "ids-file", "name-contains", "name-exact", "id-min", "id-max", "limit", "out"], [])),
                 "dump-statuses" => ExcelSheetDumper.RunDumpStatuses(ParseStrictOptions(args, ["game", "game-dir", "ids", "ids-file", "name-contains", "name-exact", "id-min", "id-max", "limit", "out"], [])),
                 _ => UnknownCommand(cmd)
@@ -2076,6 +2077,7 @@ public static partial class Program
         Console.WriteLine("  import-trust --game <ffxiv-game-dir> --data <data/packs/_official> --trust-dir <dir> --audit <json> [--report <json>]");
         Console.WriteLine("  import-autoduty --game <ffxiv-game-dir> --data <data/packs/_official> --autoduty-dir <dir> [--territories 838,898,...] [--report <json>]");
         Console.WriteLine("  audit-flows --game <ffxiv-game-dir> --data <data/packs/_official> [--out <report-path>] [--duty <key[,id...]>] [--dry-run] [--fix] [--apply-tier <HighConfidenceVertical|HighConfidenceSmallHorizontal>]");
+        Console.WriteLine("  audit-arenas --game <ffxiv-game-dir> --catalog <arena-catalog.json> [--duty <key[,key...]>] [--out <report.json>]");
         Console.WriteLine("  dump-actions [--game-dir <ffxiv-game-dir>] [--ids <1,2>] [--ids-file <path>] [--name-contains <a,b>] [--name-exact <a,b>] [--id-min <n>] [--id-max <n>] [--limit <n>] [--out <path.json>]");
         Console.WriteLine("  dump-statuses [--game-dir <ffxiv-game-dir>] [--ids <1,2>] [--ids-file <path>] [--name-contains <a,b>] [--name-exact <a,b>] [--id-min <n>] [--id-max <n>] [--limit <n>] [--out <path.json>]");
     }

@@ -4263,8 +4263,8 @@ public sealed class DutyFlowEngine
         var singleTickJump = !ctx.WasMacroTeleportedLastFrame
             && _hasLastNodePlayerPos
             && (MathF.Abs(ctx.PlayerPosition.Y - _lastNodePlayerPos.Y) > CrossFloorDeltaYalms
-                || (Vector3.DistanceSquared(ctx.PlayerPosition, _lastNodePlayerPos) >= minDispSq
-                    && (node.ExpectedDestination is null || reachedDest)));
+                || Vector3.DistanceSquared(ctx.PlayerPosition, _lastNodePlayerPos) >= minDispSq)
+            && (node.ExpectedDestination is null || reachedDest || landedOnDestinationFloor);
         return territoryChanged || reachedDest || landedOnDestinationFloor || displacedAfterBetweenAreas || singleTickJump;
     }
 

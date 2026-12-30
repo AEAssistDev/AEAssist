@@ -307,14 +307,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d16amdapor/scripts",
-      "sha256": "408e42b2c107a0fbb8ea4a4cfd4dce6b2fe8c7716a7bd3d3fd9212cc7a5ec6d8",
+      "sha256": "310e84f7b07d36452e4a999297b6fcc402bbae59f68de121f6494fbebcbd92a7",
       "sourceId": "_official",
       "territoryId": 167,
       "scriptDirectory": "duties/d16amdapor/scripts",
       "files": [
         {
           "path": "duties/d16amdapor/scripts/D16amdaporEncounterScript.cs",
-          "sha256": "f35448739f26d587f0c7fbd92e0baaf9a3a3fa32a50aed01c62c4cff15b76942"
+          "sha256": "0fc4250adfe260c0f76c558a7683837dc3572d6919949de7157a37db21567b72"
         }
       ]
     },

@@ -915,14 +915,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/p12nathena/scripts",
-      "sha256": "c1ce4a58639f2eb2568375a86ffa61672527a3b4d6c88d05b322687a0b4f9a4b",
+      "sha256": "f84cf2fc6499372b9d4f4231018fb78a57f60129de88fef656a5a71dd18f6688",
       "sourceId": "_official",
       "territoryId": 1153,
       "scriptDirectory": "duties/p12nathena/scripts",
       "files": [
         {
           "path": "duties/p12nathena/scripts/P12nathenaEncounterScript.cs",
-          "sha256": "9c6b4f60ee4ecf7540b4dc2d29f5a32acf5f5e85b729c9b72aa82497f8d284fd"
+          "sha256": "6143b046f57f25c04271ef44061b963b378411d4d7b53464ad8ccc827dee4e54"
         }
       ]
     },
@@ -1153,14 +1153,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/p7nagdistis/scripts",
-      "sha256": "37e9515bd07e1e990efbcd2e2be6ac0d2d69cf63cf1a61c3a56c4243025fb8d2",
+      "sha256": "7f4050d85a9698646aa1d9fb461af76eca43ea6a4aeb49f4fc033c3c0f9ae189",
       "sourceId": "_official",
       "territoryId": 1085,
       "scriptDirectory": "duties/p7nagdistis/scripts",
       "files": [
         {
           "path": "duties/p7nagdistis/scripts/P7nagdistisEncounterScript.cs",
-          "sha256": "bdd12b290e304697adb73e9851a0d3007cc103e5cd37e6c96ca82b56bfa52b59"
+          "sha256": "894c3ebc3d95b7e85b5ac0a5ec69c9d295e98940b1b6c659a2d2cffb2cbe0ce7"
         }
       ]
     },

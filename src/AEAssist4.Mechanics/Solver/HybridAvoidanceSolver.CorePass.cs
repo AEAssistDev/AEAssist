@@ -439,9 +439,10 @@ public sealed partial class HybridAvoidanceSolver
                             var needPositionalMicroStep = activeCount == 0
                                 && combatValue.ComputeEffectivePositionalWeight() > 0.5f
                                 && !combatValue.IsWithinSatisfiedPositionalSector(player.Position);
-                            var moveThreshold = stayMinSdf < 0f
-                                ? UnsafeMoveThresholdYalms
-                                : (outOfAttackRange ? 0.08f : (needPositionalMicroStep ? MathF.Min(config.ArrivalDeadbandYalms, 0.12f) : config.ArrivalDeadbandYalms));
+                            var moveThreshold = ComputeMoveThreshold(
+                                stayMinSdf, outOfAttackRange, needPositionalMicroStep,
+                                goalSatisfiedAtSelf, useLayeredObjective, in goal, in hardConstraints,
+                                config.ArrivalDeadbandYalms);
                             var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
                             var l2Tier = alreadyMissedSnapshot && planNeedsMove
                                 ? SolveTier.Unavoidable
@@ -521,9 +522,10 @@ public sealed partial class HybridAvoidanceSolver
             var needPositionalMicroStep = activeCount == 0
                 && combatValue.ComputeEffectivePositionalWeight() > 0.5f
                 && !combatValue.IsWithinSatisfiedPositionalSector(player.Position);
-            var moveThreshold = stayMinSdf < 0f
-                ? UnsafeMoveThresholdYalms
-                : (outOfAttackRange ? 0.08f : (needPositionalMicroStep ? MathF.Min(config.ArrivalDeadbandYalms, 0.12f) : config.ArrivalDeadbandYalms));
+            var moveThreshold = ComputeMoveThreshold(
+                stayMinSdf, outOfAttackRange, needPositionalMicroStep,
+                goalSatisfiedAtSelf, useLayeredObjective, in goal, in hardConstraints,
+                config.ArrivalDeadbandYalms);
             var planNeedsMove = dist > moveThreshold;
             var alreadyMissedSnapshot = stayMinSdf < 0f
                 && float.IsFinite(earliestThreatSec)
@@ -755,5 +757,65 @@ public sealed partial class HybridAvoidanceSolver
             goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: SolveTier.Unavoidable, minSdf: AnalyticRefiner.EvaluateMinSdf(workspace, fallbackTarget, emergencyEvalSec, config),
             evaluated: evaluated, expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in emergStoch,
             in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: 0f, combatValueCost: 0f);
+    }
+
+    private static float ComputeMoveThreshold(
+        float stayMinSdf,
+        bool outOfAttackRange,
+        bool needPositionalMicroStep,
+        bool goalSatisfiedAtSelf,
+        bool useLayeredObjective,
+        in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        float arrivalDeadbandYalms)
+    {
+        if (stayMinSdf < 0f)
+            return UnsafeMoveThresholdYalms;
+
+        var moveThreshold = outOfAttackRange
+            ? 0.08f
+            : (needPositionalMicroStep ? MathF.Min(arrivalDeadbandYalms, 0.12f) : arrivalDeadbandYalms);
+
+        if (!goalSatisfiedAtSelf)
+        {
+            if (useLayeredObjective)
+            {
+                if (TryGetTightPointAnchorDeadband(in hardConstraints, arrivalDeadbandYalms, out var tightDeadband))
+                    moveThreshold = MathF.Min(moveThreshold, MathF.Max(0.08f, tightDeadband));
+            }
+            else if (goal.Kind == GoalKind.PointAnchor
+                     && goal.RequiresExactOccupancy
+                     && goal.DeadbandYalms > 0f
+                     && goal.DeadbandYalms < arrivalDeadbandYalms)
+            {
+                moveThreshold = MathF.Min(moveThreshold, MathF.Max(0.08f, goal.DeadbandYalms));
+            }
+        }
+
+        return moveThreshold;
+    }
+
+    private static bool TryGetTightPointAnchorDeadband(
+        in HardConstraintBuffer hardConstraints,
+        float defaultDeadbandYalms,
+        out float tightDeadbandYalms)
+    {
+        tightDeadbandYalms = float.PositiveInfinity;
+        var found = false;
+        for (var i = 0; i < hardConstraints.Count; i++)
+        {
+            var g = hardConstraints[i].Goal;
+            if (g.Kind == GoalKind.PointAnchor
+                && g.RequiresExactOccupancy
+                && g.DeadbandYalms > 0f
+                && g.DeadbandYalms < defaultDeadbandYalms
+                && g.DeadbandYalms < tightDeadbandYalms)
+            {
+                tightDeadbandYalms = g.DeadbandYalms;
+                found = true;
+            }
+        }
+
+        return found;
     }
 }
