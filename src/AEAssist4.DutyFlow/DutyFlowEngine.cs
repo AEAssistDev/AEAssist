@@ -2983,9 +2983,13 @@ public sealed class DutyFlowEngine
         // 无 DataId 步行踩点转场若到位后超过 3 秒仍未进入过图读条，不再静止干等超时，重新贴近节点坐标并交替微步轻推。
         if (node.DataId == 0u && !node.UseReturnSpell && elapsed >= WalkThroughTransitionNudgeDelaySec)
         {
+            var maxNudgeRadius = WalkThroughTransitionNudgeOffsetYalms + 0.5f;
+            var isNearAnchor = HorizontalDistanceSquared(ctx.PlayerPosition, node.Position.ToVector3())
+                <= maxNudgeRadius * maxNudgeRadius;
+            var useDirectNudge = directWalkTransition || isNearAnchor;
             var nudgeTarget = ComputeWalkThroughNudgeTarget(node, ctx.PlayerPosition, elapsed);
             var nudgeDirXZ = new Vector2(nudgeTarget.X - ctx.PlayerPosition.X, nudgeTarget.Z - ctx.PlayerPosition.Z);
-            var nudgeHeading = nudgeDirXZ.LengthSquared() > 1e-4f
+            var nudgeHeading = useDirectNudge && nudgeDirXZ.LengthSquared() > 1e-4f
                 ? Vector2.Normalize(nudgeDirXZ)
                 : Vector2.Zero;
             return IssueMoveWithWatchdog(
@@ -2993,7 +2997,7 @@ public sealed class DutyFlowEngine
                 nudgeTarget,
                 stopDist: 0.15f,
                 requestSprint: false,
-                bypassNavmesh: directWalkTransition,
+                bypassNavmesh: useDirectNudge,
                 directMoveDirectionXZ: nudgeHeading);
         }
 
