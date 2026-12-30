@@ -2,7 +2,6 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
-using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -25,7 +24,7 @@ internal sealed unsafe class MemApiDutyControl(
     ICondition condition,
     IPlayerState playerState,
     IDataManager dataManager,
-    IDalamudPluginInterface pluginInterface) : IMemApiDutyControl
+    IDalamudPluginInterface pluginInterface) : IMemApiDutyControl, IDisposable
 {
     private const string DailyRoutinesInternalName = "DailyRoutines";
     // Daily Routines ModuleIDs.AutoCutsceneSkip for the installed module build.
@@ -50,88 +49,127 @@ internal sealed unsafe class MemApiDutyControl(
     private DawnSelectState _trustSelectState;
     private DawnSelectState _storySelectState;
     private StoryQueueRetry _storyRetry;
-    private ICallGateSubscriber<string, bool?>? _isDailyRoutinesModuleEnabled;
-    private ICallGateSubscriber<string, bool, bool>? _loadDailyRoutinesModule;
-    private ICallGateSubscriber<string, bool, bool, bool>? _unloadDailyRoutinesModule;
+
+    private bool _cutsceneSkipRequested;
     private bool _ownsAutoCutsceneSkipModule;
+    private int _cutsceneSkipRestoreRetryFrames;
+    private bool _disposed;
 
     /// <inheritdoc />
     public void SetAutoCutsceneSkipModuleLease(bool active)
     {
-        if (!active)
+        if (_disposed)
+            return;
+
+        if (active)
         {
-            if (_ownsAutoCutsceneSkipModule && IsDailyRoutinesLoaded())
-                InvokeUnloadAutoCutsceneSkip();
-            _ownsAutoCutsceneSkipModule = false;
+            // 即使 DR 缺失、模块已启用或调用失败，本轮也只探测一次，尊重局内手动关闭。
+            if (_cutsceneSkipRequested)
+                return;
+
+            _cutsceneSkipRequested = true;
+            TryEnableAutoCutsceneSkip();
             return;
         }
 
-        if (_ownsAutoCutsceneSkipModule || !IsDailyRoutinesLoaded())
+        _cutsceneSkipRequested = false;
+        if (!_ownsAutoCutsceneSkipModule || _cutsceneSkipRestoreRetryFrames > 0)
+        {
+            if (_cutsceneSkipRestoreRetryFrames > 0)
+                _cutsceneSkipRestoreRetryFrames--;
             return;
+        }
 
-        if (InvokeIsAutoCutsceneSkipEnabled() is false && InvokeLoadAutoCutsceneSkip())
-            _ownsAutoCutsceneSkipModule = true;
+        TryRestoreAutoCutsceneSkip();
     }
 
-    private bool IsDailyRoutinesLoaded()
+    private void TryEnableAutoCutsceneSkip()
     {
         try
         {
-            foreach (var plugin in pluginInterface.InstalledPlugins)
+            if (!pluginInterface.InstalledPlugins.Any(static p => p.IsLoaded
+                && string.Equals(p.InternalName, DailyRoutinesInternalName, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            var query = pluginInterface.GetIpcSubscriber<string, bool?>("DailyRoutines.IsModuleEnabled");
+            if (!query.HasFunction)
             {
-                if (plugin.IsLoaded && string.Equals(plugin.InternalName, DailyRoutinesInternalName, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                CoreLogger.Warning("[DutyFlow] DailyRoutines.IsModuleEnabled unavailable.");
+                return;
             }
-        }
-        catch (Exception)
-        {
-            // Optional IPC must remain inert when the plugin list is unavailable.
-        }
 
-        return false;
+            var enabled = query.InvokeFunc(AutoCutsceneSkipModuleName);
+            if (enabled is null)
+            {
+                CoreLogger.Warning($"[DutyFlow] DR AutoCutsceneSkip module not found: {AutoCutsceneSkipModuleName}.");
+                return;
+            }
+            if (enabled.Value)
+                return;
+
+            // 不能恢复时也不启用。两个调用均不更改 DR 持久化配置。
+            var load = pluginInterface.GetIpcSubscriber<string, bool, bool>("DailyRoutines.LoadModule");
+            var restore = pluginInterface.GetIpcSubscriber<string, bool, bool, bool>("DailyRoutines.UnloadModule");
+            if (!load.HasFunction || !restore.HasFunction || !load.InvokeFunc(AutoCutsceneSkipModuleName, false))
+            {
+                CoreLogger.Warning("[DutyFlow] DR AutoCutsceneSkip temporary activation unavailable.");
+                return;
+            }
+
+            _ownsAutoCutsceneSkipModule = true;
+            CoreLogger.Info("[DutyFlow] Requested temporary DR AutoCutsceneSkip activation.");
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"[DutyFlow] DR AutoCutsceneSkip enable IPC failed: {ex.GetType().Name}");
+        }
     }
 
-    private bool? InvokeIsAutoCutsceneSkipEnabled()
+    private bool TryRestoreAutoCutsceneSkip()
     {
         try
         {
-            _isDailyRoutinesModuleEnabled ??= pluginInterface.GetIpcSubscriber<string, bool?>("DailyRoutines.IsModuleEnabled");
-            return _isDailyRoutinesModuleEnabled.HasFunction
-                ? _isDailyRoutinesModuleEnabled.InvokeFunc(AutoCutsceneSkipModuleName)
-                : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+            if (!pluginInterface.InstalledPlugins.Any(static p => p.IsLoaded
+                && string.Equals(p.InternalName, DailyRoutinesInternalName, StringComparison.OrdinalIgnoreCase)))
+            {
+                _ownsAutoCutsceneSkipModule = false;
+                return true;
+            }
 
-    private bool InvokeLoadAutoCutsceneSkip()
-    {
-        try
-        {
-            _loadDailyRoutinesModule ??= pluginInterface.GetIpcSubscriber<string, bool, bool>("DailyRoutines.LoadModule");
-            return _loadDailyRoutinesModule.HasFunction
-                && _loadDailyRoutinesModule.InvokeFunc(AutoCutsceneSkipModuleName, false);
+            var unload = pluginInterface.GetIpcSubscriber<string, bool, bool, bool>("DailyRoutines.UnloadModule");
+            if (!unload.HasFunction || !unload.InvokeFunc(AutoCutsceneSkipModuleName, false, false))
+            {
+                _cutsceneSkipRestoreRetryFrames = 60;
+                CoreLogger.Warning("[DutyFlow] DR AutoCutsceneSkip restore request failed; will retry.");
+                return false;
+            }
+
+            _ownsAutoCutsceneSkipModule = false;
+            _cutsceneSkipRestoreRetryFrames = 0;
+            CoreLogger.Info("[DutyFlow] Requested DR AutoCutsceneSkip restore.");
+            return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _cutsceneSkipRestoreRetryFrames = 60;
+            CoreLogger.Warning($"[DutyFlow] DR AutoCutsceneSkip restore IPC failed; will retry: {ex.GetType().Name}");
             return false;
         }
     }
 
-    private void InvokeUnloadAutoCutsceneSkip()
+    public void Dispose()
     {
-        try
+        if (!_ownsAutoCutsceneSkipModule)
         {
-            _unloadDailyRoutinesModule ??= pluginInterface.GetIpcSubscriber<string, bool, bool, bool>("DailyRoutines.UnloadModule");
-            if (_unloadDailyRoutinesModule.HasFunction)
-                _unloadDailyRoutinesModule.InvokeFunc(AutoCutsceneSkipModuleName, false, false);
+            _cutsceneSkipRequested = false;
+            _disposed = true;
+            return;
         }
-        catch (Exception)
-        {
-            // Best-effort restore when the optional plugin is unloading.
-        }
+
+        // Dispose 不等待逐帧退避。失败时保留 ownership，Dispose 幂等状态允许容器再次尝试。
+        _cutsceneSkipRestoreRetryFrames = 0;
+        _cutsceneSkipRequested = false;
+        _disposed = TryRestoreAutoCutsceneSkip();
     }
 
     private struct DawnSelectState
