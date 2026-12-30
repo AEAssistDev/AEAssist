@@ -578,8 +578,11 @@ public sealed class DutyFlowRepositoryTests : IDisposable
     [Fact]
     public async Task FourTierPriorityCustomOverLocalOverRepoOverOfficialAndDisableUninstallFallback()
     {
+        const ulong charA = 0x1111_2222_3333_4444UL;
         using var packTemp = new ContentPackTestFixtures.TempDirectory("trust-prio");
-        var officialRoot = Path.Combine(packTemp.Path, "Packs", "_official");
+        var installedRoot = Path.Combine(packTemp.Path, "Installed");
+        var bundledPacksDir = Path.Combine(installedRoot, "Packs");
+        var officialRoot = Path.Combine(bundledPacksDir, "_official");
         Directory.CreateDirectory(Path.Combine(officialRoot, "global"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "duties"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "index"));
@@ -602,16 +605,17 @@ public sealed class DutyFlowRepositoryTests : IDisposable
             });
         ContentPackTestFixtures.WritePackV2(officialRoot, "_official", "official", "_official", [officialEntry], priority: 0);
 
-        var packsDir = Path.Combine(packTemp.Path, "Packs");
+        var packsDir = Path.Combine(packTemp.Path, "UserData", "Packs");
         var reposDir = Path.Combine(packTemp.Path, "DutyFlowRepos");
         var layout = new RuntimePathLayout(
-            RuntimeRoot: packTemp.Path,
+            RuntimeRoot: installedRoot,
             CoreDirectory: AppContext.BaseDirectory,
-            ResourcesDirectory: packTemp.Path,
+            ResourcesDirectory: installedRoot,
             AcrRootDirectory: Path.Combine(packTemp.Path, "ACR"),
             TimelineSkillsDirectory: Path.Combine(packTemp.Path, "TimelineSkills"),
             LogDirectory: Path.Combine(packTemp.Path, "Log"),
             PacksDirectory: packsDir,
+            BundledPacksDirectory: bundledPacksDir,
             DutyFlowReposDirectoryOverride: reposDir);
 
         // 构造两个存在重叠副本的第三方配置包：alpha-pack 与 beta-pack（alpha 确定性优先于 beta，且均高于官方）。
@@ -640,6 +644,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         world.SetHeader(132u, 1);
         world.SetEncounter(default(EncounterSnapshot) with { DutyState = DutyState.None });
         var host = new MockDalamudHost(world);
+        ((MockPlayerState)host.PlayerState).ContentId = charA;
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
 
         using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
@@ -656,6 +661,9 @@ public sealed class DutyFlowRepositoryTests : IDisposable
 
         using var provider = services.BuildServiceProvider();
         var dutyService = provider.GetRequiredService<DutyFlowService>();
+        var packRuntime = provider.GetRequiredService<IContentPackRuntime>();
+        var charIdentity = provider.GetRequiredService<CharacterIdentityService>();
+        charIdentity.SyncNow();
 
         // 0) 初始仅官方包。
         var flows0 = dutyService.GetAvailableFlows(forceReload: true);
@@ -690,12 +698,32 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var flowsAfterDisableAlpha = dutyService.GetAvailableFlows(forceReload: true);
         Assert.Equal("Beta Repo Sastasha", Assert.Single(flowsAfterDisableAlpha).DisplayName);
 
-        // 4) 本地 Packs/local/duties/ 覆写高于仓库与官方。
-        var localFlowPath = Path.Combine(layout.LocalDutiesDirectory, "d01sastasha", "flow.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(localFlowPath)!);
-        File.WriteAllText(localFlowPath, BuildValidFlowJson(1036u, "d01sastasha", 4u, "Local Sastasha"));
-        var flowsLocal = dutyService.GetAvailableFlows(forceReload: true);
-        Assert.Equal("Local Sastasha", Assert.Single(flowsLocal).DisplayName);
+        // 4) 未授权的旧版 Packs/local/duties/ 覆写不得自动生效；显式授权的内容包本地稿高于仓库与官方，删除后回退仓库。
+        provider.GetRequiredService<FrameworkDispatcher>().MarkFrameworkThread();
+        var legacyLocalFlowPath = Path.Combine(layout.LocalDutiesDirectory, "d01sastasha", "flow.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyLocalFlowPath)!);
+        File.WriteAllText(legacyLocalFlowPath, BuildValidFlowJson(1036u, "d01sastasha", 4u, "Unauthorized Legacy Sastasha"));
+        var flowsLegacyIgnored = dutyService.GetAvailableFlows(forceReload: true);
+        Assert.Equal("Beta Repo Sastasha", Assert.Single(flowsLegacyIgnored).DisplayName);
+
+        var draft = packRuntime.Lifecycle.SaveLocalDraft(
+            OfficialPackTrustAnchor.OfficialPackId,
+            "local-flow-draft",
+            "bundle",
+            "duties/d01sastasha/flow.json",
+            BuildValidFlowJson(1036u, "d01sastasha", 4u, "Draft Sastasha"));
+        Assert.NotNull(draft);
+        // 未授权草稿不得生效。
+        var flowsUnauthDraft = dutyService.GetAvailableFlows(forceReload: true);
+        Assert.Equal("Beta Repo Sastasha", Assert.Single(flowsUnauthDraft).DisplayName);
+
+        Assert.NotNull(packRuntime.Lifecycle.AuthorizeDraft("local-flow-draft", [ContentPackRoles.Flow], charA));
+        var flowsDraft = dutyService.GetAvailableFlows(forceReload: true);
+        Assert.Equal("Draft Sastasha", Assert.Single(flowsDraft).DisplayName);
+
+        Assert.True(packRuntime.Lifecycle.DeleteLocalDraft("local-flow-draft"));
+        var flowsAfterDraftDeleted = dutyService.GetAvailableFlows(forceReload: true);
+        Assert.Equal("Beta Repo Sastasha", Assert.Single(flowsAfterDraftDeleted).DisplayName);
 
         // 5) CustomFlowsDirectory 完全替代 Local/Repo/Official。
         var customDir = Path.Combine(_tempRoot, "custom-flows");
@@ -705,9 +733,9 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var flowsCustom = dutyService.GetAvailableFlows(forceReload: true);
         Assert.Equal("Custom Sastasha", Assert.Single(flowsCustom).DisplayName);
 
-        // 6) 清除自定义目录与本地覆写、卸载两个仓库包后回退官方包。
+        // 6) 清除自定义目录与旧版文件、卸载两个仓库包后回退官方包。
         config.DutyFlow.CustomFlowsDirectory = string.Empty;
-        File.Delete(localFlowPath);
+        File.Delete(legacyLocalFlowPath);
         Assert.True(repoService.UninstallPackage("alpha-pack"));
         Assert.True(repoService.UninstallPackage("beta-pack"));
         var flowsBackToOfficial = dutyService.GetAvailableFlows(forceReload: true);
@@ -717,8 +745,11 @@ public sealed class DutyFlowRepositoryTests : IDisposable
     [Fact]
     public async Task ScriptHostResolvesRepoScriptBetweenLocalAndOfficialAndFallsBackOnUninstall()
     {
+        const ulong charA = 0x1111_2222_3333_4444UL;
         using var packTemp = new ContentPackTestFixtures.TempDirectory("trust-script-prio");
-        var officialRoot = Path.Combine(packTemp.Path, "Packs", "_official");
+        var installedRoot = Path.Combine(packTemp.Path, "Installed");
+        var bundledPacksDir = Path.Combine(installedRoot, "Packs");
+        var officialRoot = Path.Combine(bundledPacksDir, "_official");
         Directory.CreateDirectory(Path.Combine(officialRoot, "global"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "duties"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "index"));
@@ -763,16 +794,17 @@ public sealed class DutyFlowRepositoryTests : IDisposable
             });
         ContentPackTestFixtures.WritePackV2(officialRoot, "_official", "official", "_official", [scriptEntry, flowEntry], priority: 0);
 
-        var packsDir = Path.Combine(packTemp.Path, "Packs");
+        var packsDir = Path.Combine(packTemp.Path, "UserData", "Packs");
         var reposDir = Path.Combine(packTemp.Path, "DutyFlowRepos");
         var layout = new RuntimePathLayout(
-            RuntimeRoot: packTemp.Path,
+            RuntimeRoot: installedRoot,
             CoreDirectory: AppContext.BaseDirectory,
-            ResourcesDirectory: packTemp.Path,
+            ResourcesDirectory: installedRoot,
             AcrRootDirectory: Path.Combine(packTemp.Path, "ACR"),
             TimelineSkillsDirectory: Path.Combine(packTemp.Path, "TimelineSkills"),
             LogDirectory: Path.Combine(packTemp.Path, "Log"),
             PacksDirectory: packsDir,
+            BundledPacksDirectory: bundledPacksDir,
             DutyFlowReposDirectoryOverride: reposDir);
 
         var repoFlowBytes = Encoding.UTF8.GetBytes(BuildValidFlowJson(1036u, "d01sastasha", 4u, "Repo Sastasha"));
@@ -803,8 +835,11 @@ public sealed class DutyFlowRepositoryTests : IDisposable
 
         var config = new Configuration();
         var host = new MockDalamudHost(new SimulatedCombatWorld());
+        var charProvider = new StubCharacterIdentityProvider(charA);
+        using var lifecycle = new ContentPackLifecycleService(packsDir, officialRoot);
+        using var packRuntime = new ContentPackRuntimeService(lifecycle, charProvider);
         using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
-        using var scriptHost = new DutyFlowScriptHost(config, layout, frameworkDispatcher: null, repositoryService: repoService);
+        using var scriptHost = new DutyFlowScriptHost(config, layout, frameworkDispatcher: null, repositoryService: repoService, contentPackRuntime: packRuntime);
 
         // 1) 初始命中官方脚本。
         Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var officialInstance, out var err1), err1);
@@ -819,16 +854,43 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var repoInstance, out var err2), err2);
         Assert.Equal("MarkerScript_repo", repoInstance!.GetType().Name);
 
-        // 3) 写入本地覆盖后本地脚本优先于仓库脚本。
-        var localScriptPath = Path.Combine(layout.LocalDutiesDirectory, "d01sastasha", "flow-script.cs");
-        Directory.CreateDirectory(Path.GetDirectoryName(localScriptPath)!);
-        File.WriteAllText(localScriptPath, BuildSafeFlowScript(scriptKey, marker: "local"));
+        // 3) 未授权的旧版 Packs/local/duties/ 脚本不得自动加载；显式授权的内容包本地稿高于仓库脚本。
+        var legacyLocalScriptPath = Path.Combine(layout.LocalDutiesDirectory, "d01sastasha", "flow-script.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyLocalScriptPath)!);
+        File.WriteAllText(legacyLocalScriptPath, BuildSafeFlowScript(scriptKey, marker: "legacy"));
         scriptHost.UnloadAll();
-        Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var localInstance, out var err3), err3);
-        Assert.Equal("MarkerScript_local", localInstance!.GetType().Name);
+        Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var stillRepoInstance, out var errLegacy), errLegacy);
+        Assert.Equal("MarkerScript_repo", stillRepoInstance!.GetType().Name);
 
-        // 4) 删除本地覆盖并卸载仓库包后回退官方脚本。
-        File.Delete(localScriptPath);
+        Assert.NotNull(lifecycle.SaveLocalDraft(
+            OfficialPackTrustAnchor.OfficialPackId,
+            "local-script-draft",
+            "bundle",
+            "duties/d01sastasha/flow-script.cs",
+            BuildSafeFlowScript(scriptKey, marker: "draft")));
+        Assert.NotNull(lifecycle.AuthorizeDraft("local-script-draft", [ContentPackRoles.FlowScript], charA));
+        scriptHost.UnloadAll();
+        Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var draftInstance, out var errDraft), errDraft);
+        Assert.Equal("MarkerScript_draft", draftInstance!.GetType().Name);
+
+        Assert.True(lifecycle.DeleteLocalDraft("local-script-draft"));
+        scriptHost.UnloadAll();
+        Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var backToRepoInstance, out var errBackRepo), errBackRepo);
+        Assert.Equal("MarkerScript_repo", backToRepoInstance!.GetType().Name);
+
+        // 显式 CustomDutiesDirectory 完全替代仓库与官方脚本。
+        var customDutiesDir = Path.Combine(packTemp.Path, "custom-duties");
+        var customScriptPath = Path.Combine(customDutiesDir, "flow-scripts", $"{scriptKey}.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(customScriptPath)!);
+        File.WriteAllText(customScriptPath, BuildSafeFlowScript(scriptKey, marker: "custom"));
+        config.Mechanics.CustomDutiesDirectory = customDutiesDir;
+        scriptHost.UnloadAll();
+        Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var customInstance, out var errCustom), errCustom);
+        Assert.Equal("MarkerScript_custom", customInstance!.GetType().Name);
+
+        // 4) 清除自定义目录、删除旧版文件并卸载仓库包后回退官方脚本。
+        config.Mechanics.CustomDutiesDirectory = string.Empty;
+        File.Delete(legacyLocalScriptPath);
         Assert.True(repoService.UninstallPackage("script-pack"));
         scriptHost.UnloadAll();
         Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var fallbackInstance, out var err4), err4);
@@ -839,7 +901,9 @@ public sealed class DutyFlowRepositoryTests : IDisposable
     public async Task MidDutyRepositoryChangePreservesActiveCatalogAndScriptAndFlushesAfterDutyExit()
     {
         using var packTemp = new ContentPackTestFixtures.TempDirectory("trust-midduty");
-        var officialRoot = Path.Combine(packTemp.Path, "Packs", "_official");
+        var installedRoot = Path.Combine(packTemp.Path, "Installed");
+        var bundledPacksDir = Path.Combine(installedRoot, "Packs");
+        var officialRoot = Path.Combine(bundledPacksDir, "_official");
         Directory.CreateDirectory(Path.Combine(officialRoot, "global"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "duties"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "index"));
@@ -868,16 +932,17 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         });
         ContentPackTestFixtures.WritePackV2(officialRoot, "_official", "official", "_official", [scriptEntry, flowEntry], priority: 0);
 
-        var packsDir = Path.Combine(packTemp.Path, "Packs");
+        var packsDir = Path.Combine(packTemp.Path, "UserData", "Packs");
         var reposDir = Path.Combine(packTemp.Path, "DutyFlowRepos");
         var layout = new RuntimePathLayout(
-            RuntimeRoot: packTemp.Path,
+            RuntimeRoot: installedRoot,
             CoreDirectory: AppContext.BaseDirectory,
-            ResourcesDirectory: packTemp.Path,
+            ResourcesDirectory: installedRoot,
             AcrRootDirectory: Path.Combine(packTemp.Path, "ACR"),
             TimelineSkillsDirectory: Path.Combine(packTemp.Path, "TimelineSkills"),
             LogDirectory: Path.Combine(packTemp.Path, "Log"),
             PacksDirectory: packsDir,
+            BundledPacksDirectory: bundledPacksDir,
             DutyFlowReposDirectoryOverride: reposDir);
 
         var repoZip = CreateZipBytes(
@@ -972,7 +1037,9 @@ public sealed class DutyFlowRepositoryTests : IDisposable
     public async Task SingleFlowUpsertOfRepoFlowOverridesExistingOfficialEntryWithoutReplaceFlag()
     {
         using var packTemp = new ContentPackTestFixtures.TempDirectory("trust-upsert-prio");
-        var officialRoot = Path.Combine(packTemp.Path, "Packs", "_official");
+        var installedRoot = Path.Combine(packTemp.Path, "Installed");
+        var bundledPacksDir = Path.Combine(installedRoot, "Packs");
+        var officialRoot = Path.Combine(bundledPacksDir, "_official");
         Directory.CreateDirectory(Path.Combine(officialRoot, "global"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "duties"));
         Directory.CreateDirectory(Path.Combine(officialRoot, "index"));
@@ -985,16 +1052,17 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         });
         ContentPackTestFixtures.WritePackV2(officialRoot, "_official", "official", "_official", [officialEntry], priority: 0);
 
-        var packsDir = Path.Combine(packTemp.Path, "Packs");
+        var packsDir = Path.Combine(packTemp.Path, "UserData", "Packs");
         var reposDir = Path.Combine(packTemp.Path, "DutyFlowRepos");
         var layout = new RuntimePathLayout(
-            RuntimeRoot: packTemp.Path,
+            RuntimeRoot: installedRoot,
             CoreDirectory: AppContext.BaseDirectory,
-            ResourcesDirectory: packTemp.Path,
+            ResourcesDirectory: installedRoot,
             AcrRootDirectory: Path.Combine(packTemp.Path, "ACR"),
             TimelineSkillsDirectory: Path.Combine(packTemp.Path, "TimelineSkills"),
             LogDirectory: Path.Combine(packTemp.Path, "Log"),
             PacksDirectory: packsDir,
+            BundledPacksDirectory: bundledPacksDir,
             DutyFlowReposDirectoryOverride: reposDir);
 
         var repoZip = CreateZipBytes(("duties/d01sastasha/flow.json", Encoding.UTF8.GetBytes(BuildValidFlowJson(1036u, "d01sastasha", 4u, "Repo Sastasha"))));
@@ -1271,5 +1339,12 @@ public sealed class DutyFlowRepositoryTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => responder(request, cancellationToken);
+    }
+
+    private sealed class StubCharacterIdentityProvider(ulong contentId) : ICharacterIdentityProvider
+    {
+        public ulong CurrentContentId => contentId;
+        public bool IsLoggedIn => contentId != 0UL;
+        public event Action<ulong, ulong>? CharacterChanged { add { } remove { } }
     }
 }

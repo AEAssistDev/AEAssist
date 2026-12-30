@@ -9,6 +9,7 @@ using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using AEAssist4.Interface;
 using AEAssist4.Movement;
+using AEAssist4.SystemData;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin;
@@ -29,8 +30,10 @@ internal sealed class MechanicsModule : IModule
     private readonly MechanicsSolveDispatcher _solveDispatcher;
     private readonly MovementArbiter? _movementArbiter;
     private readonly MechanicsPluginConflictGuard? _conflictGuard;
+    private readonly MainWindow? _mainWindow;
 
     private readonly string[] _tabLabels = new string[2];
+    private readonly string[] _maturityLabels = new string[3];
     private readonly Card _coreCard;
     private readonly Card _visualsCard;
     private readonly OverlayVisibilitySelector _radarVisibility = new();
@@ -56,7 +59,9 @@ internal sealed class MechanicsModule : IModule
         EncounterHost encounterHost,
         MechanicsSolveDispatcher solveDispatcher,
         MovementArbiter? movementArbiter = null,
-        MechanicsPluginConflictGuard? conflictGuard = null)
+        MechanicsPluginConflictGuard? conflictGuard = null,
+        MainWindow? mainWindow = null,
+        MechanicsIpcProvider? ipcProvider = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -66,6 +71,8 @@ internal sealed class MechanicsModule : IModule
         _solveDispatcher = solveDispatcher;
         _movementArbiter = movementArbiter;
         _conflictGuard = conflictGuard;
+        _mainWindow = mainWindow;
+        _ = ipcProvider;
 
         _coreCard = new Card { Id = "mechanics_core_card", ContentsAction = DrawCoreCardContent };
         _visualsCard = new Card { Id = "mechanics_radar_card", ContentsAction = DrawVisualsCardContent };
@@ -150,6 +157,12 @@ internal sealed class MechanicsModule : IModule
             StatusBadge.Success(_localization.Translate("mechanics.badge_takeover")); // 强制接管
         else
             StatusBadge.Info(_localization.Translate("mechanics.badge_assist")); // 纯视觉辅助
+        if (_mainWindow is not null)
+        {
+            UiLayout.SameLine();
+            if (ScaledButton.Small($"{_localization.Translate("content_packs.open_manager")}##mech-open-packs")) // 管理内容包
+                _mainWindow.NavigateTo("system", SystemDataModule.TabContentPacks);
+        }
         UiLayout.Divider();
 
         var enabled = !_isConflictBlocked && settings.Enabled;
@@ -253,6 +266,48 @@ internal sealed class MechanicsModule : IModule
             UiLayout.Divider();
 
             using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+                UiText.Label(_localization.Translate("mechanics.section_overworld")); // 野外遭遇
+
+            var enableOverworld = settings.EnableOverworldEncounters;
+            if (ConfigCheckbox.Draw(SettingSearch.Label("mechanics.enable_overworld"), ref enableOverworld)) // 启用野外遭遇机制脚本
+            {
+                settings.EnableOverworldEncounters = enableOverworld;
+                _changed = true;
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.enable_overworld_hint")); // 在 FATE 首领、任务单人战与金碟 GATE 中按敌对目标 DataId 自动激活野外机制脚本。
+
+            var preferBuiltInHunts = settings.PreferBuiltInHunts;
+            if (ConfigCheckbox.Draw(SettingSearch.Label("mechanics.prefer_built_in_hunts"), ref preferBuiltInHunts)) // 狩猎优先使用内置模块
+            {
+                settings.PreferBuiltInHunts = preferBuiltInHunts;
+                _changed = true;
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.prefer_built_in_hunts_hint")); // 默认启用内置恶名精英狩猎模块，避免与野外脚本重复触发。
+
+            _maturityLabels[0] = _localization.Translate("mechanics.overworld_maturity_verified"); // 仅已验证
+            _maturityLabels[1] = _localization.Translate("mechanics.overworld_maturity_contributed"); // 含社区贡献
+            _maturityLabels[2] = _localization.Translate("mechanics.overworld_maturity_wip"); // 含开发中（WIP）
+            var maturityIndex = Math.Clamp((int)settings.OverworldMaturity, 0, _maturityLabels.Length - 1);
+            var maturityLabel = SettingSearch.Label("mechanics.overworld_maturity"); // 野外脚本成熟度
+            using (UiLayout.WithLabeledItemWidth(ClearanceSliderWidth, maturityLabel))
+            {
+                UiSelect.Combo(maturityLabel, _maturityLabels[maturityIndex], () =>
+                {
+                    for (var i = 0; i < _maturityLabels.Length; i++)
+                    {
+                        if (UiSelect.Selectable(_maturityLabels[i], i == maturityIndex))
+                        {
+                            settings.OverworldMaturity = (OverworldMaturityPolicy)i;
+                            _changed = true;
+                        }
+                    }
+                });
+            }
+            UiTooltip.ForLast(_localization.Translate("mechanics.overworld_maturity_hint")); // 控制可激活的野外脚本成熟度上限；已移除历史条目永远不会激活。
+
+            UiLayout.Divider();
+
+            using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
                 UiText.Label(_localization.Translate("mechanics.section_solver")); // 求解参数
 
             var extraClearance = settings.Coop.ExtraSafetyClearanceYalms;
@@ -265,7 +320,7 @@ internal sealed class MechanicsModule : IModule
                     _changed = true;
                 }
             }
-            UiTooltip.ForLast(_localization.Translate("mechanics.extra_safety_clearance_hint")); // 躲避时在危险区边缘外额外留出的距离（雅尔姆），空间紧张时自动缩小距离（0 最小边距）。
+            UiTooltip.ForLast(_localization.Translate("mechanics.extra_safety_clearance_hint")); // 躲避时在危险区边缘外额外留出的距离（米），空间紧张时自动缩小距离（0 最小边距）。
 
             var asyncEnabled = settings.AsyncSolverEnabled;
             if (ConfigCheckbox.Draw(SettingSearch.Label("mechanics.async_solver"), ref asyncEnabled)) // 启用后台异步求解
@@ -340,7 +395,7 @@ internal sealed class MechanicsModule : IModule
                     _changed = true;
                 }
                 SettingSearch.MarkLastItem("mechanics.radar_show_range_rings");
-                UiTooltip.ForLast(_localization.Translate("mechanics.radar_show_range_rings_hint")); // 在雷达中心（无场地边界时为主角周围）显示 5 雅尔姆与 10 雅尔姆同心距离参考环及十字准线。
+                UiTooltip.ForLast(_localization.Translate("mechanics.radar_show_range_rings_hint")); // 在雷达中心（无场地边界时为主角周围）显示 5 米与 10 米同心距离参考环及十字准线。
 
                 var clickThroughLabel = _localization.Translate("mechanics.radar_click_through"); // 鼠标穿透
                 if (CanPlaceNextCheckboxOnSameLine(clickThroughLabel))

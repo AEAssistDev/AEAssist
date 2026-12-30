@@ -63,10 +63,10 @@ public sealed class ContentPackDistributionTests
         Assert.True(File.Exists(Path.Combine(configRoot, "Timelines", "third", "keep.txt")), "non-build-owned third-party dir must be preserved");
 
         var sourceEntries = ReadPackEntryCount(Path.Combine(sourcePack, "pack.json"));
-        Assert.Equal(870, sourceEntries);
-        Assert.Equal(8, ReadStaticEntryCount(Path.Combine(sourcePack, "pack.json")));
+        Assert.Equal(1073, sourceEntries);
+        Assert.Equal(9, ReadStaticEntryCount(Path.Combine(sourcePack, "pack.json")));
         Assert.Equal(13, ReadDutyIndexCount(Path.Combine(sourcePack, "pack.json")));
-        Assert.Equal(7, ReadBucketCount(Path.Combine(sourcePack, "pack.json")));
+        Assert.Equal(8, ReadBucketCount(Path.Combine(sourcePack, "pack.json")));
         Assert.Equal(sourceEntries, ReadPackEntryCount(Path.Combine(stagedPack, "pack.json")));
         Assert.All(ReadPackRoots(Path.Combine(stagedPack, "pack.json")), root => Assert.Equal("bundle", root));
 
@@ -82,9 +82,9 @@ public sealed class ContentPackDistributionTests
         ContentPackLocator.InvalidateCache();
         Assert.True(ContentPackLocator.TryCreate(Path.Combine(configRoot, "Packs"), out var resolver));
         Assert.Equal(13, resolver.DeclaredDutyIndexCount);
-        Assert.Equal(7, resolver.DeclaredBucketCount);
+        Assert.Equal(8, resolver.DeclaredBucketCount);
         Assert.Equal(273, resolver.DeclaredJobShardCount);
-        Assert.Equal(293, resolver.DeclaredShardCount);
+        Assert.Equal(294, resolver.DeclaredShardCount);
         Assert.Equal(0, resolver.LoadedShardCount);
         Assert.True(resolver.TryResolveEncounterAxis("m10s", out var axis));
         Assert.Equal(Path.Combine(stagedPack, "duties", "m10s", "timeline", "encounter.json"), axis.AbsolutePath);
@@ -98,7 +98,7 @@ public sealed class ContentPackDistributionTests
         Assert.Equal(Path.Combine(stagedPack, "duties", "d26snowcloak", "flow-script.cs"), flow.AbsolutePath);
         Assert.Equal(1, resolver.LoadedBucketCount);
         Assert.Equal(sourceEntries, resolver.Entries.Count);
-        Assert.Equal(293, resolver.LoadedShardCount);
+        Assert.Equal(294, resolver.LoadedShardCount);
         Assert.All(resolver.Entries, entry => Assert.Equal("bundle", entry.RootAlias));
     }
 
@@ -238,7 +238,7 @@ public sealed class ContentPackDistributionTests
         var configDir = Path.Combine(temp.Path, "build-output");
         WriteFakeBuildArtifacts(configDir);
         var sourceEntries = ReadPackEntryCount(Path.Combine(repoRoot, "data", "packs", "_official", "pack.json"));
-        Assert.Equal(870, sourceEntries);
+        Assert.Equal(1073, sourceEntries);
 
         // 真实 staging 脚本铺官方 Packs 到隔离输出；不创建任何旧 Duties/Timelines 根。
         var stage = RunPowerShell(repoRoot, StageScript, "-Configuration", "Release", "-DestinationRoot", configDir);
@@ -305,12 +305,13 @@ public sealed class ContentPackDistributionTests
         Assert.Equal(sourceEntries, resolver.Entries.Count);
         Assert.All(resolver.Entries, entry => Assert.Equal("bundle", entry.RootAlias));
         Assert.Equal(13, resolver.Entries.Count(e => e.Role == ContentPackRoles.EncounterAxis));
-        Assert.Equal(420, resolver.Entries.Count(e => e.Role == ContentPackRoles.EncounterScript));
+        Assert.Equal(428, resolver.Entries.Count(e => e.Role == ContentPackRoles.EncounterScript));
         Assert.Equal(76, resolver.Entries.Count(e => e.Role == ContentPackRoles.Flow));
         Assert.Equal(2, resolver.Entries.Count(e => e.Role == ContentPackRoles.FlowScript));
         Assert.Equal(273, resolver.Entries.Count(e => e.Role == ContentPackRoles.JobAxis));
         Assert.Equal(1576, resolver.Entries.Where(e => e.Role == ContentPackRoles.JobAxis).Sum(e => e.Files.Count));
-        Assert.Equal(8, resolver.Entries.Count(e => e.Role == ContentPackRoles.Static));
+        Assert.Equal(194, resolver.Entries.Count(e => e.Role == ContentPackRoles.OverworldScript));
+        Assert.Equal(9, resolver.Entries.Count(e => e.Role == ContentPackRoles.Static));
         Assert.Equal(39, resolver.Entries.Count(e => e.Role == ContentPackRoles.Strategy));
         Assert.Equal(39, resolver.Entries.Count(e => e.Role == ContentPackRoles.Waymark));
 

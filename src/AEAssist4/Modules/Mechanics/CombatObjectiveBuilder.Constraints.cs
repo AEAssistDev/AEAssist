@@ -245,6 +245,24 @@ public sealed partial class CombatObjectiveBuilder
         return h == 0UL ? 1UL : h;
     }
 
+    /// <summary>判断两个圆盘/点锚点型空间目标是否互不相交（单名玩家无法同时满足两者）。</summary>
+    internal static bool AreSpatialGoalsDisjoint(in GoalSpec a, in GoalSpec b)
+    {
+        if (a.Kind is not (GoalKind.SoakDisk or GoalKind.PointAnchor)
+            || b.Kind is not (GoalKind.SoakDisk or GoalKind.PointAnchor))
+        {
+            return false;
+        }
+
+        var ra = MathF.Max(a.DeadbandYalms, a.MaxRangeYalms);
+        var rb = MathF.Max(b.DeadbandYalms, b.MaxRangeYalms);
+        if (!float.IsFinite(ra) || !float.IsFinite(rb))
+            return false;
+
+        var dist = Vector2.Distance(a.TargetPosition, b.TargetPosition);
+        return float.IsFinite(dist) && dist > (ra + rb + 0.05f);
+    }
+
     /// <summary>评估多阶段组合槽位并输出主目标与后续阶段前瞻锚点（零堆分配）。</summary>
     internal bool EvaluateSlotsForSpecs(
         ReadOnlySpan<SlotAssignmentSpec> specs,
@@ -262,7 +280,8 @@ public sealed partial class CombatObjectiveBuilder
         out float slotGoalDeadlineSec,
         Span<Vector2> nextStageAnchors,
         Span<float> nextStageDeadlines,
-        out int nextStageSlotCount)
+        out int nextStageSlotCount,
+        EncounterMechanicSink? sink = null)
     {
         slotGoal = GoalSpec.None();
         slotGoalMandatory = false;
@@ -314,12 +333,53 @@ public sealed partial class CombatObjectiveBuilder
 
         var hasSlotGoal = false;
         var written = 0;
+        Span<int> seenStages = stackalloc int[CombinatorialSlotSolver.MaxStages];
+        Span<uint> seenRuleIds = stackalloc uint[CombinatorialSlotSolver.MaxStages];
+        var seenCount = 0;
         var nextCap = Math.Min(nextStageAnchors.Length, nextStageDeadlines.Length);
         for (var ord = 0; ord < specCount && written < _slotDebugEntries.Length; ord++)
         {
             ref readonly var rule = ref specs[sortedOrder[ord]];
-            var sr = _slotSolver.Solve(in rule, strategyRuntime, _slotMembers.AsSpan(0, memberCount), nowSec);
-            _slotSolver.TryGetStageDebugState(sr.StageIndex, nowSec, out _, out _, out _, out _, out _, out var tabuMask);
+            var effectiveRule = rule;
+            var stageIdx = Math.Clamp((int)rule.StageIndex, 0, CombinatorialSlotSolver.MaxStages - 1);
+            var samePairSeen = false;
+            for (var k = 0; k < seenCount; k++)
+            {
+                if (seenStages[k] == stageIdx && seenRuleIds[k] == rule.RuleId)
+                {
+                    samePairSeen = true;
+                    break;
+                }
+            }
+            if (samePairSeen)
+            {
+                for (var s = 0; s < CombinatorialSlotSolver.MaxStages; s++)
+                {
+                    var candidateUsed = false;
+                    for (var k = 0; k < seenCount; k++)
+                    {
+                        if (seenStages[k] == s && seenRuleIds[k] == rule.RuleId)
+                        {
+                            candidateUsed = true;
+                            break;
+                        }
+                    }
+                    if (!candidateUsed)
+                    {
+                        stageIdx = s;
+                        effectiveRule = rule with { StageIndex = (byte)s };
+                        break;
+                    }
+                }
+            }
+            if (seenCount < seenStages.Length)
+            {
+                seenStages[seenCount] = stageIdx;
+                seenRuleIds[seenCount] = rule.RuleId;
+                seenCount++;
+            }
+            var sr = _slotSolver.Solve(in effectiveRule, strategyRuntime, _slotMembers.AsSpan(0, memberCount), nowSec);
+            _slotSolver.TryGetStageDebugState(sr.StageIndex, rule.RuleId, nowSec, out _, out _, out _, out _, out _, out var tabuMask);
             _slotDebugEntries[written++] = new SlotDebugEntry(
                 sr.StageIndex,
                 rule.RuleId,
@@ -338,11 +398,16 @@ public sealed partial class CombatObjectiveBuilder
                     ? rule.ResolveAtSec
                     : float.PositiveInfinity;
 
+                if (rule.IsSingleSoakerTowerSet || rule.Mode == SlotAssignmentMode.RoleBalancedPairStack)
+                    sink?.RecordExpectedSoakUntil(resolveAt);
+
                 if (!hasSlotGoal)
                 {
                     var assignedSlot = rule.Slots[sr.SelfSlotIndex];
                     var isVital = assignedSlot.IsVitalSlot;
-                    var deadband = MathF.Max(0.35f, assignedSlot.CoreRadiusYalms);
+                    var deadband = isVital
+                        ? GoalSpec.ComputeSafeSoakRadius(assignedSlot.CoreRadiusYalms)
+                        : MathF.Max(0.35f, assignedSlot.CoreRadiusYalms);
                     var weight = sr.IsSelfLocked ? 6.0f : (isVital ? 4.0f : 2.5f);
                     slotGoal = GoalSpec.CreatePointAnchor(sr.SelfAnchorXZ, deadband, anchorWeight: weight, requiresExactOccupancy: isVital) with
                     {

@@ -1283,6 +1283,7 @@ public sealed class PhaseForecastOrderingTests : IDisposable
         config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
         config.DataRootOverride = _rootDir;
         services.AddSingleton(config);
+        services.AddSingleton(TimelinePackTestFixture.CreateLayout(_rootDir));
         configureServices?.Invoke(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

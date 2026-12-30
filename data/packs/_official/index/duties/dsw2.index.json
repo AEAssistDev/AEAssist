@@ -49,14 +49,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/dsw2/scripts",
-      "sha256": "6eaadb011c6feb9f899c200269a22922b3bbb2051c8df92a75ccdca39aa3ec64",
+      "sha256": "48d7573e09635357ba5342845440203b6619907555b02a962ada309e34c202c6",
       "sourceId": "_official",
       "territoryId": 968,
       "scriptDirectory": "duties/dsw2/scripts",
       "files": [
         {
           "path": "duties/dsw2/scripts/Dsw2EncounterScript.cs",
-          "sha256": "e652f16313208442fe573456ca5edb5e65a71e9480c1f50486a63db8160aa73b"
+          "sha256": "b45c7b13b913dde5437ccc46975649efd6d0866ece2adce03e1fa15e1699e604"
         }
       ]
     },

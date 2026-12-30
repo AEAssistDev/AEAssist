@@ -16,6 +16,7 @@ using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using AEAssist4.Movement;
+using AEAssist4.SystemData;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin;
@@ -53,6 +54,7 @@ internal sealed partial class DutyFlowModule : IModule
     private readonly IMemApiNavigation? _navigation;
     private readonly StudioToolsService? _studioTools;
     private readonly DutyFlowRepositoryService? _repositoryService;
+    private readonly MainWindow? _mainWindow;
 
     private readonly string[] _tabLabels = new string[3];
     private readonly string[] _expansionTabLabels = new string[ExpansionTabCount];
@@ -141,7 +143,8 @@ internal sealed partial class DutyFlowModule : IModule
         RuntimePathLayout? pathLayout = null,
         IMemApiNavigation? navigation = null,
         StudioToolsService? studioTools = null,
-        DutyFlowRepositoryService? repositoryService = null)
+        DutyFlowRepositoryService? repositoryService = null,
+        MainWindow? mainWindow = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -161,6 +164,7 @@ internal sealed partial class DutyFlowModule : IModule
         _navigation = navigation;
         _studioTools = studioTools;
         _repositoryService = repositoryService;
+        _mainWindow = mainWindow;
 
         _coreCard = new Card { Id = "dutyflow_core_card", ContentsAction = DrawCoreCardContent };
         _planCard = new Card { Id = "dutyflow_plan_card", ContentsAction = DrawPlanCardContent };
@@ -297,6 +301,13 @@ internal sealed partial class DutyFlowModule : IModule
         UiLayout.SameLine();
         if (IslandButton.Draw("##df-refresh-flows", refreshLabel, IslandButtonKind.Bordered, accent, enabled: !_service.IsPreviewFlowsLoading))
             RequestSyncAvailableFlows(forceReload: true);
+
+        if (_mainWindow is not null)
+        {
+            UiLayout.SameLine();
+            if (IslandButton.Draw("##df-open-packs", App.Loc("content_packs.open_manager"), IslandButtonKind.Bordered, accent)) // 管理内容包
+                _mainWindow.NavigateTo("system", SystemDataModule.TabContentPacks);
+        }
 
         if (!string.IsNullOrEmpty(_studioLaunchError))
         {

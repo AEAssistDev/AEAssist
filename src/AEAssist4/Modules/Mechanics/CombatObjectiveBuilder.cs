@@ -544,7 +544,8 @@ public sealed partial class CombatObjectiveBuilder
             out var slotGoalDeadlineSec,
             _nextStageSlotAnchors,
             _nextStageSlotDeadlines,
-            out var nextStageSlotCount);
+            out var nextStageSlotCount,
+            sink);
         _nextStageSlotCount = nextStageSlotCount;
 
         // 3. 多槽并存空间价值区集合（直接继承感知层通用采集的自身驻留锚点与友方增益阵，彻底消除单槽覆盖）。
@@ -773,7 +774,8 @@ public sealed partial class CombatObjectiveBuilder
             nowSec,
             settings.Coop.SafetyMarginYalms,
             _resolvedHazards.AsSpan(0, SolverWorkspace.MaxHazards),
-            _coopVisuals);
+            _coopVisuals,
+            selfEntityId: frame.Player.ObjectId);
         _resolvedHazardCount = coopOut.ResolvedHazardCount;
         _pendingAntiKnockbackCount = 0;
         // 仅保留本地玩家等待免疫的条目。普通走位仍使用上面的 Plan A 仲裁结果。
@@ -951,13 +953,36 @@ public sealed partial class CombatObjectiveBuilder
         if (hasSlotGoal)
         {
             var slotPriority = slotGoalMandatory ? HardConstraintPriority.Critical : HardConstraintPriority.Normal;
-            hardConstraints.TryAddGoal(in slotGoal, slotPriority, id: 2u);
-
-            if (!sink.HasGoal || !sink.GoalIsMandatory)
+            var bothMandatory = hasEffectiveSinkGoal && sink.GoalIsMandatory && slotGoalMandatory;
+            if (bothMandatory && AreSpatialGoalsDisjoint(in goal, in slotGoal))
             {
-                goal = slotGoal;
-                goalIsMandatory = slotGoalMandatory;
-                goalDeadlineSec = slotGoalDeadlineSec;
+                // 两个强制空间目标互不相交（如并发双 TowerComponent 分别提交 SubmitGoal 与 SubmitSlotAssignment）时，
+                // 避免同时以 Critical 注入导致交集无解：先结算者保持 Critical，后结算（或并列时的槽位）降为 Normal。
+                if (float.IsFinite(slotGoalDeadlineSec)
+                    && (!float.IsFinite(goalDeadlineSec) || slotGoalDeadlineSec + 0.15f < goalDeadlineSec))
+                {
+                    hardConstraints.Clear();
+                    hardConstraints.TryAddGoal(in slotGoal, HardConstraintPriority.Critical, id: 2u);
+                    hardConstraints.TryAddGoal(in goal, HardConstraintPriority.Normal, id: 1u);
+                    goal = slotGoal;
+                    goalIsMandatory = slotGoalMandatory;
+                    goalDeadlineSec = slotGoalDeadlineSec;
+                }
+                else
+                {
+                    hardConstraints.TryAddGoal(in slotGoal, HardConstraintPriority.Normal, id: 2u);
+                }
+            }
+            else
+            {
+                hardConstraints.TryAddGoal(in slotGoal, slotPriority, id: 2u);
+
+                if (!sink.HasGoal || !sink.GoalIsMandatory)
+                {
+                    goal = slotGoal;
+                    goalIsMandatory = slotGoalMandatory;
+                    goalDeadlineSec = slotGoalDeadlineSec;
+                }
             }
         }
 
@@ -1401,7 +1426,11 @@ public sealed partial class CombatObjectiveBuilder
                 effectiveGoal: goal,
                 goalIsMandatory: goalIsMandatory,
                 hardConstraints: hardConstraints,
-                selfPartyPosition: perception.LocalPartyPosition);
+                selfPartyPosition: perception.LocalPartyPosition,
+                suppressPartyStack: isCombatPaused || hasActiveUnexemptLocalKb || facingPreLockActive || choreographyBranchMask != 0
+                    || isUserManualOverride || inPostManualSettle || isCastingOutsideSlidecast || isMovementCancellingChannelActive
+                    || effectiveStillness.IsActive || misdirectionActive || forbiddenArcCount != 0 || hasRecentMobilityAction,
+                partyRoster: perception.PartyRoster);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee

@@ -115,6 +115,12 @@ public sealed class DutyFlowEngine
     private const float LiftDestinationHeightToleranceYalms = 1.2f;
     // 交互完成等待期间连续 IsPlayerBusy 的上限保护，防止被非 YesNo 弹窗或占用态永久死挂。
     private const float InteractBusyTimeoutMinSec = 15f;
+    // 交互无效果时的递进贴近重试下限、首档上限、最小有效收紧量、单次贴近移动上限与碰撞受阻回退余量。
+    private const float InteractStepInMinDistanceYalms = 1.2f;
+    private const float InteractStepInFirstTierMaxYalms = 2.4f;
+    private const float InteractStepInMinDeltaYalms = 0.05f;
+    private const float InteractStepInMaxMoveSec = 2.0f;
+    private const float InteractStepInBlockedMarginYalms = 0.15f;
     // 移动阶段连续 IsPlayerBusy 冻结看门狗的上限保护。
     private const float MoveBusyFreezeLimitSec = 15f;
     // 拉怪节点退出 CombatHold 时的短防抖窗口，吸收亲信队友慢半拍脱战抖动。
@@ -218,6 +224,9 @@ public sealed class DutyFlowEngine
     private float _interactStartSec = float.NegativeInfinity;
     private float _interactBusyStartSec = float.NegativeInfinity;
     private float _lastInteractAttemptSec = float.NegativeInfinity;
+    private float _interactTightenedApproachDistYalms = float.NaN;
+    private float _interactStepInStartSec = float.NegativeInfinity;
+    private bool _interactStepInBlocked;
 
     private bool _transitionSubmitted;
     private bool _walkInsteadOfReturn;
@@ -1229,8 +1238,30 @@ public sealed class DutyFlowEngine
                 return false;
         }
 
-        // 2. 相邻 PullAnchor 走廊段前向衔接：玩家已越过当前锚点进入 currentNode -> next 的走廊段（含坡道爬升后已位于 next 同楼层）。
+        // 2. 相邻 PullAnchor -> 非电梯/非返回 Transition：若玩家已落到目标楼层/落点且不在原锚点附近，直接衔接以防同坐标回拉。
         var nextNode = _document.Nodes[_nodeIndex + 1];
+        if (nextNode.Kind == DutyFlowNodeKind.Transition
+            && !nextNode.UseReturnSpell
+            && !IsVerticalLiftTransition(nextNode)
+            && nextNode.ExpectedDestination is { } transDest)
+        {
+            var transPos = nextNode.Position.ToVector3();
+            var destPos = transDest.ToVector3();
+            var notNearCurrent = !IsWithinHeight(playerPos, currPos, MathF.Max(currentNode.ToleranceYalms, 6f), MaxArrivalHeightDeltaYalms);
+            var spanEnough = Vector3.DistanceSquared(transPos, destPos) >= 12f * 12f
+                || MathF.Abs(transPos.Y - destPos.Y) > CrossFloorDeltaYalms;
+            var landedOnDestFloor = MathF.Abs(transPos.Y - destPos.Y) > CrossFloorDeltaYalms
+                && MathF.Abs(playerPos.Y - transPos.Y) > CrossFloorDeltaYalms
+                && MathF.Abs(playerPos.Y - destPos.Y) <= MaxArrivalHeightDeltaYalms;
+            var reachedDest = IsWithinHeight(playerPos, destPos, MathF.Max(nextNode.ToleranceYalms, 4f), MaxArrivalHeightDeltaYalms);
+            if (notNearCurrent && spanEnough && (landedOnDestFloor || reachedDest))
+            {
+                AdvanceDirectlyToNode(_nodeIndex + 1, playerPos, ctx.NowSec);
+                return true;
+            }
+        }
+
+        // 3. 相邻 PullAnchor 走廊段前向衔接：玩家已越过当前锚点进入 currentNode -> next 的走廊段（含坡道爬升后已位于 next 同楼层）。
         if (nextNode.Kind != DutyFlowNodeKind.PullAnchor)
             return false;
 
@@ -1406,6 +1437,9 @@ public sealed class DutyFlowEngine
             _interactStartSec = float.NegativeInfinity;
             _interactBusyStartSec = float.NegativeInfinity;
             _lastInteractAttemptSec = float.NegativeInfinity;
+            _interactTightenedApproachDistYalms = float.NaN;
+            _interactStepInStartSec = float.NegativeInfinity;
+            _interactStepInBlocked = false;
             ApplyCombatState(active: true, suspendAutoTarget: false);
             _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
             SetState(DutyFlowState.CombatHold);
@@ -1442,7 +1476,7 @@ public sealed class DutyFlowEngine
             if (ctx.IsPlayerBusy
                 || !TryFindActor(in ctx, _activeInteractGameObjectId, out var pending)
                 || !pending.IsInteractable
-                || IsWithin(ctx.PlayerPosition, pending.Position, ResolveInteractApproachDistance(node.MaxInteractDistanceYalms, in pending, hasActor: true)))
+                || IsWithin(ctx.PlayerPosition, pending.Position, ResolveEffectiveInteractApproachDistance(node.MaxInteractDistanceYalms, in pending, hasActor: true)))
             {
                 return PollInteractCompletion(in ctx, node);
             }
@@ -1450,6 +1484,9 @@ public sealed class DutyFlowEngine
             _interactSubmitted = false;
             _interactStartSec = float.NegativeInfinity;
             _interactBusyStartSec = float.NegativeInfinity;
+            _interactTightenedApproachDistYalms = float.NaN;
+            _interactStepInStartSec = float.NegativeInfinity;
+            _interactStepInBlocked = false;
         }
 
         // 查找真实 64 位 GameObjectId 目标。
@@ -1466,21 +1503,49 @@ public sealed class DutyFlowEngine
 
         var targetPos = hasActor ? targetActor.Position : anchorPos;
         var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, targetPos);
-        var interactDist = ResolveInteractApproachDistance(node.MaxInteractDistanceYalms, in targetActor, hasActor);
+        var interactDist = ResolveEffectiveInteractApproachDistance(node.MaxInteractDistanceYalms, in targetActor, hasActor);
 
         if (!IsWithin(ctx.PlayerPosition, targetPos, interactDist))
         {
-            _interactApproached = true;
-            _interactSettled = false;
-            _interactSettleUntilSec = float.NegativeInfinity;
-            SetState(DutyFlowState.RunningNode);
-            var stopDist = Math.Clamp(interactDist * 0.75f, 0.45f, 3.8f);
-            return IssueMoveWithWatchdog(
-                in ctx,
-                targetPos,
-                stopDist,
-                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
-                bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, targetPos));
+            var blockedAtCollisionLimit = false;
+            if (float.IsFinite(_interactTightenedApproachDistYalms))
+            {
+                if (!float.IsNegativeInfinity(_interactStartSec) && (ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+                {
+                    if (IsOptionalInteractable(node))
+                        return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) timed out after {node.InteractTimeoutSec:F1}s");
+
+                    return Fail(DutyFlowFailureReason.InteractTimeout, $"Interaction with GameObjectId={targetActor.GameObjectId} had no effect before timeout.", abortDuty: false);
+                }
+
+                if (!float.IsNegativeInfinity(_interactStepInStartSec) && (ctx.NowSec - _interactStepInStartSec) >= InteractStepInMaxMoveSec)
+                {
+                    _interactTightenedApproachDistYalms = MathF.Sqrt(distSq) + InteractStepInBlockedMarginYalms;
+                    _interactStepInBlocked = true;
+                    _interactStepInStartSec = float.NegativeInfinity;
+                    blockedAtCollisionLimit = true;
+                }
+            }
+
+            if (!blockedAtCollisionLimit)
+            {
+                _interactApproached = true;
+                _interactSettled = false;
+                _interactSettleUntilSec = float.NegativeInfinity;
+                SetState(DutyFlowState.RunningNode);
+                var stopFactor = float.IsFinite(_interactTightenedApproachDistYalms) ? 0.65f : 0.75f;
+                var stopDist = Math.Clamp(interactDist * stopFactor, 0.45f, 3.8f);
+                return IssueMoveWithWatchdog(
+                    in ctx,
+                    targetPos,
+                    stopDist,
+                    requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                    bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, targetPos));
+            }
+        }
+        else
+        {
+            _interactStepInStartSec = float.NegativeInfinity;
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -1630,6 +1695,9 @@ public sealed class DutyFlowEngine
             && TryFindActor(in ctx, _activeInteractGameObjectId, out var actor)
             && actor.IsInteractable)
         {
+            if (TryStepCloserOnNoEffect(in ctx, node, in actor, clearTransitionSubmitted: true, out var stepInResult))
+                return stepInResult;
+
             _lastInteractAttemptSec = ctx.NowSec;
             var retry = _port.TryInteract(actor.GameObjectId, actor.DataId, node.InteractableKind);
             if (retry.IsFailed)
@@ -1681,9 +1749,12 @@ public sealed class DutyFlowEngine
             return Fail(DutyFlowFailureReason.InteractTimeout, $"Interaction with GameObjectId={target.GameObjectId} had no effect before timeout.", abortDuty: false);
         }
 
-        // 读条被打断时物件仍在，隔一段时间再试。
+        // 读条被打断或距离偏远静默无反应时，先递进贴近再重试。
         if ((ctx.NowSec - _lastInteractAttemptSec) >= SubmittedInteractRetryIntervalSec)
         {
+            if (TryStepCloserOnNoEffect(in ctx, node, in target, clearTransitionSubmitted: false, out var stepInResult))
+                return stepInResult;
+
             _lastInteractAttemptSec = ctx.NowSec;
             var retry = _port.TryInteract(target.GameObjectId, target.DataId, node.InteractableKind);
             if (retry.IsFailed)
@@ -2273,6 +2344,9 @@ public sealed class DutyFlowEngine
         _interactStartSec = float.NegativeInfinity;
         _interactBusyStartSec = float.NegativeInfinity;
         _lastInteractAttemptSec = float.NegativeInfinity;
+        _interactTightenedApproachDistYalms = float.NaN;
+        _interactStepInStartSec = float.NegativeInfinity;
+        _interactStepInBlocked = false;
         _scriptActiveTargetDataId = 0u;
         _scriptActiveTargetGameObjectId = 0UL;
     }
@@ -2983,9 +3057,13 @@ public sealed class DutyFlowEngine
         // 无 DataId 步行踩点转场若到位后超过 3 秒仍未进入过图读条，不再静止干等超时，重新贴近节点坐标并交替微步轻推。
         if (node.DataId == 0u && !node.UseReturnSpell && elapsed >= WalkThroughTransitionNudgeDelaySec)
         {
+            var maxNudgeRadius = WalkThroughTransitionNudgeOffsetYalms + 0.5f;
+            var isNearAnchor = HorizontalDistanceSquared(ctx.PlayerPosition, node.Position.ToVector3())
+                <= maxNudgeRadius * maxNudgeRadius;
+            var useDirectNudge = directWalkTransition || isNearAnchor;
             var nudgeTarget = ComputeWalkThroughNudgeTarget(node, ctx.PlayerPosition, elapsed);
             var nudgeDirXZ = new Vector2(nudgeTarget.X - ctx.PlayerPosition.X, nudgeTarget.Z - ctx.PlayerPosition.Z);
-            var nudgeHeading = nudgeDirXZ.LengthSquared() > 1e-4f
+            var nudgeHeading = useDirectNudge && nudgeDirXZ.LengthSquared() > 1e-4f
                 ? Vector2.Normalize(nudgeDirXZ)
                 : Vector2.Zero;
             return IssueMoveWithWatchdog(
@@ -2993,7 +3071,7 @@ public sealed class DutyFlowEngine
                 nudgeTarget,
                 stopDist: 0.15f,
                 requestSprint: false,
-                bypassNavmesh: directWalkTransition,
+                bypassNavmesh: useDirectNudge,
                 directMoveDirectionXZ: nudgeHeading);
         }
 
@@ -3057,6 +3135,9 @@ public sealed class DutyFlowEngine
         _interactStartSec = float.NegativeInfinity;
         _interactBusyStartSec = float.NegativeInfinity;
         _lastInteractAttemptSec = float.NegativeInfinity;
+        _interactTightenedApproachDistYalms = float.NaN;
+        _interactStepInStartSec = float.NegativeInfinity;
+        _interactStepInBlocked = false;
         _transitionSubmitted = false;
         _transitionStartSec = float.NegativeInfinity;
         _lastTransitionTickSec = float.NegativeInfinity;
@@ -3767,6 +3848,9 @@ public sealed class DutyFlowEngine
         _interactStartSec = float.NegativeInfinity;
         _interactBusyStartSec = float.NegativeInfinity;
         _lastInteractAttemptSec = float.NegativeInfinity;
+        _interactTightenedApproachDistYalms = float.NaN;
+        _interactStepInStartSec = float.NegativeInfinity;
+        _interactStepInBlocked = false;
         _transitionSubmitted = false;
         _walkInsteadOfReturn = false;
         _transitionStartSec = float.NegativeInfinity;
@@ -3828,6 +3912,7 @@ public sealed class DutyFlowEngine
         Shift(ref _interactStartSec, delta);
         Shift(ref _interactBusyStartSec, delta);
         Shift(ref _lastInteractAttemptSec, delta);
+        Shift(ref _interactStepInStartSec, delta);
         Shift(ref _transitionStartSec, delta);
         Shift(ref _lastTransitionTickSec, delta);
         Shift(ref _waitStartSec, delta);
@@ -4138,6 +4223,58 @@ public sealed class DutyFlowEngine
         || (node.ExpectedDestination is { } dest
             && MathF.Abs(dest.Y - node.Position.Y) >= CrossFloorDeltaYalms
             && HorizontalDistanceSquared(node.Position.ToVector3(), dest.ToVector3()) <= 16f);
+
+    private float ResolveEffectiveInteractApproachDistance(float maxInteractDistYalms, in DutyFlowActor actor, bool hasActor)
+    {
+        var baseDist = ResolveInteractApproachDistance(maxInteractDistYalms, in actor, hasActor);
+        return float.IsFinite(_interactTightenedApproachDistYalms)
+            ? MathF.Min(baseDist, _interactTightenedApproachDistYalms)
+            : baseDist;
+    }
+
+    // 交互提交后无反应时按两档递进收紧接近半径；达到下限或受大型碰撞体阻挡后回退原地重试。
+    private bool TryStepCloserOnNoEffect(
+        in DutyFlowContext ctx,
+        DutyFlowNode node,
+        in DutyFlowActor target,
+        bool clearTransitionSubmitted,
+        out DutyFlowStepResult moveResult)
+    {
+        moveResult = default;
+        if (_interactStepInBlocked)
+            return false;
+
+        var curDist = MathF.Sqrt(HorizontalDistanceSquared(ctx.PlayerPosition, target.Position));
+        if (curDist <= InteractStepInMinDistanceYalms)
+            return false;
+
+        var firstTier = MathF.Max(
+            InteractStepInMinDistanceYalms,
+            MathF.Min(curDist - 0.8f, MathF.Min(node.MaxInteractDistanceYalms * 0.7f, InteractStepInFirstTierMaxYalms)));
+        var nextLimit = !float.IsFinite(_interactTightenedApproachDistYalms)
+            ? firstTier
+            : InteractStepInMinDistanceYalms;
+        if (nextLimit >= curDist - InteractStepInMinDeltaYalms)
+            return false;
+
+        _interactTightenedApproachDistYalms = nextLimit;
+        _interactStepInStartSec = ctx.NowSec;
+        _interactSubmitted = false;
+        if (clearTransitionSubmitted)
+            _transitionSubmitted = false;
+        _interactApproached = true;
+        _interactSettled = false;
+        _interactSettleUntilSec = float.NegativeInfinity;
+        SetState(DutyFlowState.RunningNode);
+        var stopDist = Math.Clamp(nextLimit * 0.65f, 0.45f, 3.8f);
+        moveResult = IssueMoveWithWatchdog(
+            in ctx,
+            target.Position,
+            stopDist,
+            requestSprint: false,
+            bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, target.Position));
+        return true;
+    }
 
     private static float ResolveInteractApproachDistance(float maxInteractDistYalms, in DutyFlowActor actor, bool hasActor)
     {

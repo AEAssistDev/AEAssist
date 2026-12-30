@@ -49,6 +49,9 @@ public static partial class Program
                 "extract-deathwall-prior" => DeathwallPriorExtractor.Run(ParseStrictOptions(args, ["game", "territory", "out", "data", "max-sgb-depth"], [])),
                 "import-trust" => TrustImporter.Run(ParseStrictOptions(args, ["game", "data", "trust-dir", "audit", "report"], [])),
                 "import-autoduty" => AutoDutyImporter.Run(ParseStrictOptions(args, ["game", "data", "autoduty-dir", "territories", "report"], [])),
+                "audit-flows" => RunAuditFlows(args),
+                "dump-actions" => ExcelSheetDumper.RunDumpActions(ParseStrictOptions(args, ["game", "game-dir", "ids", "ids-file", "name-contains", "name-exact", "id-min", "id-max", "limit", "out"], [])),
+                "dump-statuses" => ExcelSheetDumper.RunDumpStatuses(ParseStrictOptions(args, ["game", "game-dir", "ids", "ids-file", "name-contains", "name-exact", "id-min", "id-max", "limit", "out"], [])),
                 _ => UnknownCommand(cmd)
             };
         }
@@ -2072,6 +2075,21 @@ public static partial class Program
         Console.WriteLine("  extract-deathwall-prior --game <ffxiv-game-dir> --territory <id[,id...]> [--out <path.json>] [--data <data/packs/_official>] [--max-sgb-depth <0..8>]");
         Console.WriteLine("  import-trust --game <ffxiv-game-dir> --data <data/packs/_official> --trust-dir <dir> --audit <json> [--report <json>]");
         Console.WriteLine("  import-autoduty --game <ffxiv-game-dir> --data <data/packs/_official> --autoduty-dir <dir> [--territories 838,898,...] [--report <json>]");
+        Console.WriteLine("  audit-flows --game <ffxiv-game-dir> --data <data/packs/_official> [--out <report-path>] [--duty <key[,id...]>] [--dry-run] [--fix] [--apply-tier <HighConfidenceVertical|HighConfidenceSmallHorizontal>]");
+        Console.WriteLine("  dump-actions [--game-dir <ffxiv-game-dir>] [--ids <1,2>] [--ids-file <path>] [--name-contains <a,b>] [--name-exact <a,b>] [--id-min <n>] [--id-max <n>] [--limit <n>] [--out <path.json>]");
+        Console.WriteLine("  dump-statuses [--game-dir <ffxiv-game-dir>] [--ids <1,2>] [--ids-file <path>] [--name-contains <a,b>] [--name-exact <a,b>] [--id-min <n>] [--id-max <n>] [--limit <n>] [--out <path.json>]");
+    }
+
+    private static int RunAuditFlows(string[] args)
+    {
+        var opts = ParseStrictOptions(
+            args,
+            ["game", "data", "out", "duty", "apply-tier"],
+            ["dry-run", "fix"]);
+        var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (opts.ContainsKey("dry-run")) flags.Add("dry-run");
+        if (opts.ContainsKey("fix")) flags.Add("fix");
+        return FlowGroundingAuditor.Run(opts, flags);
     }
 
     private sealed record CfcNameRow(string Name, uint TerritoryId);

@@ -42,13 +42,13 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new CalamitousCryComponent(this, 34722u));
         ActivatePersistentComponent(new RuinfallTowerAndKbComponent(this));
         ActivatePersistentComponent(new TulidisasterComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 36174u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.TargetActor, isChargeRect: false, followSourceActor: true));
-        ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 36185u, iconId: 344u, tetherId: 0u, isTankBuster: true));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 36191u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 36195u, HazardShape.Cone, 40f, 10f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 39129u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 36174u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.TargetActor, isChargeRect: false, defaultDurationSec: 7.8f, followSourceActor: true));
+        ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 36185u, iconId: 344u, tetherId: 0u, isTankBuster: true, defaultDurationSec: 5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 36191u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 36195u, HazardShape.Cone, 40f, 10f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 39129u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 9.7f));
         ActivatePersistentComponent(new KnockbackComponent(this, 36189u, 21f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 36158u, HazardShape.Cone, 24f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 36158u, HazardShape.Cone, 24f, 90f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7.3f));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36162u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36163u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -908,25 +908,33 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var t = ref _towers[i];
-                    sink.SubmitHazard(HazardSpec.Circle(t.PosXZ, 6f, world.NowSec, t.EndSec, id: 0x1195C0u + (uint)i, dangerWeight: 5f, actionId: AidTower));
+                    var endSec = MathF.Max(t.EndSec, world.NowSec + 0.15f);
+                    var startSec = MathF.Max(world.NowSec, endSec - 0.35f);
+                    sink.SubmitHazard(HazardSpec.Circle(t.PosXZ, 6f, startSec, endSec, id: 0x1195C0u + (uint)i, dangerWeight: 5f, actionId: AidTower));
                 }
                 return;
             }
 
             var selfSlot = world.PlayerSlot;
-            var forbidden = PartyBitMask.Empty;
+            var allowed = PartyBitMask.Empty;
             for (var i = 0; i < world.Party.Length; i++)
             {
                 ref readonly var p = ref world.Party[i];
-                var slot = p.PartySlot >= 0 ? p.PartySlot : i;
-                if (p.Role != JobRole.Tank)
-                    forbidden = forbidden.With(slot);
+                if (p.Role == JobRole.Tank)
+                {
+                    var slot = p.PartySlot >= 0 ? p.PartySlot : i;
+                    if ((uint)slot < 8u)
+                        allowed = allowed.With(slot);
+                }
             }
-            var allowed = PartyBitMask.All8 & ~forbidden;
+            if (selfSlot >= 0)
+                allowed = allowed.With(selfSlot);
+            if (allowed.IsEmpty)
+                allowed = PartyBitMask.All8;
 
-            for (var i = 0; i < _count; i++)
+            if (_count == 1)
             {
-                ref readonly var t = ref _towers[i];
+                ref readonly var t = ref _towers[0];
                 sink.SubmitGoal(new GoalHintSpec
                 {
                     Kind = GoalHintKind.SoakDisk,
@@ -938,19 +946,60 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
                     EndSec = t.EndSec,
                     IsMandatory = true
                 });
-
-                if (_kbActive && (_kbEndSec - world.NowSec) < 5f && Vector2.DistanceSquared(world.Player.PosXZ, t.PosXZ) <= 36f)
+            }
+            else
+            {
+                var slotCount = Math.Min(_count, 8);
+                var slots = default(SlotCandidateBuffer8);
+                var earliestEndSec = float.MaxValue;
+                for (var i = 0; i < slotCount; i++)
                 {
-                    sink.SubmitCombatHint(new CombatHintSpec
+                    ref readonly var t = ref _towers[i];
+                    if (t.EndSec < earliestEndSec)
+                        earliestEndSec = t.EndSec;
+                    slots[i] = new SlotCandidateSpec
                     {
-                        Kind = CombatHintKind.Mitigation,
-                        SourceEntityId = world.PrimaryBoss.EntityId,
-                        TargetEntityId = world.Player.EntityId,
-                        ActionOrStatusId = AidKb,
-                        TriggerAtSec = _kbEndSec,
-                        Severity = 4,
-                        HintCode = "armslength"
-                    });
+                        SlotIndex = (byte)i,
+                        AnchorXZ = t.PosXZ,
+                        CoreRadiusYalms = 6f,
+                        AllowedPositions = PartyPositionMask.All,
+                        IsVitalSlot = true,
+                        MinSoakers = 1,
+                        MaxSoakers = 1
+                    };
+                }
+
+                sink.SubmitSlotAssignment(new SlotAssignmentSpec
+                {
+                    RuleId = AidTower,
+                    StageIndex = 0,
+                    Mode = SlotAssignmentMode.PriorityQueue,
+                    SlotCount = (byte)slotCount,
+                    Slots = slots,
+                    ResolveAtSec = earliestEndSec,
+                    AllowedPartyMask = allowed,
+                    IsSingleSoakerTowerSet = true
+                });
+            }
+
+            if (_kbActive && (_kbEndSec - world.NowSec) < 5f)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (Vector2.DistanceSquared(world.Player.PosXZ, _towers[i].PosXZ) <= 36f)
+                    {
+                        sink.SubmitCombatHint(new CombatHintSpec
+                        {
+                            Kind = CombatHintKind.Mitigation,
+                            SourceEntityId = world.PrimaryBoss.EntityId,
+                            TargetEntityId = world.Player.EntityId,
+                            ActionOrStatusId = AidKb,
+                            TriggerAtSec = _kbEndSec,
+                            Severity = 4,
+                            HintCode = "armslength"
+                        });
+                        break;
+                    }
                 }
             }
         }

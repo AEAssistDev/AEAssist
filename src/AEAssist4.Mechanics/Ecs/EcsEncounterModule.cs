@@ -57,6 +57,10 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
     public virtual void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
     /// <inheritdoc />
+    public virtual void AttachStrategyCatalog(DutyStrategyCatalog? catalog, DutyWaymarksDocument? waymarks = null) =>
+        AttachExternalStrategyCatalog(catalog, waymarks);
+
+    /// <inheritdoc />
     public override void ResetRun()
     {
         _mechWorld.ResetRun();
@@ -160,6 +164,9 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
         var ownedIcons = _mechWorld.OwnedIconIds;
         for (var i = 0; i < ownedIcons.Length; i++)
             sink.RegisterOwnedHeadmarkerId(ownedIcons[i]);
+        var ownedTethers = _mechWorld.OwnedTetherIds;
+        for (var i = 0; i < ownedTethers.Length; i++)
+            sink.RegisterOwnedTetherId(ownedTethers[i]);
 
         base.Emit(in world, sink);
 

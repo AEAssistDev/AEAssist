@@ -19,6 +19,9 @@ public sealed partial class HuntEncounterModule : EncounterModule, IEncounterScr
 
     public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
+    public void AttachStrategyCatalog(DutyStrategyCatalog? catalog, DutyWaymarksDocument? waymarks = null) =>
+        AttachExternalStrategyCatalog(catalog, waymarks);
+
     protected override void OnInitializeComponents()
     {
         if (!RegisterDawntrail(DataId) && !RegisterEndwalker(DataId)
@@ -69,6 +72,9 @@ public sealed partial class HuntEncounterModule : EncounterModule, IEncounterScr
             ? active
             : new HuntEncounterModule(mark) { ObjectId = instance };
     }
+
+    /// <summary>判断给定 DataId 是否由内置狩猎模块覆盖。</summary>
+    public static bool SupportsDataId(uint dataId) => MarkNameId(dataId) != 0;
 
     private static uint MarkNameId(uint dataId) => dataId switch
     {

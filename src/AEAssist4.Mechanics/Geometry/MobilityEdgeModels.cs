@@ -67,6 +67,8 @@ public readonly struct MobilityEdgeOption
     public uint ActionId { get; init; }
     /// <summary>关联实体 ObjectId（用于突进敌人或跳队友）。</summary>
     public ulong TargetEntityId { get; init; }
+    /// <summary>Stack carrier when this ally is an optional route into the stack.</summary>
+    public ulong StackTargetId { get; init; }
     /// <summary>固定目标或锚点坐标 XZ（用于敌方目标、友方队友或魔纹/回归锚点）。</summary>
     public Vector2 FixedTargetPosXZ { get; init; }
     /// <summary>Target radius for a dash that stops at the near edge.</summary>
@@ -75,17 +77,17 @@ public readonly struct MobilityEdgeOption
     public MobilityEdgeTargetMode TargetMode { get; init; }
     /// <summary>运动学类别（直线滑步或瞬移）。</summary>
     public MobilityEdgeKinematics KinematicsKind { get; init; }
-    /// <summary>技能最小施放距离（雅尔姆）。</summary>
+    /// <summary>技能最小施放距离（yalms）。</summary>
     public float MinRangeYalms { get; init; }
-    /// <summary>技能最大施放距离（雅尔姆）。</summary>
+    /// <summary>技能最大施放距离（yalms）。</summary>
     public float MaxRangeYalms { get; init; }
-    /// <summary>固定方向前冲/后跳位移距离（雅尔姆）。</summary>
+    /// <summary>固定方向前冲/后跳位移距离（yalms）。</summary>
     public float FixedDistanceYalms { get; init; }
     /// <summary>动作僵直/后摇时长（秒；&lt;= 0 时取默认 0.60s）。</summary>
     public float AnimationLockSec { get; init; }
     /// <summary>触发位移前的前摇延迟（秒）。</summary>
     public float ActivationDelaySec { get; init; }
-    /// <summary>宿主按 Tier 0/1/2 与充能余量换算的使用代价折算（雅尔姆等效，避免纯库硬编码职业）。</summary>
+    /// <summary>宿主按 Tier 0/1/2 与充能余量换算的使用代价折算（yalms 等效，避免纯库硬编码职业）。</summary>
     public float UsageCostPenaltyYalms { get; init; }
     /// <summary>释放该位移技能是否允许/会导致打断当前读条。</summary>
     public bool CanBreakCast { get; init; }
@@ -237,9 +239,11 @@ public readonly struct PlannedMobilityAction
     public bool RequiresPreFacing { get; init; }
     /// <summary>位移目标实体 ObjectId（仅指向敌人/队友时非 0）。</summary>
     public ulong TargetEntityId { get; init; }
+    /// <summary>Stack carrier to revalidate before the optional dash.</summary>
+    public ulong StackTargetId { get; init; }
     /// <summary>建议执行位移的绝对逻辑时刻（秒；支持等待余波结算后立刻返场突进）。</summary>
     public float ExecuteAtSec { get; init; }
-    /// <summary>相对纯步行方案净节省的移动距离（雅尔姆）。</summary>
+    /// <summary>相对纯步行方案净节省的移动距离（yalms）。</summary>
     public float NetSavedWalkYalms { get; init; }
     /// <summary>相对纯步行方案净挽回的 GCD 当量。</summary>
     public float NetSavedGcds { get; init; }

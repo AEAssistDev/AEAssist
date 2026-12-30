@@ -41,6 +41,8 @@ public sealed partial class AutoHazardSensor
     private const int MaxAutoGazeHazards = 8;
     private const float CastRemainingZeroFallbackSec = 0.25f;
     private const float TrailingArmMaxRemainingSec = 0.65f;
+    private const float TrailingMaxNpcFinishDelaySec = 0.35f;
+    private const int MaxResolvedCastsPerFrame = 16;
     private const int MaxSourceTracks = 8;
 
     private struct SourceSeqEntry
@@ -56,7 +58,14 @@ public sealed partial class AutoHazardSensor
         public uint ActionId;
         public HazardPrimitive Hazard;
         public float LastRemainingSec;
+        public bool HadPositiveRemainingMs;
         public bool SeenThisFrame;
+    }
+
+    private struct ResolvedCastKey
+    {
+        public ulong CasterId;
+        public uint ActionId;
     }
 
     private struct TrailingCastHazard
@@ -86,11 +95,13 @@ public sealed partial class AutoHazardSensor
     private readonly UniversalStackCarrier[] _stackCarriers = new UniversalStackCarrier[MaxTrackedStackCarriers];
     private readonly ForbiddenFacingArc[] _autoGazeArcs = new ForbiddenFacingArc[MaxAutoGazeHazards];
     private readonly KinematicsSpec[] _autoGazeSpecs = new KinematicsSpec[MaxAutoGazeHazards];
+    private readonly ResolvedCastKey[] _resolvedCastsThisFrame = new ResolvedCastKey[MaxResolvedCastsPerFrame];
     private int _activeEventHazardCount;
     private int _liveCastCount;
     private int _trailingCastCount;
     private int _stackCarrierCount;
     private int _autoGazeCount;
+    private int _resolvedCastCountThisFrame;
 
     /// <summary>Constructs the automatic hazard sensor.</summary>
     public AutoHazardSensor(IMemApiData data, IMemApiCombatEventCapture? eventCapture = null)
@@ -186,6 +197,7 @@ public sealed partial class AutoHazardSensor
             && engineOwnedHeadmarkerIds.IsEmpty
             && engineOwnedTetherIds.IsEmpty;
         var allowGenericEventHazards = frame.Player.InCombat != false;
+        _resolvedCastCountThisFrame = 0;
         if (!suppressAllGeneric)
         {
             IngestEvents(frame.Events.Events.Span, nowSec, playerId, party, engineOwnedActionIds, engineOwnedHeadmarkerIds, engineOwnedTetherIds, allowGenericEventHazards);
@@ -267,7 +279,9 @@ public sealed partial class AutoHazardSensor
                 if (cullFarCasters && hasPlayerPos && IsFarUnboundedHazard(in hazard, playerXZ))
                     continue;
 
-                UpsertLiveCast(entity.ObjectId, actionId, in hazard, castRemainingSec);
+                // 同帧已收到 ActionEffect/CastCancelled 时不再重新写入 _liveCasts，防止下帧误抬入穿尾缓冲。
+                if (!WasCastResolvedThisFrame(entity.ObjectId, actionId))
+                    UpsertLiveCast(entity.ObjectId, actionId, in hazard, castRemainingSec, hadPositiveRemainingMs: entity.CastRemainingMs is > 0L);
                 RemoveTrailingCast(entity.ObjectId, actionId);
                 if (written < metadataDestination.Length)
                     metadataDestination[written] = new HazardMetadata(actionId, 0u, HazardSourceKind.AutoCast);
@@ -393,6 +407,7 @@ public sealed partial class AutoHazardSensor
 
             if (ev.Kind is CombatEventKind.ActionEffect or CombatEventKind.CastCancelled && ev.ActionId != 0u)
             {
+                RecordResolvedCastThisFrame(ev.ActorObjectId, ev.ActionId);
                 RemoveLiveCast(ev.ActorObjectId, ev.ActionId);
                 RemoveTrailingCast(ev.ActorObjectId, ev.ActionId);
                 if (ev.Kind == CombatEventKind.ActionEffect
@@ -515,7 +530,30 @@ public sealed partial class AutoHazardSensor
         }
     }
 
-    private void UpsertLiveCast(ulong casterId, uint actionId, in HazardPrimitive hazard, float remainingSec)
+    private void RecordResolvedCastThisFrame(ulong casterId, uint actionId)
+    {
+        if (casterId == 0UL || actionId == 0u)
+            return;
+        for (var i = 0; i < _resolvedCastCountThisFrame; i++)
+        {
+            if (_resolvedCastsThisFrame[i].CasterId == casterId && _resolvedCastsThisFrame[i].ActionId == actionId)
+                return;
+        }
+        if (_resolvedCastCountThisFrame < _resolvedCastsThisFrame.Length)
+            _resolvedCastsThisFrame[_resolvedCastCountThisFrame++] = new ResolvedCastKey { CasterId = casterId, ActionId = actionId };
+    }
+
+    private bool WasCastResolvedThisFrame(ulong casterId, uint actionId)
+    {
+        for (var i = 0; i < _resolvedCastCountThisFrame; i++)
+        {
+            if (_resolvedCastsThisFrame[i].CasterId == casterId && _resolvedCastsThisFrame[i].ActionId == actionId)
+                return true;
+        }
+        return false;
+    }
+
+    private void UpsertLiveCast(ulong casterId, uint actionId, in HazardPrimitive hazard, float remainingSec, bool hadPositiveRemainingMs)
     {
         for (var i = 0; i < _liveCastCount; i++)
         {
@@ -523,6 +561,7 @@ public sealed partial class AutoHazardSensor
             {
                 _liveCasts[i].Hazard = hazard;
                 _liveCasts[i].LastRemainingSec = remainingSec;
+                _liveCasts[i].HadPositiveRemainingMs = hadPositiveRemainingMs;
                 _liveCasts[i].SeenThisFrame = true;
                 return;
             }
@@ -536,6 +575,7 @@ public sealed partial class AutoHazardSensor
                 ActionId = actionId,
                 Hazard = hazard,
                 LastRemainingSec = remainingSec,
+                HadPositiveRemainingMs = hadPositiveRemainingMs,
                 SeenThisFrame = true
             };
         }
@@ -591,7 +631,11 @@ public sealed partial class AutoHazardSensor
                 continue;
             }
 
-            var expireAt = nowSec + trailingMarginSec;
+            // 若读条结束前仍持有正向 CastRemainingMs（含服务端 ~0.30s 读条结算延迟），
+            // 在未收到 ActionEffect/CastCancelled 前保留至原 EndSec（封顶 +0.35s），避免在服务端判定前提前撤圈。
+            var expireAt = finished.HadPositiveRemainingMs && float.IsFinite(finished.Hazard.EndSec)
+                ? MathF.Max(nowSec + trailingMarginSec, MathF.Min(finished.Hazard.EndSec, nowSec + TrailingMaxNpcFinishDelaySec))
+                : nowSec + trailingMarginSec;
             var updated = false;
             for (var j = 0; j < _trailingCastCount; j++)
             {
@@ -656,11 +700,12 @@ public sealed partial class AutoHazardSensor
 
     /// <summary>
     /// 识别 FFXIV 通用非规避型圆形 Omen（绝不可作为硬不可穿行圆发射以免在无界场地驱使玩家掉崖或拒踩塔）：
-    /// 27 = 距离衰减/陨石落地预警、487 = 踩塔/陨石承伤圈；
+    /// 27 = 距离衰减/陨石落地预警、487 = 踩塔/陨石承伤圈、558 = 多人分摊踩塔（<c>m0562_share_trap_o0g2</c>）、
+    /// 638/639/640 = 1/2/3 人踩塔（<c>hori_*trap_o1v</c>）；
     /// 181 (<c>er_general_1f</c>) 为通用标准橙圈，同时被部分大范围视线掩体/衰减冲击（半径 ≥ 30y）复用，仅在超大半径时抑制。
     /// </summary>
     private static bool IsNonAvoidableCircleOmen(ushort omenId, float effectiveRadius) =>
-        omenId is 27 or 487
+        omenId is 27 or 487 or 558 or 638 or 639 or 640
         || (omenId == 181 && effectiveRadius >= UnmarkedRaidwideMinRadiusYalms);
 
     private void RemoveStackCarrier(ulong targetEntityId)
@@ -754,6 +799,17 @@ public sealed partial class AutoHazardSensor
     /// 在无脚本目标接管时，为已观测到的通用分摊头标构造安全的 <see cref="GoalHintKind.StackOnAlly"/> 承伤目标（零堆分配）。
     /// </summary>
     public bool TryBuildAutoStackGoal(in CombatFrame frame, float nowSec, out GoalHintSpec goal)
+        => TryBuildAutoStackGoal(in frame, nowSec, out goal, default, sink: null);
+
+    /// <summary>
+    /// 在无脚本目标接管时，结合小队职能站位快照为通用分摊头标构造分组安全的 <see cref="GoalHintKind.StackOnAlly"/> 目标（零堆分配）。
+    /// </summary>
+    public bool TryBuildAutoStackGoal(
+        in CombatFrame frame,
+        float nowSec,
+        out GoalHintSpec goal,
+        in PartyRosterSnapshot partyRoster,
+        EncounterMechanicSink? sink = null)
     {
         goal = default;
         if (_stackCarrierCount == 0 || frame.Player.InCombat != true || frame.Player.IsDead == true)
@@ -763,15 +819,21 @@ public sealed partial class AutoHazardSensor
         var entities = frame.Entities.Span;
         var party = frame.Party.Span;
         var player = frame.Player;
+        var selfPartyPos = partyRoster.SelfPosition != PartyPosition.None
+            ? partyRoster.SelfPosition
+            : player.PartyPosition;
 
         var selfIdx = -1;
         var selfPos = default(Vector2);
         var bestAllyIdx = -1;
+        var bestAllySameLp = false;
         var bestAllyExpire = float.PositiveInfinity;
         Vector2 bestAllyPos = default;
 
         Span<ulong> activeCarrierIds = stackalloc ulong[MaxTrackedStackCarriers];
         Span<Vector2> otherCarrierPositions = stackalloc Vector2[MaxTrackedStackCarriers];
+        Span<int> otherCarrierIndices = stackalloc int[MaxTrackedStackCarriers];
+        Span<PartyPosition> otherCarrierPartyPos = stackalloc PartyPosition[MaxTrackedStackCarriers];
         var activeCarrierCount = 0;
         var otherCarrierPosCount = 0;
 
@@ -798,12 +860,23 @@ public sealed partial class AutoHazardSensor
                 continue;
             }
 
+            var carrierPartyPos = partyRoster.GetPosition(carrier.TargetEntityId);
             if (otherCarrierPosCount < otherCarrierPositions.Length)
-                otherCarrierPositions[otherCarrierPosCount++] = pos;
+            {
+                otherCarrierPositions[otherCarrierPosCount] = pos;
+                otherCarrierIndices[otherCarrierPosCount] = i;
+                otherCarrierPartyPos[otherCarrierPosCount] = carrierPartyPos;
+                otherCarrierPosCount++;
+            }
 
-            if (bestAllyIdx < 0 || carrier.ExpireAtSec < bestAllyExpire)
+            var sameLp = PartyGroupHelper.AreSameLightParty(selfPartyPos, carrierPartyPos);
+            var better = bestAllyIdx < 0
+                || (sameLp && !bestAllySameLp)
+                || (sameLp == bestAllySameLp && carrier.ExpireAtSec < bestAllyExpire);
+            if (better)
             {
                 bestAllyIdx = i;
+                bestAllySameLp = sameLp;
                 bestAllyExpire = carrier.ExpireAtSec;
                 bestAllyPos = pos;
             }
@@ -811,6 +884,24 @@ public sealed partial class AutoHazardSensor
 
         if (selfIdx >= 0)
         {
+            if (sink is not null && otherCarrierPosCount > 0)
+            {
+                for (var k = 0; k < otherCarrierPosCount; k++)
+                {
+                    ref readonly var opp = ref _stackCarriers[otherCarrierIndices[k]];
+                    var oppStart = MathF.Max(nowSec, opp.ExpireAtSec - 0.35f);
+                    sink.SubmitHazard(HazardSpec.Circle(
+                        otherCarrierPositions[k],
+                        DefaultAutoStackRadiusYalms,
+                        oppStart,
+                        opp.ExpireAtSec,
+                        HazardCertainty.DeterministicStatic,
+                        opp.TargetEntityId,
+                        0xA574_0000u ^ unchecked((uint)opp.TargetEntityId),
+                        dangerWeight: 2f));
+                }
+            }
+
             ref readonly var selfCarrier = ref _stackCarriers[selfIdx];
             if (StackGatherHelper.TryResolveSelfGatherTarget(
                     playerId,
@@ -856,6 +947,29 @@ public sealed partial class AutoHazardSensor
 
         if (bestAllyIdx < 0)
             return false;
+
+        if (sink is not null && otherCarrierPosCount >= 2)
+        {
+            for (var k = 0; k < otherCarrierPosCount; k++)
+            {
+                var idx = otherCarrierIndices[k];
+                if (idx == bestAllyIdx)
+                    continue;
+                if (bestAllySameLp && !PartyGroupHelper.AreOppositeLightParties(selfPartyPos, otherCarrierPartyPos[k]))
+                    continue;
+                ref readonly var opp = ref _stackCarriers[idx];
+                var oppStart = MathF.Max(nowSec, opp.ExpireAtSec - 0.35f);
+                sink.SubmitHazard(HazardSpec.Circle(
+                    otherCarrierPositions[k],
+                    DefaultAutoStackRadiusYalms,
+                    oppStart,
+                    opp.ExpireAtSec,
+                    HazardCertainty.DeterministicStatic,
+                    opp.TargetEntityId,
+                    0xA574_0000u ^ unchecked((uint)opp.TargetEntityId),
+                    dangerWeight: 2f));
+            }
+        }
 
         ref readonly var chosen = ref _stackCarriers[bestAllyIdx];
         goal = new GoalHintSpec

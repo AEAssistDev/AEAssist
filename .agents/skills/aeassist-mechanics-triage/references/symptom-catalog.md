@@ -108,6 +108,12 @@
 - **日志信号**　`trust.move.plan` 的 `hazards` 数翻倍且来源含 `AutoCast`，与队友实际安全站位矛盾（假身常具独立 `ActionId`、不同 `DataId`、隐藏 `Status`/`PlayActionTimeline` 或 `MapEffect` 状态）；击退阶段 `ToHazardPrimitive()` 丢失安全墙或局部作用范围，导致几乎全场判 `OutOfBounds` 或多向击退冲突不发走位计划。
 - **核查不变量**　对零伤害假身/辅助咏唱的独立 `ActionId` 显式通过 `RegisterOwnedActionId` 认领抑制；`KnockbackPreImageExtras`（`SafeWalls`/`StopAtWall`/`StopAfterWall`/`MinDistanceYalms`/`ScopeShape`）须经 `HazardPrimitive` 与 `HazardGeometrySoa` 冷池无损透传至求解器（`SignedDistance`、`ComputeLandingPointFromPrimitive`、候选投影），禁止仅在 `EvaluateLandingSafety` 生效。见 `D05OrigenicsIssue341RegressionTests`。
 
+### 1.19 多波/多施法者视线遮挡（LoS）单槽覆写与无差别清空
+- **现象特征**：多波正交或错峰并发的同 `ActionId` 视线遮挡技能（如极北造物院尾王赫尔墨斯文集 `27836`）中，玩家在第一波结算前 ~1s 突然离开第一波阴影安全区吃满第一波，并在第一波结束瞬间离开仍剩数秒的第二波安全区吃满第二波。
+- **日志信号**：`CastStarted` 中第二波在第一波结算前以相同 `ActionId`、不同方向开读，第一波 `CastFinished` 早于第二波结算数秒；`LineOfSightAoeComponent` 若为单槽则覆写前波方向与时间，且无差别清空后波。
+- **易踩陷阱**：直接按所有施法者并发发射多份完全同波矩形阴影会占用 `HazardGeometrySoa.LoSPool`（默认容量曾为 4），需在组件 `Emit` 中按 `EndSec` 升序对同波等价施法者（全场平行平面矩形或近原点径向）去重合并，并保留 `ActionId` 归因与读条末帧保活。
+- **核查不变量**：`LineOfSightAoeComponent` 按 `CasterId` 多槽追踪并发施法（上限 `MaxActiveCasts`），`OnCastFinished`/`OnCastCancelled`/`OnActorDeath`/`OnActorDestroyed` 仅清理对应施法者；`Update` 对仍读同技能的施法者续期；`Emit` 输出合并后的独立波次并显式携带 `ActionId`。见 `LineOfSightMultiWaveRegressionTests`。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层
@@ -219,6 +225,11 @@
 - **日志信号**：`controlMovement=false` 期间密集出现 `trust.guard.fallback`（`LateCommitMismatch` / `TrackingDeviationFallback`），耗时远低于计算预算却频繁清空 `_activePlan` 回落 `SolveSync`。
 - **易踩陷阱**：切忌为了消噪而在 `controlMovement=true` 接管态下放宽真实轨迹偏离或晚落地护栏阈值；真正根因是护栏/调度层未区分接管与辅助语义。
 - **核查不变量**：调度层向 `SyncRealtimeGuard` 透传接管语义——非接管态下按当前手动站位平滑重规划而不报 `LateCommitMismatch` / `TrackingDeviationFallback` 异常与无效回退计数；接管态下保持全部真实护栏保护不变。
+
+### 4.10 脱战后长时间停在走廊，防卡时间没有累积
+- **现象特征**　副本处于 `RunningNode`，角色离目标尚远，Navex 空闲且角色不动。
+- **日志信号**　连续快照中 `takeoverActive=false`，移动权仍为 `MicroSolver`，`MicroHoldClear` 的保持时间反复刷新，防卡剩余时间接近上限。
+- **核查不变量**　区分当前走廊探针、动态地格及相邻落点的可达性。全图格数无法证明脚下是否受阻。无战斗、危险和强制约束时检查残留计划能否退让给已核验路径，同时验证无法确认落点、隔墙及重新进战时的保护。
 
 ---
 

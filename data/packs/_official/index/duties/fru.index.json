@@ -43,14 +43,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/fru/scripts",
-      "sha256": "17fd137ce0aa31820c6efefdb6d3a271f2b27aea4cb3212efb7bb85858ef890c",
+      "sha256": "af08222c69dd5f1bc5cb1f0c40c3a50aea5bf633eb1778730bc7435b7acb871d",
       "sourceId": "_official",
       "territoryId": 1238,
       "scriptDirectory": "duties/fru/scripts",
       "files": [
         {
           "path": "duties/fru/scripts/FruEncounterScript.cs",
-          "sha256": "f931259b7fa06c58c0368404ea176e05075d02c5496bdad3ed12cf39ff0885d6"
+          "sha256": "06923a3c5ffd1c70b05aa880656c897371e17debfdef9889745e6c0d1fafbca4"
         }
       ]
     },
@@ -60,7 +60,7 @@
       "variant": "cn-pug",
       "root": "bundle",
       "path": "duties/fru/strategies.json",
-      "sha256": "34a95a377388f1df15d813762db0d98768f48eae8eda8682659c4263d91eccc8",
+      "sha256": "f9d359b091bf27fc03e2533283808f89f6d4e25d6843dcb80ba7985cca391570",
       "sourceId": "_official",
       "strategyId": "cn-pug"
     },
@@ -70,7 +70,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/fru/strategies.json",
-      "sha256": "34a95a377388f1df15d813762db0d98768f48eae8eda8682659c4263d91eccc8",
+      "sha256": "f9d359b091bf27fc03e2533283808f89f6d4e25d6843dcb80ba7985cca391570",
       "sourceId": "_official",
       "strategyId": "default"
     },
@@ -80,7 +80,7 @@
       "variant": "game8",
       "root": "bundle",
       "path": "duties/fru/strategies.json",
-      "sha256": "34a95a377388f1df15d813762db0d98768f48eae8eda8682659c4263d91eccc8",
+      "sha256": "f9d359b091bf27fc03e2533283808f89f6d4e25d6843dcb80ba7985cca391570",
       "sourceId": "_official",
       "strategyId": "game8"
     },

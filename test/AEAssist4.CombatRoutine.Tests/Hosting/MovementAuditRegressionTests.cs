@@ -906,6 +906,160 @@ public sealed class MovementAuditRegressionTests
         }
     }
 
+    // 寻因星晶镜 pull_4：脱战后停在下坡，求解器仍在每帧返回同一个微调目标。
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    [InlineData(false, false, "unknown floor")]
+    [InlineData(false, false, "blocked corridor")]
+    [InlineData(false, false, "wall")]
+    [InlineData(true, false, null, 31.25f)]
+    [InlineData(false, false, "unknown start")]
+    [InlineData(false, false, "combat")]
+    public void AitiascopeIdleSlopePlanYieldsToVerifiedDutyRoute(
+        bool floorWalkable, bool corridorWalkable, string? obstruction, float playerX = 30.85f)
+    {
+        var player = new Vector3(playerX, 180.31f, 432.52f);
+        var xz = new Vector2(player.X, player.Z);
+        var next = new Vector2(31.767454f, 433.06128f);
+        var destination = new Vector3(40.437f, 176.108f, 455.24f);
+
+        // 现场只有地格总数，分开覆盖脚下采样的几种组合及邻格落点缺少通行证据的情况。
+        var floor = new DynamicFloorGrid();
+        floor.SetAnchorCenteredAt(xz, player.Y);
+        if (obstruction != "unknown start")
+            Assert.True(floor.SetCellState(xz, floorWalkable ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked, player.Y));
+        if (playerX == 31.25f)
+        {
+            // 刚跨入动态地格，仍在 1.5 码走廊阻断格内，脚下净空不足但同格落点已安全。
+            Assert.True(floor.SetCellState(new Vector2(30.85f, xz.Y), DynamicFloorCellState.Blocked, player.Y));
+            Assert.False(floor.ContainsConfirmedReachableWalkable(xz, true));
+        }
+        if (obstruction != "unknown floor")
+            Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, player.Y));
+        if (obstruction == "wall")
+        {
+            Assert.True(floor.TryWorldToCell(xz, out var px, out var pz));
+            Assert.True(floor.TryWorldToCell(next, out var nx, out var nz));
+            Assert.True(floor.SetBarrierBetween(px, pz, nx, nz, blocked: true));
+        }
+        floor.RecomputeConnectivity(xz, isArenaUnbounded: true);
+        var corridor = new RollingWalkablePatch();
+        corridor.UpdateAnchor(player, sessionEpoch: 1);
+        Assert.True(corridor.ApplyProbeResult(xz, isWalkable: corridorWalkable));
+        Assert.True(corridor.ApplyProbeResult(next, isWalkable: obstruction != "blocked corridor"));
+        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridor, floor);
+        Assert.Equal(obstruction != "unknown floor", floor.ContainsConfirmedReachableWalkable(next, isArenaUnbounded: true));
+        Assert.Equal(obstruction != "wall", floor.IsSegmentClearOfWalls(xz, next));
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { PositionYalms = player, Job = JobId.Ninja, Role = JobRole.MeleeDps });
+        var movement = new MockMemApiMovement(world);
+        var nav = new TrackingAsyncNavStub();
+        var controller = new MacroNavexController(nav);
+        var arbiter = new MovementArbiter(movement, nav, controller);
+        var objective = new CombatObjectiveFrameOutput { PlayerState = new SolverPlayerState { Position = xz } };
+        var solve = new TacticalSolveFrameOutput
+        {
+            Domain = domain,
+            Result = new SolverResult
+            {
+                Tier = SolveTier.L0Analytic, PlanNeedsMove = true, NeedsMove = true,
+                NextWaypoint = next, TargetPoint = next
+            }
+        };
+        var bend = new Vector3(32f, 179f, 435f);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var perception = new PerceptionFrameSnapshot
+            {
+                IsFrameExecutable = true, PlayerPos3D = player, PlayerXZ = xz, NowSec = frame * 0.2f,
+                InCombat = obstruction == "combat"
+            };
+            var micro = WalkAndFacingArbiterSystem.BuildMicroRequest(
+                perception, objective, solve, domain, [], [], LatencyBudgetModel.Default, default, default,
+                controlMove: true, takeoverActive: false, hasActiveHazardOrBranch: false, hasActiveBranchMask: false,
+                mobilityRequestedPreFacing: false, holdPositionForPreFacing: false, effectiveLockedFacingRad: null,
+                safetyMarginYalms: 0.25f);
+            var macro = new MacroMovementRequest(true, destination) { BypassNavmesh = frame == 0 };
+            if (frame == 2 && obstruction is null)
+                nav.CompletePlan(controller.ActivePlanId, [bend, destination]);
+            var decision = arbiter.Update(player, in micro, in macro, perception.NowSec);
+            if (obstruction is not null)
+            {
+                Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.GetMacroFeedback().BlockKind);
+                Assert.False(decision.LocalMovementActive);
+                Assert.Equal(0, nav.PlanCreateCount);
+                continue;
+            }
+            Assert.NotEqual(MovementMacroBlockKind.ExternalPreemption, arbiter.GetMacroFeedback().BlockKind);
+            Assert.True(micro.RequiresVerifiedPath);
+            Assert.Equal(frame == 2, decision.LocalMovementActive);
+        }
+        if (obstruction is null)
+            Assert.Equal(bend, movement.DesiredDestination);
+    }
+
+    [Theory]
+    [InlineData(null, 1, 0, true)]
+    [InlineData(SolveTier.L2AnalyticRefined, 1, 0, true)]
+    [InlineData(SolveTier.Unavoidable, 1, 0, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 0, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 1, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 1, false)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, false)]
+    [InlineData(null, 2, 0, true, 34.90f, 432.75f, 1)]
+    [InlineData(null, 2, 0, true, 34.90f, 432.70f)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, true, 34.90f)]
+    [InlineData(SolveTier.Unavoidable, 2, 0, true, 34.90f)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, false, 34.90f)]
+    public void IdleSlopeRecoveryChecksNeighborCellsAcrossSolverTiers(
+        SolveTier? tier, int dx, int dz, bool canYield, float startX = 30.625f, float startZ = 432.52f,
+        int? refinedDx = null)
+    {
+        // 同一步走廊寻路，1.5 码格与 1.25 码地格错开时会跨过完整的中间地格。
+        var xz = new Vector2(startX, startZ);
+        var pos = new Vector3(xz.X, 180.31f, xz.Y);
+        var floor = new DynamicFloorGrid();
+        floor.SetAnchorCenteredAt(xz, pos.Y);
+        Assert.True(floor.TryWorldToCell(xz, out var px, out var pz));
+        var next = floor.GetCellCenter(px + dx, pz + dz);
+        Assert.True(floor.SetCellState(xz, DynamicFloorCellState.Blocked, pos.Y));
+        Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, pos.Y));
+        if (dz != 0 || dx > 1)
+        {
+            var side = canYield ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked;
+            Assert.True(floor.SetCellState(px + 1, pz, side, pos.Y));
+            if (dz != 0)
+                Assert.True(floor.SetCellState(new Vector2(xz.X, next.Y), side, pos.Y));
+        }
+        floor.RecomputeConnectivity(xz, isArenaUnbounded: true);
+        var corridor = new RollingWalkablePatch();
+        corridor.UpdateAnchor(pos, sessionEpoch: 1);
+        Assert.True(corridor.ApplyProbeResult(xz, isWalkable: false));
+        Assert.True(corridor.ApplyProbeResult(next, isWalkable: true));
+        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridor, floor);
+        var player = SolverPlayerState.Standing(xz, moveSpeedYalmsPerSec: 6f);
+        var result = tier.HasValue
+            ? new SolverResult { Tier = tier.Value, PlanNeedsMove = true, NeedsMove = true, NextWaypoint = next, TargetPoint = next }
+            : new HybridAvoidanceSolver().Solve(new SolverWorkspace(), domain, [], GoalSpec.None(), player, 0f, SolverConfig.Default);
+        Assert.True(result.PlanNeedsMove && result.NeedsMove, $"tier={result.Tier}, next={result.NextWaypoint}");
+        Assert.True(floor.TryWorldToCell(result.NextWaypoint, out var nx, out _));
+        Assert.Equal(refinedDx ?? dx, nx - px);
+        if (!refinedDx.HasValue)
+            Assert.True(Vector2.Distance(xz, result.NextWaypoint) > DynamicFloorGrid.CellSizeYalms);
+        var micro = WalkAndFacingArbiterSystem.BuildMicroRequest(
+            new PerceptionFrameSnapshot { IsFrameExecutable = true, PlayerPos3D = pos, PlayerXZ = xz },
+            new CombatObjectiveFrameOutput { PlayerState = player },
+            new TacticalSolveFrameOutput { Domain = domain, Result = result }, domain, [], [], LatencyBudgetModel.Default,
+            default, default, controlMove: true, takeoverActive: false, hasActiveHazardOrBranch: false,
+            hasActiveBranchMask: false, mobilityRequestedPreFacing: false, holdPositionForPreFacing: false,
+            effectiveLockedFacingRad: null, safetyMarginYalms: 0.25f);
+        Assert.True(canYield == micro.RequiresVerifiedPath, $"tier={result.Tier}, next={result.NextWaypoint}, yield={micro.RequiresVerifiedPath}");
+        Assert.Equal(!canYield, micro.HoldPosition);
+    }
+
     [Fact]
     public void SmallTargetDriftDoesNotBypassVerifiedPathFailureBackoff()
     {
@@ -1112,6 +1266,109 @@ public sealed class MovementAuditRegressionTests
         var ordinary = controller.Follow(start, destination, 0.5f, forceReplan: false, nowSec: 3.1f);
         Assert.Equal(MacroNavigationStatus.Moving, ordinary.Status);
         Assert.Equal(snapped, ordinary.NextWaypoint);
+    }
+
+    [Theory]
+    [InlineData("macro_navex", false, true, false)]
+    [InlineData("macro_setpos", false, true, true)]
+    [InlineData("no_macro", false, false, false)]
+    [InlineData("combat_without_cp", true, true, false)]
+    public void IdleCorridorFloorConflictWithNullCorridorPatch_YieldsOutOfCombatAndHoldsInCombatWithoutCp(
+        string mode, bool inCombat, bool hasMacro, bool useSetPos)
+    {
+        var playerPosition = new Vector3(0.132f, 630.58f, -8.77f);
+        var playerXZ = new Vector2(playerPosition.X, playerPosition.Z);
+        var destPosition = new Vector3(0.132f, 631.666f, -10.891f);
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { PositionYalms = playerPosition });
+        using var host = new MockDalamudHost(world);
+        var config = new Configuration();
+        config.Mechanics.Enabled = true;
+        config.Mechanics.ControlMovement = true;
+        config.DutyFlow.Enabled = true;
+
+        var movement = new MockMemApiMovement(world);
+        var navigation = new MockMemApiNavigation(world) { IsAvailable = true, IsGroundReady = true };
+        var macroController = new MacroNavexController(navigation);
+        var arbiter = new MovementArbiter(movement, navigation, macroController);
+        var condition = new MutableConditionStub();
+        condition.SetFlag(ConditionFlag.InCombat, inCombat);
+        var patch = new RollingWalkablePatch();
+        var sampler = new RollingPatchSampler(navigation, patch);
+        var floor = new DynamicFloorGrid();
+        floor.SetAnchorCenteredAt(playerXZ, playerPosition.Y);
+        Assert.True(floor.SetCellState(playerXZ, DynamicFloorCellState.Blocked));
+        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridorPatch: null, floorGrid: floor);
+        Assert.False(domain.ContainsWalkable(playerXZ, 0f));
+
+        var microSource = new StubMicroSource();
+        var macroSource = new StubMacroSource
+        {
+            LatestMacroRequest = new MacroMovementRequest(
+                IsActive: hasMacro,
+                Destination3D: destPosition,
+                StopDistanceYalms: 0.5f,
+                UseSetPos: useSetPos)
+        };
+        using var service = new MovementService(
+            config, arbiter, sampler, microSource, macroSource, new MockMemApiDuty(world),
+            macroController, host.ObjectTable, world.Clock, navigation: navigation, condition: condition);
+
+        var perception = new PerceptionFrameSnapshot
+        {
+            IsFrameExecutable = true,
+            InCombat = inCombat,
+            NowSec = 1.0f,
+            PlayerPos3D = playerPosition,
+            PlayerXZ = playerXZ
+        };
+        var objective = new CombatObjectiveFrameOutput
+        {
+            IsTurretMode = true,
+            PlayerState = new SolverPlayerState { Position = playerXZ }
+        };
+        var solveOut = new TacticalSolveFrameOutput
+        {
+            Domain = domain,
+            Result = new SolverResult
+            {
+                PlanNeedsMove = true,
+                NeedsMove = true,
+                MovePermittedNow = false,
+                NextWaypoint = playerXZ + new Vector2(0f, 1.5f),
+                Tier = SolveTier.L0Analytic
+            }
+        };
+        var budget = LatencyBudgetModel.Default;
+        var gate = new GuardGateOutput();
+        var actuation = new MechanicsActuationOutput();
+
+        microSource.LatestMicroRequest = WalkAndFacingArbiterSystem.BuildMicroRequest(
+            in perception, in objective, in solveOut, in domain,
+            [], [], in budget, in gate, in actuation,
+            controlMove: true, takeoverActive: false,
+            hasActiveHazardOrBranch: false, hasActiveBranchMask: false,
+            mobilityRequestedPreFacing: false, holdPositionForPreFacing: false,
+            effectiveLockedFacingRad: null, safetyMarginYalms: 0.25f);
+
+        Assert.True(microSource.LatestMicroRequest.RequiresVerifiedPath);
+        Assert.False(microSource.LatestMicroRequest.HoldPosition);
+        Assert.False(microSource.LatestMicroRequest.HasActiveHazard);
+        Assert.Equal(inCombat, microSource.LatestMicroRequest.CombatOnlyVerifiedPath);
+
+        world.Advance(200);
+        service.OnFrameworkUpdate();
+
+        if (mode is "macro_navex" or "macro_setpos")
+        {
+            Assert.Equal(MovementOwner.MacroNavex, service.CurrentOwner);
+            Assert.True(useSetPos ? arbiter.WasMacroTeleportedLastFrame : movement.IsOverrideActive);
+        }
+        else
+        {
+            Assert.Equal(MovementOwner.MicroSolver, service.CurrentOwner);
+            Assert.False(movement.IsOverrideActive);
+        }
     }
 
     private sealed class TrackingAsyncNavStub : IMemApiNavigation

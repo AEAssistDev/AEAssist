@@ -398,9 +398,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             if (cast.ActionId != AidDeepFreeze)
                 return;
 
-            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.0f;
-            var preArmSec = MathF.Max(nowSec, endSec - FreezingPreArmLeadSec);
-            var bridgeEndSec = endSec + FreezingBridgePostCastSec;
+            var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.0f;
+            var preArmSec = MathF.Max(nowSec, castEnd - FreezingPreArmLeadSec);
+            var bridgeEndSec = castEnd + FreezingBridgePostCastSec;
             if (!_moveActive || _coldSeen)
             {
                 _coldSeen = false;
@@ -417,7 +417,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             }
 
             var targetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.EntityId;
-            var startSec = MathF.Max(nowSec, endSec - 0.35f);
+            // ActionEffect lands ~0.24s after cast.EndSec; extend endSec and lead hazard by 1.50s (keeps StartSec > now+4s on 5.2s cast).
+            var endSec = castEnd + 0.35f;
+            var startSec = MathF.Max(nowSec, endSec - 1.50f);
             for (var i = 0; i < MaxSpreads; i++)
             {
                 if (_spreads[i].Active && _spreads[i].CasterId == caster.EntityId)
@@ -552,6 +554,13 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 });
             }
 
+            var activeCount = 0;
+            var selfHasFlare = false;
+            var flareSumOffset = Vector2.Zero;
+            var otherFlarePos = Vector2.Zero;
+            var hasOtherFlare = false;
+            var earliestEndSec = float.MaxValue;
+
             for (var i = 0; i < MaxSpreads; i++)
             {
                 if (!_spreads[i].Active)
@@ -559,7 +568,20 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 ref readonly var s = ref _spreads[i];
                 var pos = world.TryFindActor(s.TargetId, out var tgt) ? tgt.PosXZ : s.FallbackPosXZ;
                 var isSelf = s.TargetId == world.Player.EntityId;
-                var endSec = MathF.Max(world.NowSec + 0.1f, s.EndSec);
+                var endSec = MathF.Max(world.NowSec + 0.15f, s.EndSec);
+                if (endSec < earliestEndSec)
+                    earliestEndSec = endSec;
+                activeCount++;
+                if (isSelf)
+                {
+                    selfHasFlare = true;
+                }
+                else
+                {
+                    otherFlarePos = pos;
+                    hasOtherFlare = true;
+                }
+                flareSumOffset += pos - ArenaCenterXZ;
                 sink.SubmitHazard(HazardSpec.Circle(
                     pos,
                     FlareRadiusYalms,
@@ -570,6 +592,40 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     id: AidDeepFreeze + (uint)i,
                     dangerWeight: 3.0f,
                     actionId: AidDeepFreeze));
+            }
+
+            // Guide player away from 15y Deep Freeze flares ~2.6s ahead so Freezing movement runs toward the safe side.
+            if (activeCount > 0 && !world.Player.IsDead && earliestEndSec < float.MaxValue)
+            {
+                var safeDir = Vector2.Zero;
+                if (!selfHasFlare)
+                {
+                    if (flareSumOffset.LengthSquared() > 1.0f)
+                        safeDir = -Vector2.Normalize(flareSumOffset);
+                }
+                else if (hasOtherFlare)
+                {
+                    var away = world.Player.PosXZ - otherFlarePos;
+                    if (away.LengthSquared() > 1.0f)
+                        safeDir = Vector2.Normalize(away);
+                }
+                if (safeDir.LengthSquared() > 0.5f)
+                {
+                    var safeAnchor = ArenaCenterXZ + (safeDir * 16.5f);
+                    var goalStart = MathF.Max(world.NowSec, earliestEndSec - 2.95f);
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.PointAnchor,
+                        TargetXZ = safeAnchor,
+                        RadiusYalms = 3.0f,
+                        DeadbandYalms = 3.0f,
+                        TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8,
+                        Weight = 4.0f,
+                        StartSec = goalStart,
+                        EndSec = earliestEndSec,
+                        IsMandatory = true
+                    });
+                }
             }
         }
     }
@@ -924,7 +980,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         {
             if (cast.ActionId != AidGazeOfTheVoid2)
                 return;
-            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f;
+            // ActionEffect lands ~0.24-0.32s after cast.EndSec; keep cone active until OnCastFinished/OnEventCast clears it.
+            var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f) + 0.35f;
             var startSec = MathF.Max(nowSec, endSec - 0.35f);
             for (var i = 0; i < MaxCones; i++)
             {
@@ -1075,15 +1132,16 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     ref readonly var c = ref _cones[i];
                     if (c.EndSec > earliestConeEnd + 2.2f)
                         continue;
+                    var coneEnd = MathF.Max(world.NowSec + 0.15f, c.EndSec);
                     var isCurrent = c.EndSec <= earliestConeEnd + 1.0f;
-                    var startSec = MathF.Max(world.NowSec, c.EndSec - (isCurrent ? 1.8f : 1.0f));
+                    var startSec = MathF.Max(world.NowSec, coneEnd - (isCurrent ? 2.0f : 1.0f));
                     var spec = HazardSpec.Cone(
                         c.OriginXZ,
                         c.FacingRad,
                         40f,
                         ConeHalfAngleRad,
                         startSec,
-                        c.EndSec,
+                        coneEnd,
                         id: AidGazeOfTheVoid2 + (uint)i,
                         dangerWeight: isCurrent ? 4.5f : 2.5f,
                         actionId: AidGazeOfTheVoid2);
@@ -1480,7 +1538,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     halfAngle,
                     _startSec,
                     _endSec,
-                    certainty: HazardCertainty.AllyOwnedDynamic,
+                    certainty: HazardCertainty.DeterministicStatic,
                     ownerEntityId: other.EntityId,
                     id: castActionId + (uint)c,
                     dangerWeight: 2.5f,
@@ -1617,10 +1675,12 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             if (iconId != IconWildChargeSingle && iconId != IconWildChargeDouble)
                 return;
 
+            var resolvedTarget = EncounterWorldView.ResolveIconTargetEntityId(in actor, targetEntityId);
+            var isPartyLike = !actor.IsHostile && (actor.PartySlot >= 0 || actor.IsPlayer || actor.IsNpcBuddy || actor.Category == CombatEntityCategory.PartyMember);
             _wcActive = true;
             _wcSingle = iconId == IconWildChargeSingle;
-            _wcSourceId = actor.EntityId;
-            _wcTargetId = targetEntityId;
+            _wcSourceId = actor.EntityId == resolvedTarget || isPartyLike ? 0UL : actor.EntityId;
+            _wcTargetId = resolvedTarget;
             _wcStartSec = nowSec;
             _wcEndSec = nowSec + 6.0f;
         }
@@ -1723,7 +1783,14 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 }
             }
 
-            if (_wcActive && world.TryFindActor(_wcSourceId, out var src))
+            EncounterActor src = default;
+            var hasWcSrc = _wcSourceId != 0UL && world.TryFindActor(_wcSourceId, out src);
+            if (!hasWcSrc && world.HasPrimaryBoss)
+            {
+                src = world.PrimaryBoss;
+                hasWcSrc = true;
+            }
+            if (_wcActive && hasWcSrc)
             {
                 var wcSlots = default(SlotCandidateBuffer8);
                 var wcCount = 0;
@@ -1776,7 +1843,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                             3f,
                             hazStart,
                             _wcEndSec,
-                            certainty: HazardCertainty.AllyOwnedDynamic,
+                            certainty: HazardCertainty.DeterministicStatic,
                             ownerEntityId: m.EntityId,
                             id: AidGreatReturnToNothing + (uint)wcCount,
                             dangerWeight: 2.5f,
@@ -1909,8 +1976,11 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 _noMoveEndSec = nowSec + NoMoveBridgeFallbackSec;
             }
 
-            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + (cast.ActionId == AidMeltdown1 ? 4.2f : 5.2f);
-            var startSec = MathF.Max(nowSec, endSec - 0.35f);
+            // ActionEffect lands ~0.28s after cast.EndSec; pad endSec and give 1.10s active dodge lead for 5y puddles
+            // (preserves StartSec > now+3s during SID 4562 and > now+1s immediately after SID 4562 clears).
+            var meltdownEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + (cast.ActionId == AidMeltdown1 ? 4.2f : 5.2f);
+            var endSec = meltdownEnd + 0.30f;
+            var startSec = MathF.Max(nowSec, endSec - 1.10f);
             for (var i = 0; i < MaxEntries; i++)
             {
                 if (_entries[i].Active && _entries[i].CasterId == caster.EntityId && _entries[i].ActionId == cast.ActionId)
@@ -2395,6 +2465,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         private readonly ulong[] _knownChaserIds = new ulong[MaxChasers * 2];
         private int _knownChaserCount;
         private PartyBitMask _markedTargets;
+        private readonly ulong[] _markedTargetIds = new ulong[8];
+        private int _markedTargetCount;
 
         public Ex75NaughtHuntsComponent(EncounterModule module) : base(module) { }
 
@@ -2405,6 +2477,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             Array.Clear(_knownChaserIds, 0, _knownChaserIds.Length);
             _knownChaserCount = 0;
             _markedTargets = PartyBitMask.Empty;
+            _markedTargetCount = 0;
         }
 
         private bool HasSeenChaser(ulong sourceId)
@@ -2440,7 +2513,22 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         {
             if (iconId != IconNaughtHuntTarget)
                 return;
-            if (actor.PartySlot >= 0)
+            var resolvedId = EncounterWorldView.ResolveIconTargetEntityId(in actor, targetEntityId);
+            if (resolvedId != 0UL)
+            {
+                var exists = false;
+                for (var i = 0; i < _markedTargetCount; i++)
+                {
+                    if (_markedTargetIds[i] == resolvedId)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists && _markedTargetCount < _markedTargetIds.Length)
+                    _markedTargetIds[_markedTargetCount++] = resolvedId;
+            }
+            if (resolvedId == actor.EntityId && (uint)actor.PartySlot < 8u)
                 _markedTargets = _markedTargets.With(actor.PartySlot);
         }
 
@@ -2583,7 +2671,10 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     remaining++;
             }
             if (remaining == 0 && actor.DataId == OidNaughtHuntChaser)
+            {
                 _markedTargets = PartyBitMask.Empty;
+                _markedTargetCount = 0;
+            }
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2653,6 +2744,11 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         public override void Update(in EncounterWorldView world)
         {
+            for (var i = 0; i < _markedTargetCount; i++)
+            {
+                if (world.TryFindPartySlot(_markedTargetIds[i], out var slot) && (uint)slot < 8u)
+                    _markedTargets = _markedTargets.With(slot);
+            }
             for (var i = 0; i < MaxChasers; i++)
             {
                 if (_chasers[i].Active && world.NowSec > _chasers[i].NextAtSec + 3.5f)
@@ -2747,7 +2843,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                             sink.SubmitHazard(HazardSpec.Circle(
                                 step2Pos,
                                 ChaseRadius,
-                                MathF.Max(world.NowSec, step1End - 0.25f),
+                                world.NowSec,
                                 MathF.Max(world.NowSec + 0.45f, step1End + StepSec),
                                 id: idBase + 1u,
                                 dangerWeight: 3.0f,
@@ -2760,7 +2856,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                             sink.SubmitFutureHazard(HazardSpec.Circle(
                                 step3Pos,
                                 ChaseRadius,
-                                MathF.Max(world.NowSec, step1End + StepSec - 0.35f),
+                                MathF.Max(world.NowSec, step1End),
                                 step1End + (StepSec * 2f),
                                 id: idBase + 2u,
                                 dangerWeight: 2.0f,
@@ -3102,6 +3198,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                         SlotIndex = (byte)s,
                         AnchorXZ = t.PosXZ,
                         CoreRadiusYalms = TowerSoakCoreRadiusYalms,
+                        MinSoakers = 1,
+                        MaxSoakers = 1,
                         IsVitalSlot = true,
                         ForbiddenPartyMask = badSoakers,
                         PreferredPosition = preferred,

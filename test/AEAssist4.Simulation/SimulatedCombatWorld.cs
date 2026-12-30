@@ -205,6 +205,11 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private CombatEvent[] _pendingFrameEvents = new CombatEvent[PendingFrameEventCapacity];
     private int _pendingFrameEventCount;
     private int _copiedFrameEventCount;
+    private IMemApiCombatEventCapture? _eventCapture;
+    private bool _eventCaptureStarted;
+    private CombatEvent[]? _captureScratch;
+    private int _copiedCaptureCount;
+    private FieldWaymarkSnapshot _fieldWaymarks;
     private bool _frameEventOverflowed;
     private ulong _worldCombatEventSequence;
     private readonly NpcCastRuntime[] _npcCasts = new NpcCastRuntime[MaxNpcCasts];
@@ -271,7 +276,7 @@ public readonly record struct SimulatedPlayer(
     JobId Job,
     // 等级。
     byte Level,
-    // 位置（雅尔姆）。
+    // 位置（yalms）。
     Vector3 PositionYalms,
     // 面向弧度。
     float FacingRadians,
@@ -295,7 +300,7 @@ public readonly record struct SimulatedPlayer(
     /// <summary>场景提供的移动标志，与坐标分别设定。</summary>
     public bool IsMoving { get; init; }
 
-    /// <summary>玩家碰撞箱半径（雅尔姆），默认 0.5f 与客户端本地玩家一致。</summary>
+    /// <summary>玩家碰撞箱半径（yalms），默认 0.5f 与客户端本地玩家一致。</summary>
     public float HitboxRadiusYalms
     {
         get => _hitboxRadiusYalms ?? 0.5f;

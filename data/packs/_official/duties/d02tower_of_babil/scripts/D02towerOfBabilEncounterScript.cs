@@ -48,17 +48,17 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
             // Source: Endwalker/Dungeon/D02TowerOfBabil/D021Barnabas.cs
             ActivatePersistentComponent(new ArenaChangeComponent(this));
             ActivatePersistentComponent(new MagnetismComponent(this));
-            ActivatePersistentComponent(new StackWithCastComponent(this, 25324u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25329u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25158u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25328u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25323u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25330u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25327u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25159u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25322u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25157u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25326u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new StackWithCastComponent(this, 25324u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25329u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 9.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25158u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25328u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25323u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25330u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25327u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 9.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25159u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25322u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25157u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25326u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
         }
 
         private sealed class ArenaChangeComponent(EncounterModule module) : EncounterComponent(module)
@@ -102,6 +102,10 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
 
         private sealed class MagnetismComponent(EncounterModule module) : EncounterComponent(module)
         {
+            private readonly ulong[] _positiveIds = new ulong[8];
+            private int _positiveCount;
+            private readonly ulong[] _negativeIds = new ulong[8];
+            private int _negativeCount;
             private PartyBitMask _positive;
             private PartyBitMask _negative;
             private bool _bossPositive;
@@ -110,9 +114,7 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
 
             public override void Reset()
             {
-                _positive = default;
-                _negative = default;
-                _activationSec = 0f;
+                ClearState();
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -127,17 +129,23 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
 
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
             {
-                var slot = actor.PartySlot;
-                if (slot < 0)
+                if (iconId != 162u && iconId != 163u)
                     return;
+                var resolvedId = EncounterWorldView.ResolveIconTargetEntityId(in actor, targetEntityId);
                 if (iconId == 162u)
                 {
-                    _positive = _positive.With(slot);
+                    if (resolvedId != 0UL)
+                        AddUnique(_positiveIds, ref _positiveCount, resolvedId);
+                    if (resolvedId == actor.EntityId && actor.PartySlot >= 0)
+                        _positive = _positive.With(actor.PartySlot);
                     _activationSec = nowSec + 8.1f;
                 }
-                else if (iconId == 163u)
+                else
                 {
-                    _negative = _negative.With(slot);
+                    if (resolvedId != 0UL)
+                        AddUnique(_negativeIds, ref _negativeCount, resolvedId);
+                    if (resolvedId == actor.EntityId && actor.PartySlot >= 0)
+                        _negative = _negative.With(actor.PartySlot);
                     _activationSec = nowSec + 8.1f;
                 }
             }
@@ -166,11 +174,7 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId is 24693u or 24694u or 25053u or 25054u)
-                {
-                    _positive = default;
-                    _negative = default;
-                    _activationSec = 0f;
-                }
+                    ClearState();
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -178,11 +182,22 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                 if (_activationSec <= 0f || world.NowSec > _activationSec + 0.5f)
                     return;
 
+                for (var i = 0; i < _positiveCount; i++)
+                {
+                    if (world.TryFindPartySlot(_positiveIds[i], out var s) && (uint)s < 8u)
+                        _positive = _positive.With(s);
+                }
+                for (var i = 0; i < _negativeCount; i++)
+                {
+                    if (world.TryFindPartySlot(_negativeIds[i], out var s) && (uint)s < 8u)
+                        _negative = _negative.With(s);
+                }
+
                 var slot = world.PlayerSlot;
                 if (slot < 0)
                     return;
-                var isPos = _positive.Has(slot);
-                var isNeg = _negative.Has(slot);
+                var isPos = _positive.Has(slot) || ContainsId(_positiveIds, _positiveCount, world.Player.EntityId);
+                var isNeg = _negative.Has(slot) || ContainsId(_negativeIds, _negativeCount, world.Player.EntityId);
                 if (!isPos && !isNeg)
                     return;
 
@@ -220,6 +235,40 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                     });
                 }
             }
+
+            private void ClearState()
+            {
+                Array.Clear(_positiveIds, 0, _positiveCount);
+                Array.Clear(_negativeIds, 0, _negativeCount);
+                _positiveCount = 0;
+                _negativeCount = 0;
+                _positive = default;
+                _negative = default;
+                _activationSec = 0f;
+            }
+
+            private static void AddUnique(ulong[] ids, ref int count, ulong entityId)
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    if (ids[i] == entityId)
+                        return;
+                }
+                if (count < ids.Length)
+                    ids[count++] = entityId;
+            }
+
+            private static bool ContainsId(ulong[] ids, int count, ulong entityId)
+            {
+                if (entityId == 0UL)
+                    return false;
+                for (var i = 0; i < count; i++)
+                {
+                    if (ids[i] == entityId)
+                        return true;
+                }
+                return false;
+            }
         }
     }
 
@@ -237,9 +286,9 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
         {
             // Source: Endwalker/Dungeon/D02TowerOfBabil/D022Lugae.cs
             ActivatePersistentComponent(new DownpourMagitekChakramComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25335u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25337u, HazardShape.Cross, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25340u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25335u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25337u, HazardShape.Cross, 40f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25340u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25338u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -392,12 +441,12 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ArenaChangeComponent(this));
             ActivatePersistentComponent(new BoundlessPainComponent(this));
             ActivatePersistentComponent(new CoffinScratchComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25356u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SpreadFromCastComponent(this, 25352u, 6f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25357u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24168u, HazardShape.Rect, 60f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25356u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 6f));
+            ActivatePersistentComponent(new SpreadFromCastComponent(this, 25352u, 6f, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25357u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 6f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24168u, HazardShape.Rect, 60f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
             ActivatePersistentComponent(new TetherComponent(this, 17u, TetherMechanicKind.StretchTether, distanceYalms: 33f, durationSec: 7.9f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25343u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25343u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
             ActivatePersistentComponent(new UpperArenaVoidzoneComponent(this));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25344u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
