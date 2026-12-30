@@ -422,15 +422,15 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         return [];
     }
 
+    /// <summary>查询指定地图是否存在可用的副本流程定义（复用内存目录与按地图缓存的单次探测，避免每帧磁盘 IO）。</summary>
+    public bool HasFlowForTerritory(uint territoryId) =>
+        territoryId != 0u && TryGetVisualNodes(territoryId, out _, out _);
+
     /// <summary>
     /// 为 3D 场景路点调试叠加层返回只读节点列表（零每帧磁盘 I/O）：
     /// 优先返回正在录制的草稿，其次返回当前运行文档或对应地图的已加载目录；
     /// 首次进入未扫描地图时仅按 <paramref name="territoryId"/> 惰性加载单个流程文件（≤1 个 L1 桶、1 次单文件读盘）。
     /// </summary>
-    /// <summary>查询指定地图是否存在可用的副本流程定义（复用内存目录与按地图缓存的单次探测，避免每帧磁盘 IO）。</summary>
-    public bool HasFlowForTerritory(uint territoryId) =>
-        territoryId != 0u && TryGetVisualNodes(territoryId, out _, out _);
-
     public bool TryGetVisualNodes(uint territoryId, out IReadOnlyList<DutyFlowNode> nodes, out bool isRecordingDraft)
     {
         if (_recorder is { IsRecording: true })

@@ -441,15 +441,8 @@ internal sealed class TargetSelectorService(
 
         var keepCurrentHardTarget = settings.KeepCurrentTarget && current is > 0;
         var inCombat = (evalFrame.Encounter.InCombat ?? evalFrame.Player.InCombat) == true;
-        var lockedTargetReplacementRule = keepCurrentHardTarget && settings.Enabled && inCombat
-            && now >= _preserveCurrentUntilMs && !_timelineAutoTargetSuspended && !_externalAutoTargetSuspended
-            && activePrioritySource?.ForbidAllTargets != true
-            && mechanicsHints is not { IsMechanicsSolverActive: true, ForbidAllTargets: true }
-            ? _ranker.GetLockedTargetReplacementRule(in evalFrame) : null;
-        if (keepCurrentHardTarget && lockedTargetReplacementRule is null && !canScoreAoe && !hasActiveRequestedTarget)
-            return useVirtualTarget && ReturnVirtualTarget(in evalFrame, out selectedObjectId);
-
-        // Neutral duty targets may be protected even before combat starts.
+        // Neutral duty targets may be protected even before combat starts; refresh before KeepCurrentTarget early return
+        // so IsDamageExcluded stays current for secondary DoT / AoE filtering even when auto-switching is held.
         var exclusionsChanged = false;
         _nextBlockedTargets.Clear();
         if (inCombat || HasHostileOrInvincibleEntity(frame.Entities.Span))
@@ -457,12 +450,21 @@ internal sealed class TargetSelectorService(
             // 排除目标变化后立即重评硬目标和上一发 AoE 的覆盖范围。
             exclusionsChanged = RefreshExcludedTargets(frame, settings);
         }
-        else if (_excludedTargets.Count > 0 || _preferredTargets.Count > 0)
+        else if (_excludedTargets.Count > 0 || _preferredTargets.Count > 0 || _damageExcludedTargets.Count > 0)
         {
             _excludedTargets.Clear();
+            _damageExcludedTargets.Clear();
             _preferredTargets.Clear();
             exclusionsChanged = true;
         }
+
+        var lockedTargetReplacementRule = keepCurrentHardTarget && settings.Enabled && inCombat
+            && now >= _preserveCurrentUntilMs && !_timelineAutoTargetSuspended && !_externalAutoTargetSuspended
+            && activePrioritySource?.ForbidAllTargets != true
+            && mechanicsHints is not { IsMechanicsSolverActive: true, ForbidAllTargets: true }
+            ? _ranker.GetLockedTargetReplacementRule(in evalFrame) : null;
+        if (keepCurrentHardTarget && lockedTargetReplacementRule is null && !canScoreAoe && !hasActiveRequestedTarget)
+            return useVirtualTarget && ReturnVirtualTarget(in evalFrame, out selectedObjectId);
         var blockedChanged = RefreshBlockedTargets(frame, now);
         var directionalParries = activePrioritySource is not null ? activePrioritySource.DirectionalParries : default;
         var parriedChanged = RefreshParriedTargets(in frame, directionalParries);

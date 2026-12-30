@@ -416,6 +416,67 @@ public sealed class EnuoExtremeTargetRuleTests
         Assert.True(selector.IsDamageExcluded(in frameInDuel, in otherAdd2));
     }
 
+    [Fact]
+    public void TargetSelectorIsDamageExcluded_RefreshesMechanicsForbiddenUnderKeepCurrentTargetAndClearsOutOfCombat()
+    {
+        var config = EnabledConfiguration();
+        config.TargetSelector.KeepCurrentTarget = true;
+        var forbiddenSource = new StubMechanicPriorityTargetSource();
+        var selector = new TargetSelectorService(
+            config,
+            CreateRecordingTargetApi([]),
+            dutyRules: [],
+            priorityTargetSource: forbiddenSource);
+
+        var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100), hitbox: 12.5f);
+        var forbiddenAdd = Hostile(3001, AtkAddDataId, AddNameId, new Vector3(108, 0, 100));
+        forbiddenSource.SetForbidden(
+        [
+            new PriorityTargetSpec
+            {
+                EntityId = forbiddenAdd.ObjectId,
+                Kind = PriorityTargetKind.Forbidden,
+                Priority = 100,
+                ReasonCode = "gauntlet_forbidden"
+            }
+        ]);
+
+        // KeepCurrentTarget = true 且无 AoE provider（!canScoreAoe）：仍须刷新机制禁打到 IsDamageExcluded。
+        var combatFrame = BuildFrame(186_250, 186_250, TerritoryId, ContentId, new Vector3(90, 0, 100), BossId,
+            [boss, forbiddenAdd], []);
+        Assert.False(selector.TrySelectTarget(in combatFrame, aoe: null, epoch: 1, out _, out _));
+        Assert.False(selector.IsDamageExcluded(in combatFrame, in boss));
+        Assert.True(selector.IsDamageExcluded(in combatFrame, in forbiddenAdd));
+
+        // 脱战且场内无敌对实体后，旧的 _damageExcludedTargets 必须清空，不残留至下一轮。
+        forbiddenSource.SetForbidden([]);
+        var outOfCombatFrame = combatFrame with
+        {
+            Header = new CombatFrameHeader(190_000, TerritoryId, 1),
+            Player = combatFrame.Player with { InCombat = false, CurrentTargetObjectId = null },
+            CurrentTarget = new CurrentTargetSnapshot(null),
+            Encounter = combatFrame.Encounter with { InCombat = false },
+            Entities = ReadOnlyMemory<EntitySnapshot>.Empty,
+            EnemyList = new EnemyListSnapshot(Availability.Available, ReadOnlyMemory<EnemyListEntry>.Empty)
+        };
+        selector.TrySelectTarget(in outOfCombatFrame, aoe: null, epoch: 1, out _, out _);
+        Assert.False(selector.IsDamageExcluded(in combatFrame, in forbiddenAdd));
+    }
+
+    private sealed class StubMechanicPriorityTargetSource : IMechanicPriorityTargetSource
+    {
+        private PriorityTargetSpec[] _forbidden = [];
+        public ReadOnlySpan<PriorityTargetSpec> PriorityTargets => default;
+        public int PriorityTargetCount => 0;
+        public PriorityTargetSpec GetPriorityTarget(int index) => default;
+        public ulong PriorityTargetsFingerprint => 0UL;
+        public ulong PriorityTargetsGeneration => 0UL;
+        public bool SuppressActions => false;
+        public bool ForbidAllTargets => false;
+        public ReadOnlySpan<PriorityTargetSpec> ForbiddenTargets => _forbidden;
+        public void SetForbidden(PriorityTargetSpec[] specs) => _forbidden = specs;
+    }
+
     private static IMemApiTarget CreateRecordingTargetApi(List<ulong> selectedIds) =>
         DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name switch
         {
