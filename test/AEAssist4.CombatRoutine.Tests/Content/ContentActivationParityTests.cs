@@ -83,30 +83,30 @@ public sealed class ContentActivationParityTests
         var entries = Items(Json("data/packs/_official/global/duties/manifest.json"), "entries");
         var metadata = Json("data/packs/_official/global/duties/metadata.json");
         var duties = Items(metadata, "duties");
-        Assert.Equal(422, entries.Length);
-        Assert.Equal(422, duties.Length);
+        Assert.Equal(430, entries.Length);
+        Assert.Equal(430, duties.Length);
 
         var manifestKeys = entries.Select(e => Str(e, "dutyKey")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var metadataKeys = duties.Select(d => Str(d, "dutyKey")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(422, manifestKeys.Count);
+        Assert.Equal(430, manifestKeys.Count);
         Assert.All(manifestKeys, key => Assert.Contains(key, metadataKeys));
         Assert.All(metadataKeys, key => Assert.Contains(key, manifestKeys));
 
         // 清单内 Territory / CFC 唯一且非 0。
         var territories = entries.Select(e => Int(e, "territoryId")).ToArray();
         var cfcs = entries.Select(e => Int(e, "contentFinderConditionId")).ToArray();
-        Assert.Equal(422, territories.Length);
+        Assert.Equal(430, territories.Length);
         Assert.DoesNotContain(territories, t => t == 0);
         Assert.DoesNotContain(cfcs, c => c == 0);
-        Assert.Equal(422, territories.Distinct().Count());
-        Assert.Equal(422, cfcs.Distinct().Count());
+        Assert.Equal(430, territories.Distinct().Count());
+        Assert.Equal(430, cfcs.Distinct().Count());
 
-        // 420 条 hasCustomScript=true ↔ 420 个 duties/<dutyKey>/scripts/ 目录；2 条深宫末层无脚本。
+        // 428 条 hasCustomScript=true ↔ 428 个 duties/<dutyKey>/scripts/ 目录；2 条深宫末层无脚本。
         var scriptKeys = entries
             .Where(e => e["hasCustomScript"]!.GetValue<bool>())
             .Select(e => Str(e, "dutyKey"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(420, scriptKeys.Count);
+        Assert.Equal(428, scriptKeys.Count);
         var noScriptKeys = entries
             .Where(e => !e["hasCustomScript"]!.GetValue<bool>())
             .Select(e => Str(e, "dutyKey"))
@@ -119,7 +119,7 @@ public sealed class ContentActivationParityTests
             .Where(d => Directory.Exists(Path.Combine(d, "scripts")))
             .Select(d => Path.GetFileName(d)!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(420, scriptDirs.Count);
+        Assert.Equal(428, scriptDirs.Count);
         Assert.All(scriptKeys, key => Assert.Contains(key, scriptDirs));
         Assert.All(scriptDirs, dir => Assert.Contains(dir, scriptKeys));
 
@@ -128,7 +128,7 @@ public sealed class ContentActivationParityTests
                 ? Directory.GetFiles(Path.Combine(d, "scripts"), "*.cs", SearchOption.AllDirectories)
                 : Array.Empty<string>())
             .ToArray();
-        Assert.Equal(441, scriptFiles.Length);
+        Assert.Equal(449, scriptFiles.Length);
         var multiFileDirs = dutyDirs
             .Where(d => Directory.Exists(Path.Combine(d, "scripts")))
             .Select(d => (Name: Path.GetFileName(d)!, Count: Directory.GetFiles(Path.Combine(d, "scripts"), "*.cs", SearchOption.AllDirectories).Length))
@@ -270,11 +270,11 @@ public sealed class ContentActivationParityTests
         var duties = Items(metadata, "duties");
         var canonicalEight = new[] { "Ultimate", "Savage", "Extreme", "Unreal", "Alliance", "Raid", "Dungeon", "Trial" };
         var values = Categories(metadata);
-        Assert.Equal(422, values.Length);
+        Assert.Equal(430, values.Length);
 
         var canonical = values.Count(v => canonicalEight.Contains(v, StringComparer.Ordinal));
         var outside = values.Where(v => !canonicalEight.Contains(v, StringComparer.Ordinal)).ToArray();
-        Assert.Equal(321, canonical);
+        Assert.Equal(329, canonical);
         Assert.Equal(101, outside.Length);
         Assert.Equal(48, values.Count(v => v == "DeepDungeon"));
         Assert.Equal(9, values.Count(v => v == "TreasureHunt"));
@@ -358,7 +358,7 @@ public sealed class ContentActivationParityTests
         var catalog = new DutyDataCatalog();
         var report = catalog.LoadFromDirectory(ContentAuditFixtures.RepoPath("data", "packs", "_official"));
         Assert.True(report.IsSuccess, string.Join(Environment.NewLine, report.Errors));
-        Assert.Equal(422, catalog.Count);
+        Assert.Equal(430, catalog.Count);
 
         Assert.True(catalog.TryGetByDutyKey("m10s", out var m10sBundle));
         m10sBundle.EnsureAssetsLoaded();
@@ -701,7 +701,7 @@ public sealed class ContentActivationParityTests
         var manifestKeys = Items(Json("data/packs/_official/global/duties/manifest.json"), "entries")
             .Select(e => Str(e, "dutyKey"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(422, manifestKeys.Count);
+        Assert.Equal(430, manifestKeys.Count);
         Assert.All(keys, key => Assert.DoesNotContain(key, manifestKeys));
 
         // 194 个 global/overworld/scripts/<entryKey>/ 目录各 1 个 .cs；Key 常量等于 entryKey；MapTerritoryId 全为 0。
@@ -727,7 +727,7 @@ public sealed class ContentActivationParityTests
         var catalog = new DutyDataCatalog();
         var report = catalog.LoadFromDirectory(ContentAuditFixtures.RepoPath("data", "packs", "_official"));
         Assert.True(report.IsSuccess, string.Join(Environment.NewLine, report.Errors));
-        Assert.Equal(422, catalog.Count);
+        Assert.Equal(430, catalog.Count);
         Assert.Equal(194, catalog.OverworldEntries.Count);
 
         Assert.True(catalog.TryGetOverworldByDataId(OverworldArchaeotaniaDataId, out var archaeotania));
@@ -756,7 +756,7 @@ public sealed class ContentActivationParityTests
             config.Mechanics.CustomDutiesDirectory = packRoot;
             using var host = new EncounterHost(config, scriptCacheDirectoryOverride: cacheDir);
             host.EnsureCatalogLoaded();
-            Assert.Equal(422, host.LoadedDutyCount);
+            Assert.Equal(430, host.LoadedDutyCount);
 
             var sink = new EncounterMechanicSink();
             var nowSec = 0f;
