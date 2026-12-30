@@ -185,14 +185,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03qitana_ravel/scripts",
-      "sha256": "9ecd598e2126eaabfa0fbe4adaa30ff15524a4d66291ccde98cf2ff1309c3f06",
+      "sha256": "d61d09769ead3825665454322c276f3e0b7f05b95cd4159739d35f554e09fc0c",
       "sourceId": "_official",
       "territoryId": 823,
       "scriptDirectory": "duties/d03qitana_ravel/scripts",
       "files": [
         {
           "path": "duties/d03qitana_ravel/scripts/D03qitanaRavelEncounterScript.cs",
-          "sha256": "fc0b84009727d43afb4cfd4be8b770389498cd8af59b5ffc2d973405ce330887"
+          "sha256": "329ea64f0ec144693a911a20e5a5dfbef81f1f4c3eeac3d84f18a3cf74c5ea11"
         }
       ]
     },

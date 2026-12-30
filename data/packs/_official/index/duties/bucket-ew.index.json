@@ -384,14 +384,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d08stigma/scripts",
-      "sha256": "c41ccf527485357e89a169c4e82a64d38221fbbbd2a42cdefc587243ad3bba49",
+      "sha256": "4c6836ca3f6d55501c9cf6e194a7e4d5109887adcbf319b014cb0e368630789f",
       "sourceId": "_official",
       "territoryId": 986,
       "scriptDirectory": "duties/d08stigma/scripts",
       "files": [
         {
           "path": "duties/d08stigma/scripts/D08stigmaEncounterScript.cs",
-          "sha256": "fe67584f03868f82853f86a8b4b68a2e75eda47fedf519c3391cf0a41b98fe13"
+          "sha256": "8782d29c5627d443d37bdb16b6c8d7405ea5ecfc6c11d306dc0ffb5cf84b7c88"
         }
       ]
     },

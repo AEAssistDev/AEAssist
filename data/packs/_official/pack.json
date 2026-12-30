@@ -647,7 +647,7 @@
       "id": "duties/bucket-ew",
       "expansion": "ew",
       "path": "index/duties/bucket-ew.index.json",
-      "sha256": "a35d81376f4bb164dd8bdde8f80d7f33b1603d835b397758e6917d2e9f57834f",
+      "sha256": "2e80d51ca49e3dc08e816639d5dbe914f2189d0725644f8b677525f9f70d1b16",
       "entryCount": 91,
       "roles": [
         "encounterScript",
@@ -1359,7 +1359,7 @@
       "id": "duties/bucket-shb",
       "expansion": "shb",
       "path": "index/duties/bucket-shb.index.json",
-      "sha256": "935bb81551d8462eefc01c0c06d79b767462b7f111fb47f24cfba9f83d77da58",
+      "sha256": "520419630f0f5988489d0b88c97751863258219b7cebb024f9d49688ad8e4392",
       "entryCount": 61,
       "roles": [
         "encounterScript",
