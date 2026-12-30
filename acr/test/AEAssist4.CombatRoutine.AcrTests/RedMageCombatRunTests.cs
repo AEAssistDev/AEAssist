@@ -140,6 +140,54 @@ public sealed class RedMageCombatRunTests
         Assert.Equal("jolt-iii", zeroDecision.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void PrecombatEngagesPulledTargetImmediatelyAndUsesEnchantedRepriseWhileMoving()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gcd = frozen.ResolverHandlers["Gcd:redmage-gcd"];
+
+        var pulledBoss = new EntitySnapshot[]
+        {
+            new EntitySnapshot(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 15f), 5.0f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, 901UL)
+            {
+                IsBoss = true
+            }
+        };
+        var unpulledBoss = new EntitySnapshot[]
+        {
+            pulledBoss[0] with { InCombat = false, CurrentTargetObjectId = null }
+        };
+
+        // 1. 他人开怪后自身脱战且站稳：立即读激荡起手。
+        var standingFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(0, 0, 0), inCombat: false, entities: pulledBoss);
+        frozen.Update?.Invoke(standingFrame, lifecycleCtx);
+        var standingDecision = gcd(standingFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, standingDecision.Outcome);
+        Assert.Equal("jolt-iii", standingDecision.Intent.ActionKey.Value);
+
+        // 2. 他人开怪后自身移动且持有魔元 >= 5/5：瞬发魔续斩立刻参战，不原地发愣。
+        var movingWithMana = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(10, 10, 0), inCombat: false, entities: pulledBoss);
+        movingWithMana = movingWithMana with { Player = movingWithMana.Player with { IsMoving = true } };
+        frozen.Update?.Invoke(movingWithMana, lifecycleCtx);
+        var movingDecision = gcd(movingWithMana, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, movingDecision.Outcome);
+        Assert.Equal("enchanted-reprise", movingDecision.Intent.ActionKey.Value);
+
+        // 3. 他人开怪后自身移动且魔元不足：不发硬读条。
+        var movingNoMana = standingFrame with { Player = standingFrame.Player with { IsMoving = true } };
+        frozen.Update?.Invoke(movingNoMana, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingNoMana, resolverCtx).Outcome);
+
+        // 4. 目标未开怪时即便持有魔元移动也不得误开怪。
+        var unpulledMoving = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 0), inCombat: false, entities: unpulledBoss);
+        unpulledMoving = unpulledMoving with { Player = unpulledMoving.Player with { IsMoving = true } };
+        frozen.Update?.Invoke(unpulledMoving, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(unpulledMoving, resolverCtx).Outcome);
+    }
+
     [Theory]
     [InlineData(true, false, 1, 2)]
     [InlineData(false, true, 2, 1)]

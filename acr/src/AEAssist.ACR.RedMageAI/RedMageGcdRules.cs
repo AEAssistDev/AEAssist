@@ -179,7 +179,15 @@ internal static class RedMageGcdRules
         }
 
         if (ctx.CannotHardcast)
-            return ResolverResult.NoDecision;
+        {
+            return ctx.Target.InCombat == true
+                && ctx.AutoReprise
+                && ctx.WhiteMana >= RepriseManaCost
+                && ctx.BlackMana >= RepriseManaCost
+                && ctx.CanUse(EnchantedReprise)
+                ? Hit(EnchantedReprise)
+                : ResolverResult.NoDecision;
+        }
 
         if (ctx.AoeSpell && RedMagePolicy.PickAoeStarter(in ctx) is { } aoeStarter)
             return Hit(aoeStarter);

@@ -1299,4 +1299,37 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
             rig.Grid.GetCellState(stairXZ));
         Assert.InRange(rig.Collision.RaycastCount, 0, DynamicFloorSampler.DefaultMaxRaysPerFrame);
     }
+
+    [Fact]
+    public void DynamicFloorSampler_UnboundedStandingOnUnknownCellWithEmptyQueue_SeedsUnderfoot()
+    {
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateUnbounded();
+        var startPos = new Vector3(0f, 0f, 0f);
+        var standingOnUnknown = new Vector3(8f, 0f, 0f);
+        var standingXZ = new Vector2(standingOnUnknown.X, standingOnUnknown.Z);
+
+        // 先在起点左侧建一个封闭孤岛，让初始波次完成且 (8, 0) 保持 Unknown，随后令 (8, 0) 存在地面。
+        var bridgeOpen = false;
+        rig.Collision.SetFloorEvaluator((xz, _) =>
+            (bridgeOpen || xz.X <= 2f)
+                ? (true, 0f, Vector3.UnitY, 1UL)
+                : (false, 0f, Vector3.UnitY, 0UL));
+
+        for (var i = 0; i < 30 && !rig.Grid.HasCompletedInitialScan; i++)
+        {
+            rig.Clock.ElapsedMs = 1_000L + (i * 50L);
+            var f = BuildFrame(rig.Clock.ElapsedMs, startPos, inCombat: false);
+            rig.Sampler.UpdateFrame(in f, in arena, startPos, rig.Clock.ElapsedMs / 1000f, "test_duty", string.Empty, false, false);
+        }
+        Assert.Equal(DynamicFloorCellState.Unknown, rig.Grid.GetCellState(standingXZ));
+
+        // 玩家站在未超过 12y 重锚阈值的 Unknown 格 (8, 0) 上且队列为空：必须立即补种并确认脚下可行走。
+        bridgeOpen = true;
+        rig.Clock.ElapsedMs += 50L;
+        var fStand = BuildFrame(rig.Clock.ElapsedMs, standingOnUnknown, inCombat: false);
+        rig.Sampler.UpdateFrame(in fStand, in arena, standingOnUnknown, rig.Clock.ElapsedMs / 1000f, "test_duty", string.Empty, false, false);
+        Assert.Equal(DynamicFloorCellState.Walkable, rig.Grid.GetCellState(standingXZ));
+        Assert.True(rig.Grid.ContainsConfirmedReachableWalkable(standingXZ, isArenaUnbounded: true));
+    }
 }
