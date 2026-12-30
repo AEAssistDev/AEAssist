@@ -292,6 +292,9 @@ public sealed class DutyFlowEngine
     /// <summary>当前装载的流程文档（停止或重置后必为 <c>null</c>）。</summary>
     public DutyFlowDocument? ActiveDocument => _document;
 
+    /// <summary>当前宿主端口声明的可选能力集合。</summary>
+    public DutyFlowCapabilities HostCapabilities => _port.Capabilities;
+
     /// <summary>当前生效的职能行为配置（停止或重置后必为 <c>null</c>）。</summary>
     public DutyFlowRoleProfile? ActiveRoleProfile => _roleProfile;
 
@@ -355,6 +358,12 @@ public sealed class DutyFlowEngine
 
         List<DutyFlowValidationIssue>? missing = null;
         var capabilities = _port.Capabilities;
+        if (document.RequiresDirectTeleport && !capabilities.HasFlag(DutyFlowCapabilities.DirectTeleport))
+        {
+            (missing ??= []).Add(new DutyFlowValidationIssue(
+                DutyFlowValidationSeverity.Error, "DF_CAPABILITY_DIRECT_TELEPORT", string.Empty,
+                "Document requires Direct Teleport (SetPos) movement mode, which is not enabled."));
+        }
         if (_scriptResolver is not null)
         {
             List<string>? prewarmKeys = null;
@@ -937,14 +946,16 @@ public sealed class DutyFlowEngine
                 ? node.Position.ToVector3()
                 : node.Waypoints[_waypointIndex].ToVector3();
 
+            var ignoreCombat = node.IgnoreCombat;
             var senseRadius = MathF.Max(node.ClearRadiusYalms, PartyCombatSenseRadiusYalms);
             var engageHoldRange = MathF.Max(profile.EngageDistanceYalms + 4f, 18f);
-            var partyOrEnemyCombat = IsPartyOrEnemyInCombat(in ctx, target, senseRadius, engageHoldRange, out var hasEngagedHostileInPlayerRange);
-            var anyPartyInCombat = HasAnyPartyMemberInCombat(in ctx);
+            var hasEngagedHostileInPlayerRange = false;
+            var partyOrEnemyCombat = !ignoreCombat && IsPartyOrEnemyInCombat(in ctx, target, senseRadius, engageHoldRange, out hasEngagedHostileInPlayerRange);
+            var anyPartyInCombat = !ignoreCombat && HasAnyPartyMemberInCombat(in ctx);
             var nearPullTarget = IsWithin(ctx.PlayerPosition, target, MathF.Max(node.ClearRadiusYalms, node.ToleranceYalms));
             // 仅队友在远端开怪、本地玩家未进战且尚未靠近接敌射程或锚点时，继续沿路径前移靠近，不提前打断寻路停在原地。
             var shouldHoldForPartyCombat = partyOrEnemyCombat && (hasEngagedHostileInPlayerRange || nearPullTarget);
-            var inCombatNow = ctx.InCombat || shouldHoldForPartyCombat;
+            var inCombatNow = !ignoreCombat && (ctx.InCombat || shouldHoldForPartyCombat);
 
             // WallToWall 策略在尚未抵达终锚点且队伍安全（治疗存活且未超出牵引/低蓝阈值、自身未濒危）时继续往前拉怪，不中途停步。
             var allowWallToWallPush = effectivePolicy == DutyPullPolicy.WallToWall
@@ -961,7 +972,7 @@ public sealed class DutyFlowEngine
 
             // 脱战短防抖：吸收亲信队友慢半拍脱战或节点多波次宽限引起的 CombatHold <-> RunningNode 翻转。
             var combatExitDebounce = MathF.Max(CombatHoldExitDebounceSec, node.PostCombatWaveGraceSec);
-            if (!inCombatNow && _wasPullCombatActive && _state == DutyFlowState.CombatHold)
+            if (!ignoreCombat && !inCombatNow && _wasPullCombatActive && _state == DutyFlowState.CombatHold)
             {
                 if (float.IsNegativeInfinity(_combatClearSinceSec))
                     _combatClearSinceSec = ctx.NowSec;
@@ -988,7 +999,7 @@ public sealed class DutyFlowEngine
             // 队友处于战斗中时绝不因治疗距离停步或抑制输出；治疗在玩家前方时也不得停步等待。
             var healerWaitCoolingDown = !float.IsNegativeInfinity(_healerWaitCooldownUntilSec)
                 && ctx.NowSec < _healerWaitCooldownUntilSec;
-            if (!partyOrEnemyCombat && !anyPartyInCombat && !healerWaitCoolingDown && NeedsHealerWait(in ctx, profile, target))
+            if (!ignoreCombat && !partyOrEnemyCombat && !anyPartyInCombat && !healerWaitCoolingDown && NeedsHealerWait(in ctx, profile, target))
             {
                 if (float.IsNegativeInfinity(_healerWaitStartSec))
                     _healerWaitStartSec = ctx.NowSec;
@@ -1008,7 +1019,7 @@ public sealed class DutyFlowEngine
             else
             {
                 _healerWaitStartSec = float.NegativeInfinity;
-                if (healerWaitCoolingDown || partyOrEnemyCombat || anyPartyInCombat)
+                if (ignoreCombat || healerWaitCoolingDown || partyOrEnemyCombat || anyPartyInCombat)
                     _isWaitingForHealer = false;
             }
 
@@ -1023,7 +1034,7 @@ public sealed class DutyFlowEngine
                     continue;
                 }
 
-                // WallToWall 到达终锚点时若处于战斗中，停下清怪。
+                // WallToWall 到达终锚点时若处于战斗中，停下清怪（IgnoreCombat 节点直接推进）。
                 if (inCombatNow)
                 {
                     _engageWaitStartSec = float.NegativeInfinity;
@@ -1033,7 +1044,7 @@ public sealed class DutyFlowEngine
                 }
 
                 // 到点后清怪半径内仍有存活敌人则等待开怪；限时未进入战斗说明这些敌人不会参战，继续推进。
-                if (HasHostileWithin(in ctx, target, node.ClearRadiusYalms))
+                if (!ignoreCombat && HasHostileWithin(in ctx, target, node.ClearRadiusYalms))
                 {
                     if (float.IsNegativeInfinity(_engageWaitStartSec))
                         _engageWaitStartSec = ctx.NowSec;
@@ -1046,7 +1057,7 @@ public sealed class DutyFlowEngine
                 return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
             }
 
-            ApplyCombatState(active: true, suspendAutoTarget: false);
+            ApplyCombatState(active: !ignoreCombat, suspendAutoTarget: ignoreCombat);
             SetState(DutyFlowState.RunningNode);
             var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, target);
             var stopDist = Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f);
@@ -1092,6 +1103,12 @@ public sealed class DutyFlowEngine
 
     private bool NeedsHealerWait(in DutyFlowContext ctx, DutyFlowRoleProfile profile, Vector3 target)
     {
+        if (_document?.RequiresDirectTeleport == true)
+        {
+            _isWaitingForHealer = false;
+            return false;
+        }
+
         if (HasAnyPartyMemberInCombat(in ctx))
         {
             _isWaitingForHealer = false;
@@ -1143,7 +1160,7 @@ public sealed class DutyFlowEngine
 
     private bool TryAdvanceIntoEnteredBossArena(in DutyFlowContext ctx)
     {
-        if (_document is null || _nodeIndex + 1 >= _document.Nodes.Count)
+        if (_document is null || _document.RequiresDirectTeleport || _nodeIndex + 1 >= _document.Nodes.Count)
             return false;
 
         for (var j = _nodeIndex + 1; j < _document.Nodes.Count; j++)
@@ -1184,7 +1201,7 @@ public sealed class DutyFlowEngine
 
     private bool TryAdvancePassedPullNodes(in DutyFlowContext ctx, DutyFlowNode currentNode, Vector3 currentTarget)
     {
-        if (_document is null || _nodeIndex + 1 >= _document.Nodes.Count)
+        if (_document is null || _document.RequiresDirectTeleport || _nodeIndex + 1 >= _document.Nodes.Count)
             return false;
 
         var currPos = currentNode.Position.ToVector3();
@@ -3168,10 +3185,17 @@ public sealed class DutyFlowEngine
 
     private DutyFlowStepResult ExecuteWait(in DutyFlowContext ctx, DutyFlowNode node)
     {
-        ApplyCombatState(
-            active: node.WaitCondition == DutyFlowWaitCondition.InCombat
-                || (node.WaitCondition == DutyFlowWaitCondition.OutOfCombat && ctx.InCombat),
-            suspendAutoTarget: false);
+        if (node.IgnoreCombat)
+        {
+            ApplyCombatState(active: false, suspendAutoTarget: true);
+        }
+        else
+        {
+            ApplyCombatState(
+                active: node.WaitCondition == DutyFlowWaitCondition.InCombat
+                    || (node.WaitCondition == DutyFlowWaitCondition.OutOfCombat && ctx.InCombat),
+                suspendAutoTarget: false);
+        }
 
         var pos = node.Position.ToVector3();
         if (!_arrivedAtNode && !IsWithin(ctx.PlayerPosition, pos, node.ToleranceYalms))
@@ -3201,7 +3225,10 @@ public sealed class DutyFlowEngine
         var satisfied = node.WaitCondition switch
         {
             DutyFlowWaitCondition.None => elapsed >= node.WaitTimeoutSec,
-            DutyFlowWaitCondition.PartyGathered => ArePartyMembersWithin(in ctx, node.WaitThreshold > 0f ? node.WaitThreshold : node.PartyGatherDistanceYalms),
+            DutyFlowWaitCondition.PartyGathered => ArePartyMembersWithin(
+                in ctx,
+                node.WaitThreshold > 0f ? node.WaitThreshold : node.PartyGatherDistanceYalms,
+                checkHeight: node.HoldPositionDuringWait),
             DutyFlowWaitCondition.OutOfCombat => !ctx.InCombat,
             DutyFlowWaitCondition.AreaChanged => ctx.TerritoryId != 0u && _waitStartTerritoryId != 0u && ctx.TerritoryId != _waitStartTerritoryId && !ctx.IsBetweenAreas,
             DutyFlowWaitCondition.HealerMp => !TryGetHealer(in ctx, out var h) || h.MpRatio >= node.WaitThreshold,
@@ -3218,7 +3245,30 @@ public sealed class DutyFlowEngine
         }
 
         if (node.WaitCondition != DutyFlowWaitCondition.None && elapsed >= node.WaitTimeoutSec)
+        {
+            if (node.ContinueOnTimeout)
+            {
+                AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+            }
+
             return Fail(DutyFlowFailureReason.WaitTimeout, $"Wait node '{node.Id}' timed out waiting for {node.WaitCondition}.", abortDuty: false);
+        }
+
+        if (node.HoldPositionDuringWait)
+        {
+            var holdStopDist = Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f);
+            var holdMove = new DutyFlowMoveRequest(
+                IsActive: true,
+                TargetPosition: pos,
+                StopDistanceYalms: holdStopDist,
+                RequestSprint: false,
+                ShouldJump: false,
+                DeflectDirectionXZ: Vector2.Zero,
+                ShouldReplan: false,
+                BypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, pos));
+            return BuildResult(holdMove, default, shouldAbort: false);
+        }
 
         return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
     }
@@ -4295,6 +4345,9 @@ public sealed class DutyFlowEngine
 
     private void SkipPassedWaypoints(Vector3 playerPos, DutyFlowNode node)
     {
+        if (_document?.RequiresDirectTeleport == true)
+            return;
+
         var strictDirectWalk = IsExplicitDirectWalk(node);
         while (_waypointIndex < node.Waypoints.Count)
         {
@@ -4874,7 +4927,7 @@ public sealed class DutyFlowEngine
         return false;
     }
 
-    private static bool ArePartyMembersWithin(in DutyFlowContext ctx, float maxDistYalms)
+    private static bool ArePartyMembersWithin(in DutyFlowContext ctx, float maxDistYalms, bool checkHeight = false)
     {
         var span = ctx.PartyActors.Span;
         var rSq = MathF.Max(1f, maxDistYalms);
@@ -4886,6 +4939,9 @@ public sealed class DutyFlowEngine
                 continue;
 
             if (HorizontalDistanceSquared(ctx.PlayerPosition, m.Position) > rSq)
+                return false;
+
+            if (checkHeight && MathF.Abs(ctx.PlayerPosition.Y - m.Position.Y) > MaxArrivalHeightDeltaYalms)
                 return false;
         }
 

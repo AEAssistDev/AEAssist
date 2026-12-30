@@ -372,7 +372,10 @@ public enum DutyFlowCapabilities : byte
     UseReturn = 2,
 
     /// <summary>可以执行自定义流程脚本节点。</summary>
-    RunScripts = 4
+    RunScripts = 4,
+
+    /// <summary>可以使用副本内直接坐标传送（SetPos）。</summary>
+    DirectTeleport = 8
 }
 
 /// <summary>宿主解耦端口接口：除移动外的游戏动作均经此端口执行并显式回报三态结果；移动只通过 <see cref="DutyFlowStepResult.MoveRequest"/> 声明。</summary>
