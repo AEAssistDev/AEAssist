@@ -146,17 +146,6 @@ public sealed class D31amdaporkeephardEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CleaveComponent(
                 this, 3180u, HazardShape.Cone, 10.6f, 0.785f,
                 activeOnlyDuringCast: false, enemyOids: [0xD68u], originAtTarget: false));
-            // CombatHintsComponent does not auto-register Mitigation IDs; register 3183u explicitly.
-            ActivatePersistentComponent(new FerdiadMitigationOwnershipComponent(this));
-        }
-    }
-
-    /// <summary>Manually registers Mitigation hint action 3183u in OwnedActionIds.</summary>
-    private sealed class FerdiadMitigationOwnershipComponent(EncounterModule module) : EncounterComponent(module)
-    {
-        public override void RegisterOwnedIds(IMechanicSink sink)
-        {
-            sink.RegisterOwnedActionId(3183u);
         }
     }
 }

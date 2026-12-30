@@ -1249,14 +1249,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t07doomtrain/scripts",
-      "sha256": "a2e5ed6a9ad915356e6e96f4244f8ffea839685a380ac369d317a8f501cd9e2c",
+      "sha256": "7c0de4e02db7ac11b9295a69c744b9bd8a60bb5508aa4700e250735165337716",
       "sourceId": "_official",
       "territoryId": 1307,
       "scriptDirectory": "duties/t07doomtrain/scripts",
       "files": [
         {
           "path": "duties/t07doomtrain/scripts/T07doomtrainEncounterScript.cs",
-          "sha256": "27c01cf8436cf395f8f173942b9ee323cd08a115e3b733720163fddddc9b768d"
+          "sha256": "3d35e3a9be72bb8228e60671de8db278d48c0de6a6628ceb8a972ad27fdac4b5"
         }
       ]
     },

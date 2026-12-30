@@ -112,12 +112,15 @@ public sealed class T07doomtrainEncounterScript : EcsEncounterModule
             this, AidLightningExpress, 30f,
             isRadial: false, ignoreImmunity: false, isDrawIn: false, stopAtWall: true));
         // Derailment Siege (45649, Omen 558): multi-hit shared soak tower (unsoaked penalty=45652).
-        // AutoHazardSensor does not exempt Omen 558, so TowerComponent must own it.
+        // AutoHazardSensor exempts Omen 558 (m0562_share_trap_o0g2); TowerComponent owns 45649 to emit the soak goal.
         ActivatePersistentComponent(new TowerComponent(
             this, AidDerailmentSiegeTower,
             defaultRadiusYalms: 5f, defaultMinSoakers: 1, defaultMaxSoakers: 8));
-        // Lightning Burst (Icon 343 / 45661): tankbuster AoEs with helper-safe EventCast clearing.
-        ActivatePersistentComponent(new LightningBurstTankbusterComponent(this));
+        // Lightning Burst (Icon 343 / 45661): tankbuster AoEs with helper-safe EventCast clearing via BaitAwayComponent.
+        ActivatePersistentComponent(new BaitAwayComponent(
+            this, HazardShape.Circle, 5f, 0f,
+            actionId: AidLightningBurst, iconId: IconLightningBurst, tetherId: 0u,
+            isTankBuster: true, defaultDurationSec: 5.6f));
     }
 
     private static ArenaBoundsSpec GetBoundsForCar(int car) => car switch
@@ -267,147 +270,6 @@ public sealed class T07doomtrainEncounterScript : EcsEncounterModule
                 SafeWalls = buf,
                 SafeWallCount = count
             });
-        }
-    }
-
-    /// <summary>
-    /// Tracks Lightning Burst (Icon 343 -> resolve 45661 at ~5.6s) with TankBuster hints and 5y spread circles.
-    /// Avoids BaitAwayComponent binding SourceId to PrimaryBoss so anonymous-helper ActionEffect events clear cleanly.
-    /// </summary>
-    private sealed class LightningBurstTankbusterComponent : EncounterComponent
-    {
-        private const int MaxTargets = 4;
-        private const float RadiusYalms = 5f;
-        private const float DurationSec = 5.6f;
-        private const float SnapshotWindowSec = 0.35f;
-        private const float SimultaneousClearWindowSec = 0.6f;
-
-        private struct Entry
-        {
-            public bool Active;
-            public ulong TargetEntityId;
-            public float StartSec;
-            public float EndSec;
-        }
-
-        private readonly Entry[] _entries = new Entry[MaxTargets];
-
-        public LightningBurstTankbusterComponent(EncounterModule module) : base(module) { }
-
-        public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
-
-        public override void Reset()
-        {
-            Array.Clear(_entries, 0, _entries.Length);
-        }
-
-        public override void RegisterOwnedIds(IMechanicSink sink)
-        {
-            sink.RegisterOwnedHeadmarkerId(IconLightningBurst);
-            sink.RegisterOwnedActionId(AidLightningBurst);
-        }
-
-        public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
-        {
-            if (iconId != IconLightningBurst)
-                return;
-            var targetId = targetEntityId != 0UL ? targetEntityId : actor.EntityId;
-            if (targetId == 0UL)
-                return;
-
-            var freeIdx = -1;
-            for (var i = 0; i < MaxTargets; i++)
-            {
-                if (_entries[i].Active && _entries[i].TargetEntityId == targetId)
-                {
-                    _entries[i].StartSec = nowSec;
-                    _entries[i].EndSec = nowSec + DurationSec;
-                    return;
-                }
-                if (freeIdx < 0 && !_entries[i].Active)
-                    freeIdx = i;
-            }
-            if (freeIdx >= 0)
-            {
-                _entries[freeIdx] = new Entry
-                {
-                    Active = true,
-                    TargetEntityId = targetId,
-                    StartSec = nowSec,
-                    EndSec = nowSec + DurationSec
-                };
-            }
-        }
-
-        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            if (cast.ActionId != AidLightningBurst)
-                return;
-            for (var i = 0; i < MaxTargets; i++)
-            {
-                if (!_entries[i].Active)
-                    continue;
-                var targetMatches = cast.TargetEntityId != 0UL && _entries[i].TargetEntityId == cast.TargetEntityId;
-                var nearSimultaneous = _entries[i].EndSec <= nowSec + SimultaneousClearWindowSec;
-                if (targetMatches || nearSimultaneous || cast.TargetEntityId == 0UL)
-                    _entries[i].Active = false;
-            }
-        }
-
-        public override void OnActorDeath(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < MaxTargets; i++)
-            {
-                if (_entries[i].Active && _entries[i].TargetEntityId == actor.EntityId)
-                    _entries[i].Active = false;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            for (var i = 0; i < MaxTargets; i++)
-            {
-                if (_entries[i].Active && world.NowSec > _entries[i].EndSec + 0.5f)
-                    _entries[i].Active = false;
-            }
-        }
-
-        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
-        {
-            for (var i = 0; i < MaxTargets; i++)
-            {
-                if (!_entries[i].Active)
-                    continue;
-                ref readonly var e = ref _entries[i];
-
-                sink.SubmitCombatHint(new CombatHintSpec
-                {
-                    Kind = CombatHintKind.TankBuster,
-                    TargetEntityId = e.TargetEntityId,
-                    ActionOrStatusId = AidLightningBurst,
-                    TriggerAtSec = MathF.Max(world.NowSec, e.EndSec),
-                    Severity = 4,
-                    HintCode = "lightning_burst"
-                });
-
-                if (e.TargetEntityId == world.Player.EntityId)
-                    continue;
-                if (!world.TryFindActor(e.TargetEntityId, out var target) || target.IsDead)
-                    continue;
-
-                var startSec = MathF.Max(world.NowSec, e.EndSec - SnapshotWindowSec);
-                var endSec = MathF.Max(startSec + 0.1f, e.EndSec);
-                sink.SubmitHazard(HazardSpec.Circle(
-                    target.PosXZ,
-                    RadiusYalms,
-                    startSec,
-                    endSec,
-                    HazardCertainty.AllyOwnedDynamic,
-                    target.EntityId,
-                    AidLightningBurst,
-                    dangerWeight: 2f,
-                    actionId: AidLightningBurst));
-            }
         }
     }
 }

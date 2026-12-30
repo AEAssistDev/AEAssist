@@ -18,6 +18,7 @@ public sealed class D12SwallowsCompassMechanicsTests
     private const uint OidOtengu = 0x21D6u;
     private const uint OidDaidarabotchi = 0x21D8u;
     private const uint OidQitianDasheng = 0x21D9u;
+    private const uint OidShadowOfTheSage = 0x21DAu;
     private const uint OidRiverHikagiri = 0x222Au;
 
     private static readonly Vector2 OtenguCenter = new(-240f, 0f);
@@ -285,6 +286,7 @@ public sealed class D12SwallowsCompassMechanicsTests
             foreach (var aid in new[] { 11165u, 11166u, 11168u, 11169u, 11170u, 11171u, 11172u, 11173u })
                 Assert.True(ContainsId(sink.EngineOwnedActionIds, aid), $"Missing B2 owned actionId {aid}");
             Assert.True(ContainsId(sink.EngineOwnedHeadmarkerIds, 1u));
+            Assert.True(ContainsId(sink.EngineOwnedHeadmarkerIds, 135u));
         }
         finally
         {
@@ -324,12 +326,33 @@ public sealed class D12SwallowsCompassMechanicsTests
             foreach (var aid in new[]
                      {
                          11174u, 11175u, 11176u, 11177u, 11178u, 11179u,
-                         11182u, 11183u, 11184u, 11185u, 11188u, 11527u, 11528u
+                         11181u, 11182u, 11183u, 11184u, 11185u, 11188u, 11527u, 11528u
                      })
             {
                 Assert.True(ContainsId(sink.EngineOwnedActionIds, aid), $"Missing B3 owned actionId {aid}");
             }
             Assert.True(ContainsId(sink.EngineOwnedTetherIds, 41u));
+
+            // Verify live-FFLogs Shadow of the Sage (0x21DA) twin tether 41 knockback and 11181 cleanup.
+            const ulong shadowAId = 0x4000_0201UL;
+            const ulong shadowBId = 0x4000_0202UL;
+            var shadowA = MakeEntity(shadowAId, OidShadowOfTheSage, QitianCenter + new Vector2(-8f, 0f), currentTargetObjectId: SelfPlayerId);
+            var shadowB = MakeEntity(shadowBId, OidShadowOfTheSage, QitianCenter + new Vector2(8f, 0f), currentTargetObjectId: AllyPlayerId);
+            Step(script, tracker, sink, 60_000L, ref frameIdx, QitianCenter + new Vector2(0f, 5f), QitianCenter + new Vector2(0f, -5f),
+                [shadowA, shadowB],
+                [
+                    new CombatEvent(CombatEventKind.Tether, shadowAId, 41u, 60_000L, 1, 1UL, TargetObjectId: SelfPlayerId),
+                    new CombatEvent(CombatEventKind.Tether, shadowBId, 41u, 60_000L, 2, 2UL, TargetObjectId: AllyPlayerId)
+                ]);
+            Assert.True(sink.Knockbacks.Length >= 1, "Expected Shadow of the Sage (0x21DA) tether 41 knockback override");
+
+            Step(script, tracker, sink, 65_100L, ref frameIdx, QitianCenter + new Vector2(0f, 5f), QitianCenter + new Vector2(0f, -5f),
+                [shadowA, shadowB],
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, shadowAId, 11181u, 65_100L, 3, 3UL),
+                    new CombatEvent(CombatEventKind.ActionEffect, shadowBId, 11181u, 65_100L, 4, 4UL)
+                ]);
+            Assert.Equal(0, sink.Knockbacks.Length);
         }
         finally
         {

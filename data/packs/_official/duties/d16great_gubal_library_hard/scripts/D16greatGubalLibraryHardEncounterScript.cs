@@ -222,6 +222,9 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
             private const uint AidRepel = 6477u;
             private const uint SidPositive = 698u;
             private const uint SidNegative = 699u;
+            private const uint IconChargeA = 48u;
+            private const uint IconChargeB = 49u;
+            private const uint TetherFerrofluid = 28u;
 
             private bool _active;
             private float _activationSec;
@@ -239,6 +242,9 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
                 sink.RegisterOwnedActionId(AidFerrofluid);
                 sink.RegisterOwnedActionId(AidMagnetism);
                 sink.RegisterOwnedActionId(AidRepel);
+                sink.RegisterOwnedHeadmarkerId(IconChargeA);
+                sink.RegisterOwnedHeadmarkerId(IconChargeB);
+                sink.RegisterOwnedTetherId(TetherFerrofluid);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -370,10 +376,11 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
             }
         }
 
-        /// <summary>Slosh (6471) charge bait: line hazard for allies, 18y stay-outside zone for the target.</summary>
+        /// <summary>Slosh (6471, Tether 57) charge bait: line hazard for allies, 18y stay-outside zone for the target.</summary>
         private sealed class SloshBaitComponent : EncounterComponent
         {
             private const uint AidSlosh = 6471u;
+            private const uint TetherSlosh = 57u;
             private bool _active;
             private ulong _sourceId;
             private ulong _targetId;
@@ -389,7 +396,22 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
                 _targetId = 0UL;
             }
 
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidSlosh);
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidSlosh);
+                sink.RegisterOwnedTetherId(TetherSlosh);
+            }
+
+            public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+            {
+                if (tether.TetherId != TetherSlosh || tether.TargetEntityId == 0UL)
+                    return;
+                _active = true;
+                _sourceId = source.EntityId;
+                _targetId = tether.TargetEntityId;
+                _startSec = nowSec;
+                _endSec = nowSec + 5.6f;
+            }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {

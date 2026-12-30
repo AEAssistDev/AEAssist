@@ -38,11 +38,12 @@ public sealed class DutyFlowIssue215And1063RegressionTests
     {
         var doc = LoadOfficialFlow("d01holminster");
 
+        // 真实 sqpack 静态碰撞地面：lgb_wp_29 位于 tr1519.pcb (Y≈0.243)，lgb_wp_30 位于 tr1518.pcb (Y≈1.883)。
         var wp29 = Assert.Single(doc.Nodes, n => n.Id == "lgb_wp_29");
-        Assert.InRange(wp29.Position.Y, 1.5f, 2.2f);
+        Assert.InRange(wp29.Position.Y, 0.1f, 0.5f);
 
         var wp30 = Assert.Single(doc.Nodes, n => n.Id == "lgb_wp_30");
-        Assert.InRange(wp30.Position.Y, 2.2f, 3.0f);
+        Assert.InRange(wp30.Position.Y, 1.5f, 2.2f);
         Assert.NotEmpty(wp30.Waypoints);
 
         // 从 lgb_wp_29 经山脊路点到 lgb_wp_30 再到 pull_7，每段相邻高差均不得超过 5.0y，且包含山脊高点。

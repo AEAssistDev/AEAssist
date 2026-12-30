@@ -358,14 +358,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d19haukkemanorhard/scripts",
-      "sha256": "46d911935de952a17e8f03d7cbe3d33f1c4f6b4f0ae9cee9eba46080b35aa07a",
+      "sha256": "2659564e0178c102cd478596ab092ac25a4afc2c834b234b3efc7159ca546afb",
       "sourceId": "_official",
       "territoryId": 350,
       "scriptDirectory": "duties/d19haukkemanorhard/scripts",
       "files": [
         {
           "path": "duties/d19haukkemanorhard/scripts/D19haukkemanorhardEncounterScript.cs",
-          "sha256": "ff8360867c18f3f590d44c31eabe24e50d219c82fecee2fd774948ef6b420e37"
+          "sha256": "619d38fe5b172084136c9c0b08e2e8e3e86b41364d43d4a47b9f318bdb58f144"
         }
       ]
     },
@@ -605,14 +605,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d30wandererspalacehard/scripts",
-      "sha256": "0a1bd70cd0666084b6f609c4985add8e6dc7aae71e3929bd6a0b3bd8687ed72f",
+      "sha256": "0fb733cb1f19fb1b834c8596ac00d626dfe09b201179b506b074973245911ded",
       "sourceId": "_official",
       "territoryId": 188,
       "scriptDirectory": "duties/d30wandererspalacehard/scripts",
       "files": [
         {
           "path": "duties/d30wandererspalacehard/scripts/D30wandererspalacehardEncounterScript.cs",
-          "sha256": "006a567346988229fdc26c0d114bf9199e90b78a45c577a119e436d22d7f7511"
+          "sha256": "737952d3e6713920f010b9072dffc96e542ce37cbc4b2e473d591d1df719f96f"
         }
       ]
     },
@@ -622,14 +622,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d31amdaporkeephard/scripts",
-      "sha256": "8ca767f296a645d38990b34b7557c70b0e89d60189ad2240e148bbd4519f3a60",
+      "sha256": "fd957a1839e74fbae992c4fd9d90af08329f0e5eec885c3ef3e96f1c1a06f023",
       "sourceId": "_official",
       "territoryId": 189,
       "scriptDirectory": "duties/d31amdaporkeephard/scripts",
       "files": [
         {
           "path": "duties/d31amdaporkeephard/scripts/D31amdaporkeephardEncounterScript.cs",
-          "sha256": "76c7f77957dd5a497d8d4a21e31826b5cf10c0d655909ba1b4a71a2946fa2c0f"
+          "sha256": "a46ea58e58da3d9286e37eb90a1d5a049316d8d6f400088335c474ddfbd17ad8"
         }
       ]
     },
@@ -695,14 +695,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d_s1d2_1041/scripts",
-      "sha256": "1416135f4fc11865ec2ec2221abae5b6b43a972dde9bcdf5cd51adc6493e90fd",
+      "sha256": "921ba5571421ce0c31930234a619407ae710ce7e3a1f7cac8d21120aa3b919fe",
       "sourceId": "_official",
       "territoryId": 1041,
       "scriptDirectory": "duties/d_s1d2_1041/scripts",
       "files": [
         {
           "path": "duties/d_s1d2_1041/scripts/DS1d21041EncounterScript.cs",
-          "sha256": "5292a21193e750f3ad9864d4856252e1ac228d631ce4ffa84ce49a988014aa4e"
+          "sha256": "6052886c559b56733b4ddebde8d5d7bc77ee797aae5d92c962d1c23beca6ea2b"
         }
       ]
     },

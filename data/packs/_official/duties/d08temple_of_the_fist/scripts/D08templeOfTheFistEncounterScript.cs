@@ -331,18 +331,6 @@ public sealed class D08templeOfTheFistEncounterScript : MultiBossEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8150u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = 8149u, StatusId = 0u, Severity = 2, HintCode = "basic_instinct_damage_up" },
             ]));
-            // CombatHintsComponent.RegisterOwnedIds does not register Mitigation ActionIds; own 8149u explicitly.
-            ActivatePersistentComponent(new D081OwnershipComponent(this));
-        }
-
-        /// <summary>Manually owns Basic Instinct (8149u, Mitigation hint skipped by CombatHintsComponent.RegisterOwnedIds).</summary>
-        private sealed class D081OwnershipComponent : EncounterComponent
-        {
-            private const uint AidBasicInstinct = 8149u;
-
-            public D081OwnershipComponent(EncounterModule module) : base(module) { }
-
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidBasicInstinct);
         }
     }
 }

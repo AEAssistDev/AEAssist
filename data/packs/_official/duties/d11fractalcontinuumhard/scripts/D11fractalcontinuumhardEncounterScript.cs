@@ -155,15 +155,6 @@ public sealed class D11fractalcontinuumhardEncounterScript : MultiBossEncounterS
             ActivatePersistentComponent(new VoidzoneComponent(this, 10.5f, entityDataId: 2009275u, dropActionId: 0u));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 15f, 0f, actionId: 10168u, iconId: 0u, tetherId: 0u, isTankBuster: true, defaultDurationSec: 5.0f));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 28u, 6f, durationSec: 6.5f, clearActionId: 10169u));
-            ActivatePersistentComponent(new UltimaBeastOwnershipComponent(this));
-        }
-
-        /// <summary>
-        /// Explicitly owns Mitigation action 10163u (CombatHintsComponent does not auto-register Mitigation IDs).
-        /// </summary>
-        private sealed class UltimaBeastOwnershipComponent(EncounterModule module) : EncounterComponent(module)
-        {
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(10163u);
         }
     }
 }

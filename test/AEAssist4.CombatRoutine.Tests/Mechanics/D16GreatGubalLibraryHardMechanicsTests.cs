@@ -257,6 +257,10 @@ public sealed class D16GreatGubalLibraryHardMechanicsTests
             uint[] b2Actions = [6468u, 6469u, 6471u, 6472u, 6473u, 6475u, 6476u, 6477u, 6504u];
             for (var i = 0; i < b2Actions.Length; i++)
                 Assert.True(ContainsId(sink2.EngineOwnedActionIds, b2Actions[i]), $"Missing B2 action {b2Actions[i]}");
+            Assert.True(ContainsId(sink2.EngineOwnedHeadmarkerIds, 48u));
+            Assert.True(ContainsId(sink2.EngineOwnedHeadmarkerIds, 49u));
+            Assert.True(ContainsId(sink2.EngineOwnedTetherIds, 28u));
+            Assert.True(ContainsId(sink2.EngineOwnedTetherIds, 57u));
 
             // Boss 3: Strix
             var tracker3 = new EncounterWorldTracker();
@@ -368,6 +372,24 @@ public sealed class D16GreatGubalLibraryHardMechanicsTests
             }
             Assert.Equal(1, count6472);
             Assert.Equal(1, count6468);
+
+            // Verify live-FFLogs Slosh Tether 57 pre-cast bait activation and CastFinished 6471 cleanup.
+            Step(script, tracker, sink, 20_000L, ref frameIdx, FlameCenter + new Vector2(5f, 0f), allyPos,
+                [boss, ally],
+                [new CombatEvent(CombatEventKind.Tether, BossEntityId, 57u, 20_000L, 1, 1UL, TargetObjectId: SelfPlayerId)]);
+            var hasSloshRepulsion = false;
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                if (sink.HazardMeta[i].ActionId == 6471u && sink.Hazards[i].Kind == HazardKind.Circle && MathF.Abs(sink.Hazards[i].Param1 - 18f) < 0.01f)
+                    hasSloshRepulsion = true;
+            }
+            Assert.True(hasSloshRepulsion, "Expected Slosh 18y repulsion circle on Tether 57");
+
+            Step(script, tracker, sink, 25_600L, ref frameIdx, FlameCenter + new Vector2(5f, 0f), allyPos,
+                [boss, ally],
+                [new CombatEvent(CombatEventKind.CastFinished, BossEntityId, 6471u, 25_600L, 2, 2UL)]);
+            for (var i = 0; i < sink.HazardMeta.Length; i++)
+                Assert.NotEqual(6471u, sink.HazardMeta[i].ActionId);
         }
         finally
         {

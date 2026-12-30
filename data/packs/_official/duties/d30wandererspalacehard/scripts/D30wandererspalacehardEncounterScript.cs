@@ -96,17 +96,6 @@ public sealed class D30wandererspalacehardEncounterScript : MultiBossEncounterSc
 
         private void RegisterComponents()
         {
-            // CombatHintsComponent does not auto-register Mitigation IDs; register 3219u explicitly.
-            ActivatePersistentComponent(new ZoloolJaMitigationOwnershipComponent(this));
-        }
-    }
-
-    /// <summary>Manually registers Mitigation hint action 3219u in OwnedActionIds.</summary>
-    private sealed class ZoloolJaMitigationOwnershipComponent(EncounterModule module) : EncounterComponent(module)
-    {
-        public override void RegisterOwnedIds(IMechanicSink sink)
-        {
-            sink.RegisterOwnedActionId(3219u);
         }
     }
 

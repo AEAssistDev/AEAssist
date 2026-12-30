@@ -147,23 +147,6 @@ public sealed class D19haukkemanorhardEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 1717u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.5f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 854u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 1714u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 2.5f));
-            ActivatePersistentComponent(new HalicarnassusOwnershipComponent(this));
-        }
-
-        /// <summary>
-        /// Explicitly registers visual/mitigation action 1762u because CombatHintsComponent
-        /// does not register owned ActionIds for CombatHintKind.Mitigation.
-        /// </summary>
-        private sealed class HalicarnassusOwnershipComponent : EncounterComponent
-        {
-            private const uint AidBeguilingMist = 1762u;
-
-            public HalicarnassusOwnershipComponent(EncounterModule module) : base(module) { }
-
-            public override void RegisterOwnedIds(IMechanicSink sink)
-            {
-                sink.RegisterOwnedActionId(AidBeguilingMist);
-            }
         }
     }
 }

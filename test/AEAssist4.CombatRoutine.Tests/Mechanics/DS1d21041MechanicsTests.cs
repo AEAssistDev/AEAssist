@@ -311,7 +311,7 @@ public sealed class DS1d21041MechanicsTests
                 {
                     if (sink.Hazards[i].OwnerEntityId == BossEntityId)
                     {
-                        // Cleave.EmitForBoss always centers HazardShape.Circle on resolvedTarget.PosXZ (AllyPlayerId = b3Pos + (5, 0)).
+                        // 980u (Bogball, CT=2, range=25, er=6) uses originAtTarget: true -> centered on resolvedTarget.PosXZ (AllyPlayerId = b3Pos + (5, 0)).
                         var allyPos = b3Pos + new Vector2(5f, 0f);
                         Assert.InRange(Vector2.Distance(sink.Hazards[i].Origin, allyPos), 0f, 0.5f);
                         hbBossCleave++;

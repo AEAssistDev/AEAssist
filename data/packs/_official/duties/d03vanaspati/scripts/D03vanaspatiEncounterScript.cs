@@ -56,13 +56,6 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25144u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = 25143u, StatusId = 0u, Severity = 2, HintCode = "lost_hope_misdirection" },
             ]));
-            // CombatHintsComponent does not auto-register CombatHintKind.Mitigation ActionIds.
-            ActivatePersistentComponent(new LostHopeOwnershipComponent(this));
-        }
-
-        private sealed class LostHopeOwnershipComponent(EncounterModule module) : EncounterComponent(module)
-        {
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(25143u);
         }
     }
 

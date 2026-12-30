@@ -53,7 +53,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
         {
             // Source: Heavensward/Dungeon/D06AetherochemicalResearchFacility/D060Trash1.cs
             // PassiveInfraredGuidanceSystem (4549) is a no-cast range 6 circle cleave centered on target.
-            ActivatePersistentComponent(new CleaveComponent(this, 4549u, HazardShape.Circle, 6f, 0f, activeOnlyDuringCast: false));
+            ActivatePersistentComponent(new CleaveComponent(this, 4549u, HazardShape.Circle, 6f, 0f, activeOnlyDuringCast: false, originAtTarget: true));
         }
     }
 

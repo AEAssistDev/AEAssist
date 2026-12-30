@@ -233,14 +233,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d08temple_of_the_fist/scripts",
-      "sha256": "da6078ada5fd3a1167d04ff2cea934a375680a45d7ff2d69d2ccead8b59e1808",
+      "sha256": "0fdefd59eb3a8cd1bb7e19df023c3ca5d72e69e6ab49e89368336fa2643193bc",
       "sourceId": "_official",
       "territoryId": 663,
       "scriptDirectory": "duties/d08temple_of_the_fist/scripts",
       "files": [
         {
           "path": "duties/d08temple_of_the_fist/scripts/D08templeOfTheFistEncounterScript.cs",
-          "sha256": "73c8b9df15fba785ab8fe3967f8c7af3d83413ab73ff7f6f2bff8ea4ddc8e5f3"
+          "sha256": "0163f5e1b41e14cd98d207e555421d38491e4f25262413219f8978e6f30d3184"
         }
       ]
     },
@@ -295,14 +295,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d11fractalcontinuumhard/scripts",
-      "sha256": "7cbc9e3dcfc07a140f7f2a698296fcd543547f8d01c13ab2eb72fba52871d37e",
+      "sha256": "256cf48774daeec733e48d4cd643bc3b7c0b128311f9c51276cfcf287909a93a",
       "sourceId": "_official",
       "territoryId": 743,
       "scriptDirectory": "duties/d11fractalcontinuumhard/scripts",
       "files": [
         {
           "path": "duties/d11fractalcontinuumhard/scripts/D11fractalcontinuumhardEncounterScript.cs",
-          "sha256": "b803a1d6e582bfe3b691bf1aea6cadf2684c50d0e9b72af6c9a2bf452084b2d6"
+          "sha256": "ac792546de78d19301fdebdd93cc1483c34d23092eb720404c4506ee51277bde"
         }
       ]
     },
@@ -312,14 +312,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d12swallows_compass/scripts",
-      "sha256": "f34097072110e0074fd76802fb62c646c35c486532ac09da136955c1aa92297d",
+      "sha256": "a572b072376fb3de884d5fb1ae093b153852baf02b549a5ba057054a378f4ed5",
       "sourceId": "_official",
       "territoryId": 768,
       "scriptDirectory": "duties/d12swallows_compass/scripts",
       "files": [
         {
           "path": "duties/d12swallows_compass/scripts/D12swallowsCompassEncounterScript.cs",
-          "sha256": "85f3460fdaa47fa0174ba6a2122e161a4e4754ec595160cfc181118c29e7ed49"
+          "sha256": "f131c914bca610b239179968ec0fad89d359c0bb6ffa5e23ee4d3b639e6a4913"
         }
       ]
     },

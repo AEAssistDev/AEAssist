@@ -118,8 +118,8 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29618u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 448u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 2.5f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 982u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.5f));
-            // Restrict 980u cleave to Hellbender (0x1ABu) so Queer Bubble (0x428u) never emits a 6y circle.
-            ActivatePersistentComponent(new CleaveComponent(this, 980u, HazardShape.Circle, 6f, 0f, activeOnlyDuringCast: false, enemyOids: [0x1ABu], originAtTarget: false));
+            // Restrict 980u (Bogball, CT=2, range=25, er=6) target-centered cleave to Hellbender (0x1ABu) so Queer Bubble (0x428u) never emits a 6y circle.
+            ActivatePersistentComponent(new CleaveComponent(this, 980u, HazardShape.Circle, 6f, 0f, activeOnlyDuringCast: false, enemyOids: [0x1ABu], originAtTarget: true));
         }
 
         /// <summary>Emits a hint when a player is bound (status 280) and needs Queer Bubble destroyed.</summary>

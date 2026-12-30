@@ -284,14 +284,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d06aetherochemical_research_facility/scripts",
-      "sha256": "3b139682ec2f686d15b91fc1d6ccc56a76c7c220d1e9c5d27282f34d31017e46",
+      "sha256": "79838c98c011574bf2a984a5d12a42eb83a5a3381c2b57b43e14f68688502045",
       "sourceId": "_official",
       "territoryId": 1110,
       "scriptDirectory": "duties/d06aetherochemical_research_facility/scripts",
       "files": [
         {
           "path": "duties/d06aetherochemical_research_facility/scripts/D06aetherochemicalResearchFacilityEncounterScript.cs",
-          "sha256": "5d3cefdc81147b95b4668a241cef4e69c50615f63f5460c50b06ee3ef1346abf"
+          "sha256": "bd70dc0defab74292b2751cb068555846ccb9426f70cc03856dcc7c1be7fdf1b"
         }
       ]
     },
@@ -498,14 +498,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d16great_gubal_library_hard/scripts",
-      "sha256": "ee25102ed5c0f8992eee8ca899026058ff5f3d5ca38fc374af783b720fb1b665",
+      "sha256": "dc026e41a4d2607ff7e680c5c3a57eff3ffcd09d912f715230bd7ef2da5bc557",
       "sourceId": "_official",
       "territoryId": 578,
       "scriptDirectory": "duties/d16great_gubal_library_hard/scripts",
       "files": [
         {
           "path": "duties/d16great_gubal_library_hard/scripts/D16greatGubalLibraryHardEncounterScript.cs",
-          "sha256": "8ad539af31e16943f4a893dbc9745288e36c747d7362c93f444862cc704c4b1d"
+          "sha256": "44b7fa5fb5bb576a94be8c3e1f1c733a06701adebbeb1ced63b7e6994452a8a4"
         }
       ]
     },

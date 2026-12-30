@@ -255,14 +255,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03vanaspati/scripts",
-      "sha256": "366e417303e4b6f18736ea3935cc9d6b87e9e4e841a113c937c6988e6caa5139",
+      "sha256": "6c5c9f242baa5873433405abedd8821e1e2cbc25de6994aee57ae374b6775636",
       "sourceId": "_official",
       "territoryId": 970,
       "scriptDirectory": "duties/d03vanaspati/scripts",
       "files": [
         {
           "path": "duties/d03vanaspati/scripts/D03vanaspatiEncounterScript.cs",
-          "sha256": "6c86fbec179328580c61645d2b0600504c1c1e559b9b2ac74d909a4641847778"
+          "sha256": "16005b1af3b2ff1d6d4055f98dd474fddb069fd4584415beae32a1c4ee2f7a0b"
         }
       ]
     },
@@ -1170,14 +1170,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/p7sagdistis/scripts",
-      "sha256": "404a9f7355612af8c59e7b94a8d92f6aa46fe3341e7a68ab4dc1e90a417b099c",
+      "sha256": "f42f08097cdc267d886d6b8e67f6c785e18f64262706e604dfebb5fc91f925d0",
       "sourceId": "_official",
       "territoryId": 1086,
       "scriptDirectory": "duties/p7sagdistis/scripts",
       "files": [
         {
           "path": "duties/p7sagdistis/scripts/P7sagdistisEncounterScript.cs",
-          "sha256": "00ca1ef87988683b16324b4fce6dda7b6e00ceb2b91c589caac569c5415a758c"
+          "sha256": "51a11ef19dd228e45c711f428f3a0b6bc6f7b24f7c639cf0524c21a311d23c6a"
         }
       ]
     },
