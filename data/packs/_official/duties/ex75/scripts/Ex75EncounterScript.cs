@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Mechanics;
@@ -83,12 +82,28 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         PartyPosition.D3  // NW
     ];
 
+    private static readonly PartyPosition[] CcwDpsOrder =
+    [
+        PartyPosition.D3, // NW
+        PartyPosition.D1, // SW
+        PartyPosition.D2, // SE
+        PartyPosition.D4  // NE
+    ];
+
     private static readonly PartyPosition[] ClockwiseSupportOrder =
     [
         PartyPosition.MT, // N
         PartyPosition.H2, // E
         PartyPosition.ST, // S
         PartyPosition.H1  // W
+    ];
+
+    private static readonly PartyPosition[] CcwSupportOrder =
+    [
+        PartyPosition.MT, // N
+        PartyPosition.H1, // W
+        PartyPosition.ST, // S
+        PartyPosition.H2  // E
     ];
 
     private static readonly PartyPosition[] ClockwiseNonTankOrder =
@@ -111,64 +126,6 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
     }
 
     public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-
-    protected override DutyStrategyCatalog BuildStrategyCatalog() => new(
-    [
-        new DutyStrategyProfile
-        {
-            DutyKey = Key,
-            StrategyId = "default",
-            DisplayName = "Default",
-            PreferClockwise = true,
-            RolePriorityOrder =
-            [
-                PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
-                PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
-            ],
-            Options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["p1.meteorain"] = "std_cw",
-                ["p2.empty_shadow"] = "std_spread",
-                ["p4.naught_hunts"] = "std_cw"
-            }
-        },
-        new DutyStrategyProfile
-        {
-            DutyKey = Key,
-            StrategyId = "game8",
-            DisplayName = "Game8",
-            PreferClockwise = false,
-            RolePriorityOrder =
-            [
-                PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
-                PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
-            ],
-            Options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["p1.meteorain"] = "jp_clock",
-                ["p2.empty_shadow"] = "jp_kb_spread",
-                ["p4.naught_hunts"] = "jp_chase_cw"
-            }
-        },
-        new DutyStrategyProfile
-        {
-            DutyKey = Key,
-            StrategyId = "cn_moogle",
-            DisplayName = "CN Moogle",
-            PreferClockwise = true,
-            RolePriorityOrder =
-            [
-                PartyPosition.H1, PartyPosition.MT, PartyPosition.D1, PartyPosition.D3,
-                PartyPosition.H2, PartyPosition.ST, PartyPosition.D2, PartyPosition.D4
-            ],
-            Options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["p1.meteorain"] = "cn_moogle_hemi",
-                ["p2.empty_shadow"] = "cn_lp_spread",
-                ["p4.naught_hunts"] = "cn_moogle_ccw"
-            }
-        }
-    ]);
 
     private static PartyPositionMask GetLightPartyMaskForCarrier(in EncounterActor carrier, int fallbackIndex)
     {
@@ -1188,6 +1145,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             var strategy = Module.ActiveStrategy;
             var meteorainOpt = strategy.GetOption("p1.meteorain", "std_cw");
             var hemiMode = string.Equals(meteorainOpt, "cn_moogle_hemi", StringComparison.OrdinalIgnoreCase);
+            var jpClockMode = string.Equals(meteorainOpt, "jp_clock", StringComparison.OrdinalIgnoreCase);
 
             var vulnedPositions = PartyPositionMask.None;
             for (var i = 0; i < world.Party.Length; i++)
@@ -1231,7 +1189,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 }
             }
 
-            // Sort soakable orbs deterministically by ClockOrder (when ordered) or clockwise from North.
+            // Sort soakable orbs deterministically by ClockOrder (when ordered), CCW for jp_clock, or CW from North.
             for (var i = 1; i < soakOrbCount; i++)
             {
                 var keyIdx = soakOrbIndices[i];
@@ -1243,7 +1201,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     var prevIdx = soakOrbIndices[j];
                     var prevOrder = _ordered && _orbs[prevIdx].ClockOrder >= 0 ? _orbs[prevIdx].ClockOrder : int.MaxValue;
                     var prevAng = ClockwiseAngleFromNorth(_orbs[prevIdx].LastPosXZ, ArenaCenterXZ);
-                    var swap = prevOrder != keyOrder ? prevOrder > keyOrder : prevAng > keyAng;
+                    var swap = prevOrder != keyOrder
+                        ? prevOrder > keyOrder
+                        : (jpClockMode ? prevAng < keyAng : prevAng > keyAng);
                     if (!swap)
                         break;
                     soakOrbIndices[j + 1] = prevIdx;
@@ -1271,7 +1231,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 else
                 {
                     var isEastOrb = o.LastPosXZ.X >= ArenaCenterXZ.X;
-                    preferred = SelectPreferredNonTankForOrb(o.LastPosXZ, isEastOrb, hemiMode, vulnedPositions, usedPreferred);
+                    preferred = SelectPreferredNonTankForOrb(o.LastPosXZ, isEastOrb, hemiMode, jpClockMode, vulnedPositions, usedPreferred);
                     if (preferred != PartyPosition.None)
                         usedPreferred |= preferred.ToMask();
                     allowedPos = NonTankPositionsMask;
@@ -1309,10 +1269,12 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             Vector2 orbPosXZ,
             bool isEastOrb,
             bool hemiMode,
+            bool jpClockMode,
             PartyPositionMask vulnedPositions,
             PartyPositionMask usedPreferred)
         {
             var orbDir = MechanicsMath.NormalizeOrDefault(orbPosXZ - ArenaCenterXZ, new Vector2(0f, -1f));
+            var orbCwAngle = ClockwiseAngleFromNorth(orbPosXZ, ArenaCenterXZ);
             var bestPos = PartyPosition.None;
             var bestScore = float.NegativeInfinity;
             var hemiMask = isEastOrb ? Group2Mask : Group1Mask;
@@ -1328,7 +1290,17 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 var clockDir = GetStandardClockDirection(cand);
                 var score = Vector2.Dot(orbDir, clockDir);
                 if (hemiMode && (hemiMask & candMask) != PartyPositionMask.None)
+                {
                     score += 2.0f;
+                }
+                else if (!hemiMode)
+                {
+                    var clockCwAngle = ClockwiseAngleFromNorth(ArenaCenterXZ + clockDir, ArenaCenterXZ);
+                    var dirDelta = jpClockMode
+                        ? (orbCwAngle - clockCwAngle + MechanicsMath.TwoPi) % MechanicsMath.TwoPi
+                        : (clockCwAngle - orbCwAngle + MechanicsMath.TwoPi) % MechanicsMath.TwoPi;
+                    score -= 0.02f * dirDelta;
+                }
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -1625,6 +1597,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         private const uint IconWildChargeDouble = 701u;
         private const uint IconWildChargeSingle = 702u;
         private const uint TetherWildCharge = 430u;
+        private const float WildChargeDurationSec = 9.5f;
 
         private const int MaxAoes = 8;
 
@@ -1639,11 +1612,13 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         }
 
         private readonly AoeEntry[] _aoes = new AoeEntry[MaxAoes];
+        private readonly ulong[] _wcTetherTargets = new ulong[2];
+        private int _wcTetherCount;
 
         private bool _wcActive;
         private bool _wcSingle;
         private ulong _wcSourceId;
-        private ulong _wcTargetId;
+        private ulong _wcIconTargetId;
         private float _wcStartSec;
         private float _wcEndSec;
 
@@ -1652,9 +1627,11 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         public override void Reset()
         {
             Array.Clear(_aoes, 0, _aoes.Length);
+            Array.Clear(_wcTetherTargets, 0, _wcTetherTargets.Length);
+            _wcTetherCount = 0;
             _wcActive = false;
             _wcSourceId = 0UL;
-            _wcTargetId = 0UL;
+            _wcIconTargetId = 0UL;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1675,26 +1652,65 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             if (iconId != IconWildChargeSingle && iconId != IconWildChargeDouble)
                 return;
 
+            // Reset stale tether cache only when starting a new wave; keep same-wave Tether 430 targets if they arrived just before the icon.
+            if (!_wcActive || (nowSec - _wcStartSec) > 2.0f)
+            {
+                Array.Clear(_wcTetherTargets, 0, _wcTetherTargets.Length);
+                _wcTetherCount = 0;
+            }
+
             var resolvedTarget = EncounterWorldView.ResolveIconTargetEntityId(in actor, targetEntityId);
             var isPartyLike = !actor.IsHostile && (actor.PartySlot >= 0 || actor.IsPlayer || actor.IsNpcBuddy || actor.Category == CombatEntityCategory.PartyMember);
             _wcActive = true;
-            _wcSingle = iconId == IconWildChargeSingle;
-            _wcSourceId = actor.EntityId == resolvedTarget || isPartyLike ? 0UL : actor.EntityId;
-            _wcTargetId = resolvedTarget;
+            _wcSingle = iconId == IconWildChargeSingle && _wcTetherCount < 2;
+            if (actor.IsHostile)
+                _wcSourceId = actor.EntityId;
+            else if (actor.EntityId != resolvedTarget && !isPartyLike)
+                _wcSourceId = actor.EntityId;
+            _wcIconTargetId = (actor.IsHostile && resolvedTarget == actor.EntityId) ? 0UL : resolvedTarget;
             _wcStartSec = nowSec;
-            _wcEndSec = nowSec + 6.0f;
+            _wcEndSec = nowSec + WildChargeDurationSec;
         }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {
-            if (tether.TetherId == TetherWildCharge && !_wcActive)
+            if (tether.TetherId != TetherWildCharge)
+                return;
+
+            // FFLogs confirms HM 701/702 fire on Enuo while Tether 430 (Player -> Enuo) carries the actual player target(s).
+            if (!_wcActive || (nowSec - _wcStartSec) > 2.0f)
             {
+                Array.Clear(_wcTetherTargets, 0, _wcTetherTargets.Length);
+                _wcTetherCount = 0;
+                _wcIconTargetId = 0UL;
                 _wcActive = true;
                 _wcSingle = true;
-                _wcTargetId = source.EntityId;
-                _wcSourceId = tether.TargetEntityId;
                 _wcStartSec = nowSec;
-                _wcEndSec = nowSec + 6.0f;
+                _wcEndSec = nowSec + WildChargeDurationSec;
+            }
+            else
+            {
+                _wcEndSec = MathF.Max(_wcEndSec, nowSec + WildChargeDurationSec);
+            }
+
+            if (tether.TargetEntityId != 0UL)
+                _wcSourceId = tether.TargetEntityId;
+
+            if (source.EntityId != 0UL && !source.IsHostile)
+            {
+                var exists = false;
+                for (var i = 0; i < _wcTetherCount; i++)
+                {
+                    if (_wcTetherTargets[i] == source.EntityId)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists && _wcTetherCount < _wcTetherTargets.Length)
+                    _wcTetherTargets[_wcTetherCount++] = source.EntityId;
+                if (_wcTetherCount >= 2)
+                    _wcSingle = false;
             }
         }
 
@@ -1744,14 +1760,38 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == AidGreatReturnToNothing || cast.ActionId == AidReturnToNothing)
-                _wcActive = false;
+            if (cast.ActionId != AidGreatReturnToNothing && cast.ActionId != AidReturnToNothing)
+                return;
+            if (_wcTetherCount > 1 && cast.TargetEntityId != 0UL)
+            {
+                for (var i = 0; i < _wcTetherCount; i++)
+                {
+                    if (_wcTetherTargets[i] == cast.TargetEntityId)
+                    {
+                        for (var j = i + 1; j < _wcTetherCount; j++)
+                            _wcTetherTargets[j - 1] = _wcTetherTargets[j];
+                        _wcTetherTargets[_wcTetherCount - 1] = 0UL;
+                        _wcTetherCount--;
+                        break;
+                    }
+                }
+                if (_wcTetherCount == 0)
+                    _wcActive = false;
+                return;
+            }
+            _wcActive = false;
+            _wcTetherCount = 0;
+            Array.Clear(_wcTetherTargets, 0, _wcTetherTargets.Length);
         }
 
         public override void Update(in EncounterWorldView world)
         {
             if (_wcActive && world.NowSec > _wcEndSec + 1.0f)
+            {
                 _wcActive = false;
+                _wcTetherCount = 0;
+                Array.Clear(_wcTetherTargets, 0, _wcTetherTargets.Length);
+            }
             for (var i = 0; i < MaxAoes; i++)
             {
                 if (_aoes[i].Active && world.NowSec > _aoes[i].EndSec + 0.5f)
@@ -1778,7 +1818,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                         sink.SubmitHazard(HazardSpec.Circle(a.OriginXZ, 12f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
                         break;
                     case AidNaughtGrowsBossDonut:
-                        sink.SubmitHazard(HazardSpec.Donut(a.OriginXZ, 6f, 20f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
+                        sink.SubmitHazard(HazardSpec.Donut(a.OriginXZ, 6f, 40f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
                         break;
                 }
             }
@@ -1797,13 +1837,27 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 var slotAllowed = PartyBitMask.All8;
                 var selfPosMask = world.Player.PartyPosition.ToMask();
                 var selfIsCarrier = false;
+                var hasTethers = _wcTetherCount > 0;
+                var isSingleMode = hasTethers ? (_wcSingle && _wcTetherCount == 1) : _wcSingle;
                 GoalHintSpec singleWcGoal = default;
                 for (var i = 0; i < world.Party.Length; i++)
                 {
                     ref readonly var m = ref world.Party[i];
                     if (!m.IsAlive)
                         continue;
-                    var isTarget = _wcSingle ? m.EntityId == _wcTargetId : m.Role == JobRole.Healer;
+                    bool isTarget;
+                    if (hasTethers)
+                    {
+                        isTarget = _wcTetherTargets[0] == m.EntityId || (_wcTetherCount >= 2 && _wcTetherTargets[1] == m.EntityId);
+                    }
+                    else if (isSingleMode)
+                    {
+                        isTarget = _wcIconTargetId != 0UL && _wcIconTargetId != src.EntityId && m.EntityId == _wcIconTargetId;
+                    }
+                    else
+                    {
+                        isTarget = m.Role == JobRole.Healer;
+                    }
                     if (!isTarget)
                         continue;
 
@@ -1826,13 +1880,13 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                         EndSec = _wcEndSec,
                         IsMandatory = true
                     };
-                    if (!_wcSingle && world.TryFindPartySlot(m.EntityId, out var carrierSlot))
+                    if (!isSingleMode && world.TryFindPartySlot(m.EntityId, out var carrierSlot))
                         slotAllowed = slotAllowed.Without(carrierSlot);
 
-                    var carrierGroupMask = _wcSingle
+                    var carrierGroupMask = isSingleMode
                         ? PartyPositionMask.All
                         : GetLightPartyMaskForCarrier(in m, wcCount);
-                    if (!_wcSingle && selfPosMask != PartyPositionMask.None && (carrierGroupMask & selfPosMask) == PartyPositionMask.None)
+                    if (!isSingleMode && selfPosMask != PartyPositionMask.None && (carrierGroupMask & selfPosMask) == PartyPositionMask.None)
                     {
                         var otherFacing = MechanicsMath.FacingFromDirection(dir);
                         var hazStart = MathF.Max(world.NowSec, _wcEndSec - 0.35f);
@@ -1858,7 +1912,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                             AnchorXZ = stackPos,
                             CoreRadiusYalms = 3f,
                             AllowedPositions = carrierGroupMask,
-                            ForbiddenPartyMask = _wcSingle ? PartyBitMask.Empty : BuildOppositePartyBitMask(in world, carrierGroupMask),
+                            ForbiddenPartyMask = isSingleMode ? PartyBitMask.Empty : BuildOppositePartyBitMask(in world, carrierGroupMask),
                             IsVitalSlot = true
                         };
                         wcCount++;
@@ -2216,6 +2270,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         private const uint AidPassage2 = 49985u;
         private const uint AidPassage1 = 49986u;
         private const uint AidPassage = 49987u;
+        private const uint TetherPortal1 = 393u;
+        private const uint TetherPortal2 = 395u;
+        private const uint TetherPortal3 = 396u;
         private const int MaxCasts = 8;
 
         private struct Entry
@@ -2240,6 +2297,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             sink.RegisterOwnedActionId(AidPassage);
             sink.RegisterOwnedActionId(AidPassage1);
             sink.RegisterOwnedActionId(AidPassage2);
+            sink.RegisterOwnedTetherId(TetherPortal1);
+            sink.RegisterOwnedTetherId(TetherPortal2);
+            sink.RegisterOwnedTetherId(TetherPortal3);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2324,6 +2384,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         private bool _active;
         private ulong _targetId;
+        private bool _hasCastFacing;
+        private float _castFacingRad;
         private int _hits;
         private float _startSec;
         private float _endSec;
@@ -2334,6 +2396,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         {
             _active = false;
             _targetId = 0UL;
+            _hasCastFacing = false;
+            _castFacingRad = 0f;
             _hits = 0;
         }
 
@@ -2349,10 +2413,27 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             if (iconId != IconDimensionZeroTarget)
                 return;
             _active = true;
-            _targetId = targetEntityId != 0UL ? targetEntityId : actor.EntityId;
+            _targetId = EncounterWorldView.ResolveIconTargetEntityId(in actor, targetEntityId);
+            _hasCastFacing = false;
             _hits = 0;
             _startSec = nowSec;
             _endSec = nowSec + 10.0f;
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidDimensionZeroVisual)
+                return;
+            if (!_active)
+            {
+                _active = true;
+                _hits = 0;
+                _startSec = nowSec;
+            }
+            _hasCastFacing = true;
+            _castFacingRad = cast.RotationRad;
+            var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f;
+            _endSec = MathF.Max(_endSec, castEnd + 3.6f);
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2361,54 +2442,105 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 return;
             _hits++;
             if (_hits >= 3)
+            {
                 _active = false;
+                _hasCastFacing = false;
+            }
         }
 
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 1.0f)
+            {
                 _active = false;
+                _hasCastFacing = false;
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            if (!_active || !world.TryFindActor(_targetId, out var tgt))
+            if (!_active)
                 return;
 
-            var bossPos = world.HasPrimaryBoss ? world.PrimaryBoss.PosXZ : ArenaCenterXZ;
-            var dir = MechanicsMath.NormalizeOrDefault(tgt.PosXZ - bossPos, new Vector2(0f, 1f));
-            if (_targetId != world.Player.EntityId && !tgt.IsDead)
+            var hasBoss = world.HasPrimaryBoss;
+            var bossPos = hasBoss ? world.PrimaryBoss.PosXZ : ArenaCenterXZ;
+            var bossFacing = _hasCastFacing ? _castFacingRad : (hasBoss ? world.PrimaryBoss.FacingRad : 0f);
+            var fallbackDir = MechanicsMath.DirectionFromFacing(bossFacing);
+
+            // Guard against HM 719 landing on Enuo (hostile/boss): resolve stack corridor from boss facing with Tank-in-front offset.
+            EncounterActor tgt = default;
+            var hasPlayerTarget = _targetId != 0UL
+                && (!hasBoss || _targetId != world.PrimaryBoss.EntityId)
+                && world.TryFindActor(_targetId, out tgt)
+                && !tgt.IsHostile;
+
+            var isTank = world.Player.Role == JobRole.Tank;
+            Vector2 dir;
+            if (hasPlayerTarget)
             {
-                sink.SubmitGoal(new GoalHintSpec
+                dir = MechanicsMath.NormalizeOrDefault(tgt.PosXZ - bossPos, fallbackDir);
+                if (_targetId == world.Player.EntityId && !world.Player.IsDead)
                 {
-                    Kind = GoalHintKind.LineStack,
-                    OriginXZ = bossPos,
-                    TargetXZ = tgt.PosXZ,
-                    TargetEntityId = _targetId,
-                    RadiusYalms = 4f,
-                    LengthYalms = 60f,
-                    MinAlongYalms = 1.5f,
-                    TargetPartyMask = PartyBitMask.All8,
-                    Weight = 5f,
-                    StartSec = _startSec,
-                    EndSec = _endSec
-                });
+                    // Hold steady as the line-stack carrier so party can line up and choreography yields.
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.PointAnchor,
+                        TargetXZ = world.Player.PosXZ,
+                        RadiusYalms = 2.5f,
+                        TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8,
+                        Weight = 2.0f,
+                        StartSec = _startSec,
+                        EndSec = _endSec,
+                        IsMandatory = false
+                    });
+                }
+                else if (!tgt.IsDead && !world.Player.IsDead)
+                {
+                    var dist = Vector2.Distance(bossPos, tgt.PosXZ);
+                    var anchorXZ = isTank
+                        ? bossPos + (dir * MathF.Max(3.0f, dist - 3.0f))
+                        : tgt.PosXZ + (dir * 2.0f);
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.LineStack,
+                        OriginXZ = bossPos,
+                        TargetXZ = anchorXZ,
+                        TargetEntityId = _targetId,
+                        RadiusYalms = 4f,
+                        LengthYalms = isTank ? MathF.Max(6.0f, dist - 1.0f) : 60f,
+                        MinAlongYalms = isTank ? 1.5f : MathF.Max(4.5f, dist * 0.5f),
+                        TargetPartyMask = PartyBitMask.All8,
+                        Weight = 5f,
+                        StartSec = _startSec,
+                        EndSec = _endSec,
+                        IsMandatory = true
+                    });
+                }
             }
-            else if (_targetId == world.Player.EntityId && !world.Player.IsDead)
+            else
             {
-                // Hold steady as the line-stack carrier so party can line up and choreography yields.
-                sink.SubmitGoal(new GoalHintSpec
+                dir = fallbackDir;
+                if (!world.Player.IsDead)
                 {
-                    Kind = GoalHintKind.PointAnchor,
-                    TargetXZ = world.Player.PosXZ,
-                    RadiusYalms = 2.5f,
-                    TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8,
-                    Weight = 2.0f,
-                    StartSec = _startSec,
-                    EndSec = _endSec,
-                    IsMandatory = false
-                });
+                    var anchorXZ = bossPos + (dir * (isTank ? 4.5f : 10.0f));
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.LineStack,
+                        OriginXZ = bossPos,
+                        TargetXZ = anchorXZ,
+                        TargetEntityId = 0UL,
+                        RadiusYalms = 4f,
+                        LengthYalms = isTank ? 7.5f : 60f,
+                        MinAlongYalms = isTank ? 2.0f : 6.0f,
+                        TargetPartyMask = PartyBitMask.All8,
+                        Weight = 5f,
+                        StartSec = _startSec,
+                        EndSec = _endSec,
+                        IsMandatory = true
+                    });
+                }
             }
+
             sink.SubmitRadarMarker(new RadarMarkerSpec
             {
                 Id = IconDimensionZeroTarget,
@@ -3161,27 +3293,35 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 && earliestObservedSec < float.MaxValue
                 && world.NowSec < earliestObservedSec + HeadmarkerArrivalGraceSec;
 
+            var emptyShadowOpt = Module.ActiveStrategy.GetOption("p2.empty_shadow", "std_spread");
+            var lpSpread = string.Equals(emptyShadowOpt, "cn_lp_spread", StringComparison.OrdinalIgnoreCase);
+            var jpKbSpread = string.Equals(emptyShadowOpt, "jp_kb_spread", StringComparison.OrdinalIgnoreCase);
+
             if (activeTowerCount > 0 && !waitingForBadSoakerIcons && !selfHasCone)
             {
-                // Sort towers clockwise from North for deterministic role/clock-spot mapping.
+                // Sort towers CCW from North for jp_kb_spread (Game8), otherwise CW from North.
                 for (var i = 1; i < activeTowerCount; i++)
                 {
                     var keyIdx = activeTowers[i];
                     var keyAng = ClockwiseAngleFromNorth(_towers[keyIdx].PosXZ, origin);
                     var j = i - 1;
-                    while (j >= 0 && ClockwiseAngleFromNorth(_towers[activeTowers[j]].PosXZ, origin) > keyAng)
+                    while (j >= 0)
                     {
+                        var prevAng = ClockwiseAngleFromNorth(_towers[activeTowers[j]].PosXZ, origin);
+                        var swap = jpKbSpread ? prevAng < keyAng : prevAng > keyAng;
+                        if (!swap)
+                            break;
                         activeTowers[j + 1] = activeTowers[j];
                         j--;
                     }
                     activeTowers[j + 1] = keyIdx;
                 }
 
-                var emptyShadowOpt = Module.ActiveStrategy.GetOption("p2.empty_shadow", "std_spread");
-                var lpSpread = string.Equals(emptyShadowOpt, "cn_lp_spread", StringComparison.OrdinalIgnoreCase);
                 var dpsSoakTowers = badSoakerSupportCount > badSoakerDpsCount
                     || (badSoakerSupportCount == badSoakerDpsCount && world.Player.Role is not (JobRole.Tank or JobRole.Healer));
-                var soakerRoleOrder = dpsSoakTowers ? ClockwiseDpsOrder : ClockwiseSupportOrder;
+                var soakerRoleOrder = dpsSoakTowers
+                    ? (jpKbSpread ? CcwDpsOrder : ClockwiseDpsOrder)
+                    : (jpKbSpread ? CcwSupportOrder : ClockwiseSupportOrder);
 
                 var slotCount = Math.Min(activeTowerCount, 8);
                 var slots = default(SlotCandidateBuffer8);
@@ -3242,19 +3382,21 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                 }
 
                 var useIntercardinal = activeTowerCount == 0 || minClearIntercardinal >= minClearCardinal;
-                var baseCwAngle = useIntercardinal ? (MathF.PI * 0.25f) : 0f;
-                var coneRoleOrder = badSoakerDpsCount >= badSoakerSupportCount ? ClockwiseDpsOrder : ClockwiseSupportOrder;
-                const float ConeBaitRadiusYalms = 14.0f;
+                var baseAngle = useIntercardinal ? (MathF.PI * 0.25f) : 0f;
+                var coneRoleOrder = badSoakerDpsCount >= badSoakerSupportCount
+                    ? (jpKbSpread ? CcwDpsOrder : ClockwiseDpsOrder)
+                    : (jpKbSpread ? CcwSupportOrder : ClockwiseSupportOrder);
+                var coneBaitRadiusYalms = jpKbSpread ? 12.5f : 14.0f;
 
                 var coneSlots = default(SlotCandidateBuffer8);
                 for (var q = 0; q < 4; q++)
                 {
-                    var cwAngle = baseCwAngle + (q * (MathF.PI * 0.5f));
-                    var dir = RotateDirectionXZ(new Vector2(0f, -1f), cwAngle, clockwise: true);
+                    var angle = baseAngle + (q * (MathF.PI * 0.5f));
+                    var dir = RotateDirectionXZ(new Vector2(0f, -1f), angle, clockwise: !jpKbSpread);
                     coneSlots[q] = new SlotCandidateSpec
                     {
                         SlotIndex = (byte)q,
-                        AnchorXZ = origin + (dir * ConeBaitRadiusYalms),
+                        AnchorXZ = origin + (dir * coneBaitRadiusYalms),
                         CoreRadiusYalms = 2.0f,
                         IsVitalSlot = true,
                         PreferredPosition = coneRoleOrder[q],
@@ -3365,7 +3507,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
         private const uint AidLoomingEmptinessKillzone = 49369u;
         private const uint AidLoomingEmptinessKnockback = 49982u;
         private const uint AidNothingness = 50017u;
+        private const uint AidWeightOfNothingVisual = 50020u;
         private const uint AidWeightOfNothing = 50021u;
+        private const uint IconWeightOfNothing = 471u;
         private const uint AidDemonEyeCastbar = 50022u;
         private const uint AidDemonEye = 50023u;
         private const uint TetherAdd1 = 284u;
@@ -3397,7 +3541,9 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             sink.RegisterOwnedActionId(AidLoomingEmptinessKillzone);
             sink.RegisterOwnedActionId(AidLoomingEmptinessKnockback);
             sink.RegisterOwnedActionId(AidNothingness);
+            sink.RegisterOwnedActionId(AidWeightOfNothingVisual);
             sink.RegisterOwnedActionId(AidWeightOfNothing);
+            sink.RegisterOwnedHeadmarkerId(IconWeightOfNothing);
             sink.RegisterOwnedActionId(AidDemonEyeCastbar);
             sink.RegisterOwnedActionId(AidDemonEye);
             sink.RegisterOwnedActionId(AidPlagueCurse);
@@ -3514,6 +3660,8 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
             {
                 if (!_entries[i].Active)
                     continue;
+                if (_entries[i].ActionId == AidDemonEye && world.TryFindActor(_entries[i].CasterId, out var liveCaster))
+                    _entries[i].OriginXZ = liveCaster.PosXZ;
                 var grace = _entries[i].ActionId == AidDemonEye ? DemonEyePostCastGraceSec : 0.5f;
                 if (world.NowSec > _entries[i].EndSec + grace)
                     _entries[i].Active = false;
@@ -3564,6 +3712,16 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                         var certainty = e.TargetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic;
                         var endSec = MathF.Max(world.NowSec + 0.1f, e.EndSec);
                         sink.SubmitHazard(HazardSpec.Rect(e.OriginXZ, facing, 100f, 4f, MathF.Min(e.StartSec, endSec - 0.1f), endSec, certainty: certainty, ownerEntityId: e.TargetId, id: e.ActionId + (uint)i, dangerWeight: 2f, actionId: e.ActionId));
+                        sink.SubmitCombatHint(new CombatHintSpec
+                        {
+                            Kind = CombatHintKind.TankBuster,
+                            TargetEntityId = e.TargetId,
+                            ActionOrStatusId = AidWeightOfNothing,
+                            TriggerAtSec = endSec,
+                            Severity = 4,
+                            HintCode = "weight_of_nothing",
+                            TargetPartyMask = PartyBitMask.All8
+                        });
                         break;
                     }
                     case AidDemonEye:
