@@ -396,6 +396,14 @@ internal sealed partial class DutyFlowModule : IModule
                     }
                 }
                 UiTooltip.ForLast(App.Loc("dutyflow.setpos_cooldown_hint")); // 两次 SetPos 传送之间的最小间隔，默认 0.25 秒。
+
+                var pullNpc = settings.SetPosPullNpc;
+                if (ConfigCheckbox.Draw(SettingSearch.Label("dutyflow.setpos_pull_npc"), ref pullNpc)) // 传送拉取亲信 NPC
+                {
+                    settings.SetPosPullNpc = pullNpc;
+                    _changed = true;
+                }
+                UiTooltip.ForLast(App.Loc("dutyflow.setpos_pull_npc_hint")); // 传送至道中或首领点位前先高空悬停拉取滞后的亲信 NPC，待队友靠近或超时后再落地接敌。
             }
         }
 

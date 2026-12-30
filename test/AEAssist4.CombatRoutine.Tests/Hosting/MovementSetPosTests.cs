@@ -114,6 +114,11 @@ public sealed class MovementSetPosTests
         settings.SetPosCooldownSec = float.NaN;
         settings.Normalize();
         Assert.Equal(DutyFlowSettings.DefaultSetPosCooldownSec, settings.SetPosCooldownSec);
+        Assert.True(settings.SetPosPullNpc);
+
+        settings.SetPosPullNpc = false;
+        settings.Normalize();
+        Assert.False(settings.SetPosPullNpc);
     }
 
     [Fact]

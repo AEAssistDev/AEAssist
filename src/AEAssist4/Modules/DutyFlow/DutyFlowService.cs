@@ -1709,6 +1709,9 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             MacroNavConsecutiveFailures = macroFeedback.ConsecutiveFailures,
             WasMacroMovingLastFrame = macroFeedback.WasMovingLastFrame,
             WasMacroTeleportedLastFrame = macroFeedback.WasTeleportedLastFrame || _sawMacroTeleportSinceLastTick,
+            EnableSetPosPullNpc = _configuration.DutyFlow.MovementMode == DutyFlowMovementMode.SetPos
+                && _configuration.DutyFlow.SetPosPullNpc
+                && inDuty,
             PartyActors = includeActors ? _world.Party : ReadOnlyMemory<DutyFlowActor>.Empty,
             NearbyActors = includeActors ? _nearbyBuffer.AsMemory(0, CollectNearbyActors()) : ReadOnlyMemory<DutyFlowActor>.Empty
         };

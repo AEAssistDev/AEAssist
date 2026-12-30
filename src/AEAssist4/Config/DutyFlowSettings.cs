@@ -262,6 +262,9 @@ public sealed class DutyFlowSettings
     /// <summary>SetPos 模式下两次坐标传送之间的最小间隔秒数（0.10..2.00）。</summary>
     public float SetPosCooldownSec { get; set; } = DefaultSetPosCooldownSec;
 
+    /// <summary>SetPos 模式下在落向战斗或远距离路点前先高空悬停拉取滞后的亲信 NPC（默认开启）。</summary>
+    public bool SetPosPullNpc { get; set; } = true;
+
     /// <summary>Active run plan identifier.</summary>
     public string ActiveRunPlanId { get; set; } = DutyRunPlan.DefaultPlanId;
 

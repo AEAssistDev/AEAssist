@@ -1211,6 +1211,8 @@
   "dutyflow.movement_mode.setpos": "直接传送（SetPos）",
   "dutyflow.setpos_cooldown": "传送间隔（秒）",
   "dutyflow.setpos_cooldown_hint": "两次 SetPos 传送之间的最小间隔，默认 0.25 秒。",
+  "dutyflow.setpos_pull_npc": "传送拉取亲信 NPC",
+  "dutyflow.setpos_pull_npc_hint": "传送至道中或首领点位前先高空悬停拉取滞后的亲信 NPC，待队友靠近或超时后再落地接敌。",
   "dutyflow.setpos_warning_desc": "已启用 SetPos 传送：仅副本内生效，主城修理仍步行，请注意风险。",
   "dutyflow.requires_setpos_desc": "当前选中的流程需要直接传送（SetPos）移动模式，请在上方切换为 SetPos 后再启动。",
   "dutyflow.auto_level_requires_setpos_desc": "候选列表中可用流程需要直接传送（SetPos）移动模式，请在上方切换为 SetPos。",

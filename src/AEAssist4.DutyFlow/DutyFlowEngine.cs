@@ -45,7 +45,10 @@ public enum DutyFlowWaitPhase : byte
     DeathRecovery = 12,
 
     /// <summary>自定义脚本步骤执行中。</summary>
-    ScriptExecution = 13
+    ScriptExecution = 13,
+
+    /// <summary>SetPos 传送高空拉取亲信 NPC 等待中。</summary>
+    SetPosPullNpc = 14
 }
 
 /// <summary>单局副本流程只读调试快照（零墙钟依赖）。</summary>
@@ -87,7 +90,7 @@ public readonly record struct DutyFlowDebugSnapshot(
 /// <c>Idle -> RunningNode -> CombatHold -> Interacting -> WaitingTransition -> Completed / Failed</c>。
 /// 通过 <see cref="IDutyFlowPort"/> 与宿主完全解耦，零后台线程、零全局静态状态、零假成功回退。
 /// </summary>
-public sealed class DutyFlowEngine
+public sealed partial class DutyFlowEngine
 {
     private const float SprintRequestDistanceYalms = 18f;
     private const float DeathReturnArrivalYalms = 2.5f;
@@ -994,6 +997,10 @@ public sealed class DutyFlowEngine
                 advancedNode = true;
                 return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
             }
+
+            // SetPos 传送模式下，落向战斗点位或长距离路点前先高空悬停拉取滞后的亲信 NPC，减少道中单人落怪堆暴毙。
+            if (TryRunSetPosPullNpc(in ctx, node, _waypointIndex, target, isFinalAnchor, out var pullNpcResult))
+                return pullNpcResult;
 
             // 若需等待治疗回蓝或远离滞后治疗超过牵引距离，限时暂缓推进并挂起自动选敌；带进入/退出迟滞防 25y 边沿抖动。
             // 队友处于战斗中时绝不因治疗距离停步或抑制输出；治疗在玩家前方时也不得停步等待。
@@ -2486,6 +2493,9 @@ public sealed class DutyFlowEngine
 
                 if (!atStaging)
                 {
+                    if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: 0, stagingPos, isCombatTarget: true, out var stagingPullNpcResult))
+                        return stagingPullNpcResult;
+
                     ApplyCombatState(active: false, suspendAutoTarget: true);
                     SetState(DutyFlowState.RunningNode);
                     var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, stagingPos);
@@ -2533,6 +2543,9 @@ public sealed class DutyFlowEngine
 
             if (!IsWithin(ctx.PlayerPosition, engagePos, node.ToleranceYalms))
             {
+                if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: 0, engagePos, isCombatTarget: true, out var engagePullNpcResult))
+                    return engagePullNpcResult;
+
                 ApplyCombatState(active: true, suspendAutoTarget: false);
                 SetState(DutyFlowState.RunningNode);
                 var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, engagePos);
@@ -3919,6 +3932,7 @@ public sealed class DutyFlowEngine
         _lastNodePlayerPos = Vector3.Zero;
         _sawBetweenAreasOnNode = false;
         ResetAutoSlopeSegmentState();
+        ResetSetPosPullNpcState();
         _waitStartSec = float.NegativeInfinity;
         _waitStartTerritoryId = 0u;
         _scriptStartSec = float.NegativeInfinity;
@@ -3990,6 +4004,8 @@ public sealed class DutyFlowEngine
         var node = _document.Nodes[_nodeIndex];
         if (_recoveringFromDeath)
             return (DutyFlowWaitPhase.DeathRecovery, 0f, 0f);
+        if (_setPosPullNpcActive)
+            return (DutyFlowWaitPhase.SetPosPullNpc, Elapsed(_setPosPullNpcStartSec, nowSec), SetPosPullNpcTimeoutSec);
         if (node.Kind == DutyFlowNodeKind.Script && !float.IsNegativeInfinity(_scriptStartSec))
         {
             var evalScriptNow = !float.IsNegativeInfinity(_scriptCombatHoldSinceSec) ? _scriptCombatHoldSinceSec : nowSec;

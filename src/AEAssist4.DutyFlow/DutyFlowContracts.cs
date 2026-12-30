@@ -318,6 +318,9 @@ public readonly struct DutyFlowContext
 
     /// <summary>上一帧是否由宏观 SetPos 实际执行了坐标传送（用于抑制提前转场单帧跳变误判）。</summary>
     public bool WasMacroTeleportedLastFrame { get; init; }
+
+    /// <summary>当前是否处于 SetPos 传送模式且启用了自动高空拉取亲信 NPC。</summary>
+    public bool EnableSetPosPullNpc { get; init; }
 }
 
 /// <summary>战斗保持或首领场地阶段的战斗站位锚点快照（纯值类型）。</summary>
