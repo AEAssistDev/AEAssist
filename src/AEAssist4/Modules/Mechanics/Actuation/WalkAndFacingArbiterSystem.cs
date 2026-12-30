@@ -322,18 +322,20 @@ internal static class WalkAndFacingArbiterSystem
                     nowSec,
                     safetyMarginYalms + solveOut.EffectiveExtraClearanceYalms + 1.5f)))
         {
-            // 脱战后残留的地面修正计划不能逐帧续期 MicroHoldClear，只允许沿核验过的路径继续。
-            if (result.PlanNeedsMove && perception.IsFrameExecutable && !perception.InCombat
+            // 仅脚下采样不通过时，约束后续路径来源，不能虚报危险或持续占用移动；战斗态仅放行给 CombatPositioning 核验路点。
+            if (result.PlanNeedsMove && perception.IsFrameExecutable
                 && !hasActiveHazardOrBranch && !hasActiveBranchMask && activeHazards.IsEmpty
                 && forbiddenArcs.IsEmpty && !effectiveLockedFacingRad.HasValue && !mobilityRequestedPreFacing
                 && !reqNeedStop && !HasMovementConstraint(in objective, in solveOut, in gate, in actuationOut)
-                && CanYieldToVerifiedPath(in domain, in result, playerXZ, nowSec))
+                && (IsIdleCorridorFloorConflict(in domain, playerXZ, nowSec)
+                    || (!perception.InCombat && CanYieldSlopeCorrection(in domain, in result, playerXZ))))
             {
                 return new MicroMovementRequest(
                     IsActive: false, HasActiveHazard: false, TargetPoint3D: playerPos3D,
                     AllowMoveWhileCasting: false, IsTurretMode: objective.IsTurretMode)
                 {
-                    RequiresVerifiedPath = true
+                    RequiresVerifiedPath = true,
+                    CombatOnlyVerifiedPath = perception.InCombat
                 };
             }
 
@@ -381,15 +383,11 @@ internal static class WalkAndFacingArbiterSystem
             horizonSec: remaining + travel, snapshotCushionSec: exitMargin);
     }
 
-    private static bool CanYieldToVerifiedPath(
-        in WalkableDomain domain, in SolverResult result, Vector2 playerXZ, float nowSec)
+    private static bool CanYieldSlopeCorrection(in WalkableDomain domain, in SolverResult result, Vector2 playerXZ)
     {
         if (!domain.Arena.IsUnbounded || !domain.LearnedDeathwall.IsUnbounded
             || domain.CorridorPatch is not { } corridor || domain.FloorGrid is not { HasData: true } floor)
             return false;
-
-        if (corridor.ContainsWalkable(playerXZ, nowSec) && !floor.ContainsReachableWalkable(playerXZ, true))
-            return true;
 
         // 冷启动可能先走精修或应急分支，不能要求已有 L0 安全目标。
         if (!result.NeedsMove || result.Tier is not (SolveTier.L0Analytic or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable))
@@ -421,6 +419,11 @@ internal static class WalkAndFacingArbiterSystem
             && floor.ContainsConfirmedReachableWalkable(next, true)
             && floor.IsSegmentClearOfTerrain(playerXZ, next, isArenaUnbounded: true, allowExitStartBlocked: true);
     }
+
+    private static bool IsIdleCorridorFloorConflict(in WalkableDomain domain, Vector2 playerXZ, float nowSec) =>
+        domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded
+        && (domain.CorridorPatch is null || domain.CorridorPatch.ContainsWalkable(playerXZ, nowSec))
+        && domain.FloorGrid is { HasData: true } floor && !floor.ContainsReachableWalkable(playerXZ, true);
 
     // 脱战后仍存在的驻留价值区（如黑魔纹）本身不要求站定。强制目标、位移和施法约束仍优先。
     private static bool HasMovementConstraint(
