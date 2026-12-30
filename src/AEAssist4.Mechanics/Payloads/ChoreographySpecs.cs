@@ -73,7 +73,7 @@ public readonly struct SlotCandidateSpec
     /// <summary>槽位世界锚点（X, Z）。</summary>
     public Vector2 AnchorXZ { get; init; }
 
-    /// <summary>核心占用半径（雅尔姆）。</summary>
+    /// <summary>核心占用半径（yalms）。</summary>
     public float CoreRadiusYalms { get; init; }
 
     /// <summary>配对符号。</summary>
@@ -165,13 +165,13 @@ public readonly struct CoupledBandSpec
     /// <summary>固定锚点 XZ 坐标。</summary>
     public Vector2 AnchorXZ { get; init; }
 
-    /// <summary>最小允许距离（雅尔姆）。</summary>
+    /// <summary>最小允许距离（yalms）。</summary>
     public float MinDistanceYalms { get; init; }
 
-    /// <summary>最大允许距离（雅尔姆，0 表示无上限）。</summary>
+    /// <summary>最大允许距离（yalms，0 表示无上限）。</summary>
     public float MaxDistanceYalms { get; init; }
 
-    /// <summary>额外排斥/膨胀半径（雅尔姆）。</summary>
+    /// <summary>额外排斥/膨胀半径（yalms）。</summary>
     public float ExclusionRadiusYalms { get; init; }
 
     /// <summary>生效起始时刻（秒）。</summary>
@@ -211,7 +211,7 @@ public readonly struct TemporalAnchorSpec
     /// <summary>定身前锁向截止时刻（秒）。</summary>
     public float FreezeBeforeSec { get; init; }
 
-    /// <summary>锚点容差半径（雅尔姆）。</summary>
+    /// <summary>锚点容差半径（yalms）。</summary>
     public float AnchorRadiusYalms { get; init; }
 }
 
@@ -261,7 +261,7 @@ public readonly struct DebuffWaveSpec
     /// <summary>波次建议聚集/避让参考点（X, Z）。</summary>
     public Vector2 TargetXZ { get; init; }
 
-    /// <summary>波次影响半径（雅尔姆）。</summary>
+    /// <summary>波次影响半径（yalms）。</summary>
     public float RadiusYalms { get; init; }
 
     /// <summary>波次结算时刻（秒）。</summary>
@@ -295,10 +295,10 @@ public readonly struct TrailingWaveSpec
     /// <summary>行进单位方向向量（X, Z）。</summary>
     public Vector2 DirectionXZ { get; init; }
 
-    /// <summary>单次爆炸半径（雅尔姆）。</summary>
+    /// <summary>单次爆炸半径（yalms）。</summary>
     public float RadiusYalms { get; init; }
 
-    /// <summary>相邻两步前进距离（雅尔姆）。</summary>
+    /// <summary>相邻两步前进距离（yalms）。</summary>
     public float StepDistanceYalms { get; init; }
 
     /// <summary>相邻两步间隔（秒）。</summary>

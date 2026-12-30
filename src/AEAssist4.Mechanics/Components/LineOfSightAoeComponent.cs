@@ -70,7 +70,7 @@ public sealed class LineOfSightAoeComponent : EncounterComponent
 
     /// <summary>触发动作 ID。</summary>
     public uint ActionId { get; }
-    /// <summary>最大射程（雅尔姆）。</summary>
+    /// <summary>最大射程（yalms）。</summary>
     public float MaxRangeYalms { get; }
     /// <summary>当前是否处于激活读条期。</summary>
     public bool IsCastActive => _active;
