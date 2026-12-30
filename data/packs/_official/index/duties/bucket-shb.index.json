@@ -157,14 +157,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d02dohn_mheg/scripts",
-      "sha256": "f40343e063163c02b3f679ef4111237c03399605926a076133d673c3dac1157d",
+      "sha256": "b302e41f9f5df2302562e3274d06629a6366ec403f04caf24f5ea02efeae8f09",
       "sourceId": "_official",
       "territoryId": 821,
       "scriptDirectory": "duties/d02dohn_mheg/scripts",
       "files": [
         {
           "path": "duties/d02dohn_mheg/scripts/D02dohnMhegEncounterScript.cs",
-          "sha256": "b082433b2b8417b23efaf6a5c414b147cad93ccca24899f057caca35c7b65ec8"
+          "sha256": "19654243a8713442ec39dcea6908508dbaf932c8d98ec71a45ef67c28e553874"
         }
       ]
     },
