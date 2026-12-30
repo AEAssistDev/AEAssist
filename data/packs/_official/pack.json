@@ -1359,7 +1359,7 @@
       "id": "duties/bucket-shb",
       "expansion": "shb",
       "path": "index/duties/bucket-shb.index.json",
-      "sha256": "d523316c963807fab647d9ca22956341414ced1d2897dd19c5ce78a96cb39371",
+      "sha256": "fd637d29917eca9bcf8e2435401ee9642b58831d7733b470474b71901374269d",
       "entryCount": 61,
       "roles": [
         "encounterScript",
