@@ -184,10 +184,10 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
     {
         b.BaseArena(DefaultRectArena);
 
-        b.SimpleAoe(AidMutedStruggle, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 5.0f);
-        b.SimpleAoe(AidChokingGraspTb, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 5.0f);
-        b.SimpleAoe(AidChokingGraspHealer, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 5.0f);
-        b.SimpleAoe(AidChillingFingers, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 5.0f);
+        b.SimpleAoe(AidMutedStruggle, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5.0f);
+        b.SimpleAoe(AidChokingGraspTb, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5.0f);
+        b.SimpleAoe(AidChokingGraspHealer, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5.0f);
+        b.SimpleAoe(AidChillingFingers, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5.0f);
 
         // Fact-only entries for arena/intermission casts whose hazards are managed by IntermissionAndArenaComponent.
         b.Action(AidMementoMori1, TagMementoCast);

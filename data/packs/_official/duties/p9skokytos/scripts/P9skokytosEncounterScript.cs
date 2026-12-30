@@ -49,17 +49,17 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33116u, severity: 2, hintCode: "dualspell_visual_lightning");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33156u, severity: 2, hintCode: "two_minds_ice_fire");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33157u, severity: 2, hintCode: "two_minds_ice_lightning");
-        b.SimpleAoe(33111u, HazardShape.Donut, 40f, 14f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3f);
-        b.SimpleAoe(33113u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3f);
+        b.SimpleAoe(33111u, HazardShape.Donut, 40f, 14f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 3f);
+        b.SimpleAoe(33113u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 3f);
         // Front/Rear Combination cues and Roundhouse/Swinging Kick AoEs
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33127u, severity: 2, hintCode: "front_combo_out");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33128u, severity: 2, hintCode: "front_combo_in");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33129u, severity: 2, hintCode: "rear_combo_out");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33130u, severity: 2, hintCode: "rear_combo_in");
         b.SimpleAoe(33336u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 0.7f);
-        b.SimpleAoe(33337u, HazardShape.Donut, 20f, 8f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 0.7f);
-        b.SimpleAoe(33314u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 0.7f);
-        b.SimpleAoe(33315u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 0.7f);
+        b.SimpleAoe(33337u, HazardShape.Donut, 20f, 8f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 0.7f);
+        b.SimpleAoe(33314u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 0.7f);
+        b.SimpleAoe(33315u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 0.7f);
         // Archaic Demolish and Chimeric Succession / Firestrikes cues
         b.CombatHint(CombatHintKind.Raidwide, actionId: 33133u, severity: 3, hintCode: "archaic_demolish");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 34702u, severity: 2, hintCode: "front_firestrikes");
@@ -71,7 +71,7 @@ public sealed class P9skokytosEncounterScript : EcsEncounterModule
         b.SimpleAoe(33169u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3f);
         b.SimpleAoe(33170u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3f);
         // Thunderbolt proteans (range 40 45-deg cone -> halfAngle 0.393 rad)
-        b.SimpleAoe(33146u, HazardShape.Cone, 40f, 0.393f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 2f);
+        b.SimpleAoe(33146u, HazardShape.Cone, 40f, 0.393f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 2f);
         // Levinstrike limit cut icons (1-8) and Ecliptic Meteor comet marker
         b.Icon(79u, 1079, 6f, 10f);
         b.Icon(80u, 1080, 6f, 10f);

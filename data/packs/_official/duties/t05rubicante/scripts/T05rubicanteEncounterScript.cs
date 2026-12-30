@@ -95,10 +95,10 @@ public sealed class T05rubicanteEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new RubicanteOwnershipComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidSweepingImmolation1, HazardShape.Cone, 20f, 1.571f, 0f,
-            AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5.0f));
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5.0f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidSweepingImmolation2, HazardShape.Cone, 20f, 1.571f, 0f,
-            AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5.0f));
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5.0f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidShatteringHeatDash, HazardShape.Rect, 60f, 3f, 0f,
             AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.0f));
@@ -113,13 +113,13 @@ public sealed class T05rubicanteEncounterScript : EcsEncounterModule
             AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 1.8f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidGhastlyWindCone, HazardShape.Cone, 40f, 0.524f, 0f,
-            AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5.0f));
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5.0f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidFiresOfWrathAoe, HazardShape.Circle, 5f, 0f, 0f,
             AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4.0f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidRadialFlagrationCone, HazardShape.Cone, 21f, 0.262f, 0f,
-            AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 6.0f));
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 6.0f));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidConflagrationRect, HazardShape.Rect, 40f, 5f, 0f,
             AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5.0f));

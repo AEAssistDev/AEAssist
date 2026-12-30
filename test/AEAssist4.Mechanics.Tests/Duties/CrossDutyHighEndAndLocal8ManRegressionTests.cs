@@ -317,6 +317,101 @@ public sealed class CrossDutyHighEndAndLocal8ManRegressionTests
         Assert.True(clampedEnd > nowSec);
     }
 
+    [Fact]
+    public void T06Arkveld_OffsetHelperCastLocation_CoversLiveLogSteeltailThrustAndWyvernsRadiance()
+    {
+        // Reproduces origin-source-audit.md §2.1 live-log evidence for T06 Arkveld:
+        // CT=12 TA=false helper casts have CastLocation offset 3.58y..60.01y from caster.PosXZ.
+        var module = new TestEncounterModule(ArenaBoundsSpec.Rect(new Vector2(100f, 100f), 20f, 20f));
+        var steeltail = new SimpleAoeComponent(
+            module, 44804u, HazardShape.Rect, 60f, 3f, 0f,
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.6f, dangerWeight: 3f);
+        var radiance = new SimpleAoeComponent(
+            module, 43832u, HazardShape.Rect, 80f, 14f, 0f,
+            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 7.2f, dangerWeight: 3.5f);
+        var sink = new RecordingMechanicSink();
+
+        var helperCenter = new EncounterActor
+        {
+            EntityId = HelperEntityId,
+            DataId = 9020u,
+            PositionYalms = new Vector3(100f, 0f, 100f)
+        };
+        var steeltailCast = new ActorCastInfo
+        {
+            ActionId = 44804u,
+            HasLocation = true,
+            LocationXZ = new Vector2(106.65f, 40.36f),
+            RotationRad = 0f,
+            EndSec = 13.6f
+        };
+        steeltail.OnCastStarted(in helperCenter, in steeltailCast, nowSec: 10.0f);
+
+        var helperNorth = new EncounterActor
+        {
+            EntityId = HelperEntityId + 1UL,
+            DataId = 9020u,
+            PositionYalms = new Vector3(99.69f, 0f, 89.25f)
+        };
+        var radianceCast = new ActorCastInfo
+        {
+            ActionId = 43832u,
+            HasLocation = true,
+            LocationXZ = new Vector2(105.52f, 49.06f),
+            RotationRad = 0f,
+            EndSec = 17.2f
+        };
+        radiance.OnCastStarted(in helperNorth, in radianceCast, nowSec: 10.0f);
+
+        var world = BuildWorld(nowSec: 13.4f, playerPos: new Vector2(106.65f, 90f), bossPos: new Vector2(100f, 100f));
+        steeltail.Emit(in world, sink);
+        radiance.Emit(in world, sink);
+
+        Assert.Equal(2, sink.Hazards.Count);
+        Assert.Equal(new Vector2(106.65f, 40.36f), sink.Hazards[0].OriginXZ);
+        Assert.True(ToPrimitive(sink.Hazards[0]).SignedDistance(new Vector2(106.65f, 90f)) < 0f,
+            "Steeltail Thrust 44804 must cover (106.65, 90) from offset CastLocation (106.65, 40.36).");
+        Assert.Equal(new Vector2(105.52f, 49.06f), sink.Hazards[1].OriginXZ);
+        Assert.True(ToPrimitive(sink.Hazards[1]).SignedDistance(new Vector2(105.52f, 110f)) < 0f,
+            "Wyvern's Radiance 43832 must cover (105.52, 110) from offset CastLocation (105.52, 49.06).");
+    }
+
+    [Fact]
+    public void T12Phoenix_ScorchedPinion2976_CT8AnchorsAtSourceActorNotDestinationCastLocation()
+    {
+        // Reproduces origin-source-audit.md §2.5 reverse bug:
+        // CT=8 Scorched Pinion (2976) sends destination endpoint in CastLocation, so origin must stay at SourceActor.
+        var module = new TestEncounterModule(ArenaBoundsSpec.Circle(new Vector2(100f, 100f), 20f));
+        var pinion = new SimpleAoeComponent(
+            module, 2976u, HazardShape.Rect, 55f, 3f, 0f,
+            AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3.0f);
+        var sink = new RecordingMechanicSink();
+
+        var bennu = new EncounterActor
+        {
+            EntityId = HelperEntityId,
+            DataId = 0x1000u,
+            PositionYalms = new Vector3(100f, 0f, 80f)
+        };
+        var cast = new ActorCastInfo
+        {
+            ActionId = 2976u,
+            HasLocation = true,
+            LocationXZ = new Vector2(100f, 135f),
+            RotationRad = 0f,
+            EndSec = 23.0f
+        };
+
+        pinion.OnCastStarted(in bennu, in cast, nowSec: 20.0f);
+        var world = BuildWorld(nowSec: 22.8f, playerPos: new Vector2(100f, 100f), bossPos: new Vector2(100f, 80f));
+        pinion.Emit(in world, sink);
+
+        Assert.Single(sink.Hazards);
+        Assert.Equal(new Vector2(100f, 80f), sink.Hazards[0].OriginXZ);
+        Assert.True(ToPrimitive(sink.Hazards[0]).SignedDistance(new Vector2(100f, 100f)) < 0f,
+            "Scorched Pinion anchored at SourceActor (100, 80) must cover arena center (100, 100).");
+    }
+
     private static EncounterWorldView BuildWorld(float nowSec, Vector2 playerPos, Vector2 bossPos, Vector2? allyPos = null)
     {
         var player = new EncounterActor

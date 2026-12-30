@@ -127,32 +127,32 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
     private void RegisterComponents()
     {
-        // Explicit SimpleAoeComponents aligned with CN Lumina cast durations and targetArea origins (all 18 have ta=false -> SourceActor).
+        // Explicit SimpleAoeComponents aligned with CN Lumina cast durations (CastLocation preserves offset helper origins and falls back to SourceActor when HasLocation is false).
         // Steeltail Thrust (60x3)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44804u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3.6f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45064u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 3.0f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44804u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 3.6f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45064u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 3.0f, dangerWeight: 3f));
 
         // Wyvern's Ouroblade (180-deg cones)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43849u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 7.0f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43851u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 7.0f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45061u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.0f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45063u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.0f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43849u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 7.0f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43851u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 7.0f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45061u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.0f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45063u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.0f, dangerWeight: 3f));
 
         // Wyvern's Radiance Cleave (80x14)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43832u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 7.2f, dangerWeight: 3.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43833u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 7.2f, dangerWeight: 3.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45056u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.2f, dangerWeight: 3.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45059u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.2f, dangerWeight: 3.5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43832u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 7.2f, dangerWeight: 3.5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43833u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 7.2f, dangerWeight: 3.5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45056u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.2f, dangerWeight: 3.5f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45059u, HazardShape.Rect, 80f, 14f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.2f, dangerWeight: 3.5f));
 
         // Chainblade Blow (40x2)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43830u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.2f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43831u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.6f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45050u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.2f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45051u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 6.6f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45054u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 5.2f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45055u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 5.6f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45057u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 5.2f, dangerWeight: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45058u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, defaultDurationSec: 5.6f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43830u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.2f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43831u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.6f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45050u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.2f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45051u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6.6f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45054u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 5.2f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45055u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 5.6f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45057u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 5.2f, dangerWeight: 3f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45058u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 5.6f, dangerWeight: 3f));
 
         ActivatePersistentComponent(new WyvernsLaserSweepComponent(this));
         ActivatePersistentComponent(new WyvernsRadianceExaflare1Component(this));

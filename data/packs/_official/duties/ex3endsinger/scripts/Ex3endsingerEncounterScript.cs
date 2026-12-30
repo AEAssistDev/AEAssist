@@ -37,7 +37,7 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
         // Planets (Elegeia / Fatalism): fiery 30y circle, azure KB 25y, head 20y 180-deg cone
         b.SimpleAoe(28666u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(28675u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
-        b.SimpleAoe(28668u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(28668u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
 
         // Planet visual tells
         b.Action(28664u, 100); // FieryStarVisual
@@ -48,14 +48,14 @@ public sealed class Ex3endsingerEncounterScript : EcsEncounterModule
         b.Action(28673u, 105); // FatalismAzureStar2
 
         // Elenchos: center 40x14 (halfWidth 7), sides 40x13x40 (halfWidth 6.5, back 40)
-        b.SimpleAoe(28706u, HazardShape.Rect, 40f, 7f, 0f, AoeOriginSource.SourceActor, isCharge: false);
-        b.SimpleAoe(28705u, HazardShape.Rect, 40f, 6.5f, 40f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(28706u, HazardShape.Rect, 40f, 7f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(28705u, HazardShape.Rect, 40f, 6.5f, 40f, AoeOriginSource.CastLocation, isCharge: false);
 
         // Twinsong Aporrhoia: center cone 20y 180-deg, NecroticFluid 15y circle, WaveOfNausea 5-15y donut
-        b.SimpleAoe(28678u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.SourceActor, isCharge: false);
-        b.SimpleAoe(28689u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(28678u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(28689u, HazardShape.Cone, 20f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(28681u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
-        b.SimpleAoe(28682u, HazardShape.Donut, 15f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(28682u, HazardShape.Donut, 15f, 5f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.Action(28680u, 106); // AporrhoiaUnforgotten
 
         // Status facts for Twinsong / DespairUnforgotten rewind and echoes
