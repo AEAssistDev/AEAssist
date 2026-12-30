@@ -650,7 +650,7 @@ public sealed partial class HybridAvoidanceSolver
         // 将晚于 Wave 0 截止窗的远期威胁降级为 FutureHazards 做 Cost-to-Go 偏置，优先求解 Wave 0 安全落点，
         // 避免因 T+6s 的半场/月环而放弃 T+0.7s 的分散/点名求生并跌落盲目 Unavoidable。
         if (allowWave0Relaxation && activeCount > 1 && TryBuildWave0RelaxedPass(
-            workspace, hazards, futureHazards, nowSec, earliestThreatSec,
+            workspace, hazards, futureHazards, nowSec, earliestThreatSec, config.SnapshotCushionSec,
             out var wave0Count, out var wave0FutureCount, out var wave0CutoffSec))
         {
             var wave0HorizonSec = MathF.Max(0.5f, wave0CutoffSec - nowSec);
