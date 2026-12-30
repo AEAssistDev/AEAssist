@@ -426,7 +426,7 @@ public sealed class CombinatorialSlotSolver
                     (cand.AllowedPositions & mem.PartyPosition.ToMask()) == PartyPositionMask.None;
                 if (disallowedPosition)
                     cost += 500f;
-                if (rule.IsSingleSoakerTowerSet && gatePhase != RebindGatePhase.CommitLocked && !disallowedPosition && float.IsFinite(remaining) && remaining > 0f)
+                if (rule.IsSingleSoakerTowerSet && !disallowedPosition && float.IsFinite(remaining) && remaining > 0f)
                 {
                     var edgeDist = MathF.Max(0f, cost - GoalSpec.ComputeSafeSoakRadius(cand.CoreRadiusYalms));
                     if (edgeDist > (remaining * mem.EffectiveMoveSpeed) + 0.5f)
@@ -527,7 +527,6 @@ public sealed class CombinatorialSlotSolver
                             - GoalSpec.ComputeSafeSoakRadius(rule.Slots[curSlot].CoreRadiusYalms))
                     : 0f;
                 var curSlotUnreachable = rule.IsSingleSoakerTowerSet
-                    && gatePhase != RebindGatePhase.CommitLocked
                     && float.IsFinite(remaining)
                     && curSlotDist > 0.05f
                     && (curSlotDist / workMembers[selfIdx].EffectiveMoveSpeed) > remaining;
@@ -535,17 +534,17 @@ public sealed class CombinatorialSlotSolver
                 if (gatePhase == RebindGatePhase.CommitLocked)
                 {
                     var brokeLockForSingleSoakerYield = false;
-                    if (isSingleSoakerTowerRule
+                    if ((isSingleSoakerTowerRule || curSlotUnreachable)
                         && solvedSelfSlot >= 0
                         && solvedSelfSlot != curSlot
                         && nowSec >= state.TabuUntilSec[solvedSelfSlot]
                         && !IsSlotOccupiedByEligibleAlly(state, workMembers, selectedIdx[..selectedCount], in rule, selfIdx, solvedSelfSlot))
                     {
-                        var usurped = CheckAllyOccupyingSlot(
+                        var usurped = isSingleSoakerTowerRule && CheckAllyOccupyingSlot(
                             state, workMembers, selectedIdx[..selectedCount], in rule, selfIdx, curSlot, singleSoakerReqDwell,
                             requireSlotEligibility: true,
                             out _, out _);
-                        if (usurped)
+                        if (usurped || curSlotUnreachable)
                         {
                             var targetDist = MathF.Max(
                                 0f,
@@ -557,7 +556,9 @@ public sealed class CombinatorialSlotSolver
                                 CommitRebind(state, curSlot, solvedSelfSlot, nowSec);
                                 state.SelfLocked = false;
                                 didRebind = true;
-                                reason = SlotRebindReason.AllyConfirmedOccupancyFill;
+                                reason = usurped
+                                    ? SlotRebindReason.AllyConfirmedOccupancyFill
+                                    : SlotRebindReason.TowerOccupancyChanged;
                                 brokeLockForSingleSoakerYield = true;
                             }
                         }
