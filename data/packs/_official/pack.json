@@ -43,7 +43,7 @@
       "variant": "duties/manifest",
       "root": "bundle",
       "path": "global/duties/manifest.json",
-      "sha256": "6539d6b31e67f3e5c2ed37b93287a9d7ada9160302fb9b574fa2fd0300674ebf",
+      "sha256": "c7452bbc41faeaad6aa8a0cc742773c4de7b8c217a9b4deb9fe0c88982eb0210",
       "sourceId": "_official",
       "tableId": "manifest"
     },
@@ -486,8 +486,8 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "c716541c2be9e4e80213891a3248b21ed01dfdc2d749af80dd30460c431a4463",
-      "entryCount": 98,
+      "sha256": "e4678432218335e53da0c8bff4fe9e04dceefa186c0decae0327ae4fc4623665",
+      "entryCount": 134,
       "roles": [
         "encounterScript",
         "flow",

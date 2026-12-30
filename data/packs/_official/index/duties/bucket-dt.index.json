@@ -586,16 +586,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex71/scripts",
-      "sha256": "f7836a5de27244c55cf570dfcc750d236a02a13ba62fd910ce06b485aa171af8",
+      "sha256": "39027e6122f9aa4caa221cf60b9ca14431ebb70354582a18e0524494f0d19bba",
       "sourceId": "_official",
       "territoryId": 1243,
       "scriptDirectory": "duties/ex71/scripts",
       "files": [
         {
           "path": "duties/ex71/scripts/Ex71EncounterScript.cs",
-          "sha256": "34f0d79a23eeda475041342aa03c8662d1e8964e628b19a01eab4403898c6f50"
+          "sha256": "84b30a257025f4055760f8289123d82126c4499d45ec64a2740c7f45a6cc5514"
         }
       ]
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/ex71/strategies.json",
+      "sha256": "d422c385200d7684bcb861eeb006fadc1fdb4f892e4eb3521269781862c8f804",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/ex71/strategies.json",
+      "sha256": "d422c385200d7684bcb861eeb006fadc1fdb4f892e4eb3521269781862c8f804",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/ex71/strategies.json",
+      "sha256": "d422c385200d7684bcb861eeb006fadc1fdb4f892e4eb3521269781862c8f804",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/ex71/waymarks.json",
+      "sha256": "b153a9c19473354b53e0465b956b9f0e45823b7f2236e1d86f4ee18da7169973",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1017
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/ex71/waymarks.json",
+      "sha256": "b153a9c19473354b53e0465b956b9f0e45823b7f2236e1d86f4ee18da7169973",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1017
+    },
+    {
+      "dutyKey": "ex71",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/ex71/waymarks.json",
+      "sha256": "b153a9c19473354b53e0465b956b9f0e45823b7f2236e1d86f4ee18da7169973",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1017
     },
     {
       "dutyKey": "ex72",
@@ -603,16 +666,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex72/scripts",
-      "sha256": "dda436b701fdec352a3302ad79977031cee6f81ba07f41e3f69a43bea7aa2194",
+      "sha256": "8a3dd23c0d8d3537ce3aa2bb28f8c71a4b28234c403b83c39c7f912111ee27dd",
       "sourceId": "_official",
       "territoryId": 1271,
       "scriptDirectory": "duties/ex72/scripts",
       "files": [
         {
           "path": "duties/ex72/scripts/Ex72EncounterScript.cs",
-          "sha256": "7c30f66ff5e3f237c377cbdce86482bd4ce4812a5a4904718042b0a1adff65f4"
+          "sha256": "fbb5f0ea9e30c0f1b6f18433eef61f72f08a1c5a4d7d130a74f19479525335fd"
         }
       ]
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/ex72/strategies.json",
+      "sha256": "28ba6094bed1a2ee36bd74b7eb47977f72af21540782c8e0f55fa707a4584220",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/ex72/strategies.json",
+      "sha256": "28ba6094bed1a2ee36bd74b7eb47977f72af21540782c8e0f55fa707a4584220",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/ex72/strategies.json",
+      "sha256": "28ba6094bed1a2ee36bd74b7eb47977f72af21540782c8e0f55fa707a4584220",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/ex72/waymarks.json",
+      "sha256": "cacab5f49f7b43f2f68de9e80a8abf7fec548164358b445fdf401ffe40f08a58",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1031
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/ex72/waymarks.json",
+      "sha256": "cacab5f49f7b43f2f68de9e80a8abf7fec548164358b445fdf401ffe40f08a58",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1031
+    },
+    {
+      "dutyKey": "ex72",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/ex72/waymarks.json",
+      "sha256": "cacab5f49f7b43f2f68de9e80a8abf7fec548164358b445fdf401ffe40f08a58",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1031
     },
     {
       "dutyKey": "ex73",
@@ -1052,16 +1178,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m5s/scripts",
-      "sha256": "74cd0a4ff1bebb21539190a53e6682fa5ace2cd983c406e92e8dc034fe76af0b",
+      "sha256": "2aadbed2486abf8e4c75aad2fae303266282c62b4f3bd975f6fed5b73c4be3a4",
       "sourceId": "_official",
       "territoryId": 1257,
       "scriptDirectory": "duties/m5s/scripts",
       "files": [
         {
           "path": "duties/m5s/scripts/M5sEncounterScript.cs",
-          "sha256": "369e7fde00da7d5715ac7388bfc39f1784f58cf657e1699685b1daa21edb8af6"
+          "sha256": "453402f55e6995b273c6d1a1f7037031a17d43ef6fec65fc8c378cf43a7733e1"
         }
       ]
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m5s/strategies.json",
+      "sha256": "b18ae9552e542db423cab417328606ce0322a501b081753c20e0d163adef07d4",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m5s/strategies.json",
+      "sha256": "b18ae9552e542db423cab417328606ce0322a501b081753c20e0d163adef07d4",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m5s/strategies.json",
+      "sha256": "b18ae9552e542db423cab417328606ce0322a501b081753c20e0d163adef07d4",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m5s/waymarks.json",
+      "sha256": "3969f9474590b6378dbe2bbb8563ec5716166a8f9f8eb5edc1950c2572d41d44",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1020
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m5s/waymarks.json",
+      "sha256": "3969f9474590b6378dbe2bbb8563ec5716166a8f9f8eb5edc1950c2572d41d44",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1020
+    },
+    {
+      "dutyKey": "m5s",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m5s/waymarks.json",
+      "sha256": "3969f9474590b6378dbe2bbb8563ec5716166a8f9f8eb5edc1950c2572d41d44",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1020
     },
     {
       "dutyKey": "m6s",
@@ -1069,16 +1258,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m6s/scripts",
-      "sha256": "8a3f3672ca40c119a43451f57d3eaab819b4afd4b1f5c74aca1260130cb3277d",
+      "sha256": "696f1a8c5320dfd88b9128de3d9f75acfd72e646cdece0796cd0a4bc9dd8aff8",
       "sourceId": "_official",
       "territoryId": 1259,
       "scriptDirectory": "duties/m6s/scripts",
       "files": [
         {
           "path": "duties/m6s/scripts/M6sEncounterScript.cs",
-          "sha256": "ab875ff987342d096b4c6fb879919b2f732abdbada949ece646ac278644fdcd5"
+          "sha256": "826e097547ec84bdcfffc521c94650d78ea0e67cfbed8b6cd9c94fe28871fcfb"
         }
       ]
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m6s/strategies.json",
+      "sha256": "bd75a2fb69151e3cb930139b8bd2c2ef48b46f0e1bc6da80480814c709e8fd7a",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m6s/strategies.json",
+      "sha256": "bd75a2fb69151e3cb930139b8bd2c2ef48b46f0e1bc6da80480814c709e8fd7a",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m6s/strategies.json",
+      "sha256": "bd75a2fb69151e3cb930139b8bd2c2ef48b46f0e1bc6da80480814c709e8fd7a",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m6s/waymarks.json",
+      "sha256": "e6128e74de28e730cd0565d15ec04d366b47a38dae94ba731f63b26377f14063",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1022
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m6s/waymarks.json",
+      "sha256": "e6128e74de28e730cd0565d15ec04d366b47a38dae94ba731f63b26377f14063",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1022
+    },
+    {
+      "dutyKey": "m6s",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m6s/waymarks.json",
+      "sha256": "e6128e74de28e730cd0565d15ec04d366b47a38dae94ba731f63b26377f14063",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1022
     },
     {
       "dutyKey": "m7s",
@@ -1086,16 +1338,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m7s/scripts",
-      "sha256": "a85e028095bd0912e00772514680a8fd75a2d7d59f780ace06002cff767b3a8b",
+      "sha256": "59b406cb883086951b420603fc3cba9886fe413cdd2cf9547b8181fec98dbbd2",
       "sourceId": "_official",
       "territoryId": 1261,
       "scriptDirectory": "duties/m7s/scripts",
       "files": [
         {
           "path": "duties/m7s/scripts/M7sEncounterScript.cs",
-          "sha256": "67040d28732243cb383e764d34ff4f50df4bbac597e76255fec1713c19ca8a6d"
+          "sha256": "101740792c989a204cb1b18c9b9518aac3aa24022e7e4bc04ab49005fc76ac57"
         }
       ]
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m7s/strategies.json",
+      "sha256": "4212fd39911c33e3ab47697578fd76bcde671ed34235cfb99da878f8f9b4ef1a",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m7s/strategies.json",
+      "sha256": "4212fd39911c33e3ab47697578fd76bcde671ed34235cfb99da878f8f9b4ef1a",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m7s/strategies.json",
+      "sha256": "4212fd39911c33e3ab47697578fd76bcde671ed34235cfb99da878f8f9b4ef1a",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m7s/waymarks.json",
+      "sha256": "f008963c1016ef15919b60b6f488d5613d76b143dccb8910b1cda1448243e4cb",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1024
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m7s/waymarks.json",
+      "sha256": "f008963c1016ef15919b60b6f488d5613d76b143dccb8910b1cda1448243e4cb",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1024
+    },
+    {
+      "dutyKey": "m7s",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m7s/waymarks.json",
+      "sha256": "f008963c1016ef15919b60b6f488d5613d76b143dccb8910b1cda1448243e4cb",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1024
     },
     {
       "dutyKey": "m8s",
@@ -1103,16 +1418,79 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m8s/scripts",
-      "sha256": "87b8adbb966879738f31e3d9865c8e56589c96002f8066fcdff533d2fc432453",
+      "sha256": "da1d06bcff34568ce7707781db85bc4ac981bc84bb1e08609e9940306f705401",
       "sourceId": "_official",
       "territoryId": 1263,
       "scriptDirectory": "duties/m8s/scripts",
       "files": [
         {
           "path": "duties/m8s/scripts/M8sEncounterScript.cs",
-          "sha256": "3580d13a104b78b2e2d3aad4bfb145d4141a19c3a310bdea12b8ac2beb86fa5d"
+          "sha256": "18187c033a6a72160bbeee77e450483550d11f732b8904fa7a539430325b486a"
         }
       ]
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "strategy",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m8s/strategies.json",
+      "sha256": "a9202001b287de87907f6e9c3b2990c14a516c243956c3e95e82321c61743986",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle"
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "strategy",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m8s/strategies.json",
+      "sha256": "a9202001b287de87907f6e9c3b2990c14a516c243956c3e95e82321c61743986",
+      "sourceId": "_official",
+      "strategyId": "default"
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "strategy",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m8s/strategies.json",
+      "sha256": "a9202001b287de87907f6e9c3b2990c14a516c243956c3e95e82321c61743986",
+      "sourceId": "_official",
+      "strategyId": "game8"
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "waymark",
+      "variant": "cn_moogle",
+      "root": "bundle",
+      "path": "duties/m8s/waymarks.json",
+      "sha256": "db0d079021dadb2c435b51a7c0ad18a205ad48f0e6ec26c2720548e054315385",
+      "sourceId": "_official",
+      "strategyId": "cn_moogle",
+      "mapId": 1026
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "waymark",
+      "variant": "default",
+      "root": "bundle",
+      "path": "duties/m8s/waymarks.json",
+      "sha256": "db0d079021dadb2c435b51a7c0ad18a205ad48f0e6ec26c2720548e054315385",
+      "sourceId": "_official",
+      "strategyId": "default",
+      "mapId": 1026
+    },
+    {
+      "dutyKey": "m8s",
+      "role": "waymark",
+      "variant": "game8",
+      "root": "bundle",
+      "path": "duties/m8s/waymarks.json",
+      "sha256": "db0d079021dadb2c435b51a7c0ad18a205ad48f0e6ec26c2720548e054315385",
+      "sourceId": "_official",
+      "strategyId": "game8",
+      "mapId": 1026
     },
     {
       "dutyKey": "pilgrimstraverse",
