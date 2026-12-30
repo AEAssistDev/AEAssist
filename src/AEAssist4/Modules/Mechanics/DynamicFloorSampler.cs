@@ -181,9 +181,12 @@ public sealed class DynamicFloorSampler
         var isBoundedRampBlocked = !arena.IsUnbounded
             && (underfootCell != DynamicFloorCellState.Walkable
                 || (_grid.HasData && _grid.WalkableCellCount == 0));
+        var isUnboundedRampBlocked = arena.IsUnbounded && !_anchoredToBoundedArena
+            && underfootCell != DynamicFloorCellState.Walkable
+            && MathF.Abs(elevationDelta) >= 0.5f;
         // Above the old probe ceiling, even a walkable cell on unbounded ramps or a blocked/empty bounded arena can belong to a stale lower reference plane.
         var verifyRampUnderfoot = _hasReferenceY && !crossedElevationThreshold
-            && elevationDelta > FloorProbeUpYalms
+            && (elevationDelta > FloorProbeUpYalms || isUnboundedRampBlocked)
             && ((arena.IsUnbounded && !_anchoredToBoundedArena) || isBoundedRampBlocked)
             && frame.Player.IsDead == false && frame.Encounter.IsBetweenAreas != true
             && hasPlayerCell;
@@ -198,15 +201,20 @@ public sealed class DynamicFloorSampler
                 rampRaysIssued = verifyRampUnderfoot ? 1 : 0;
                 if (_collision.TryProbeFloor(playerXZ, playerPos3D.Y, out var groundedHit,
                         probeUpYalms: verifyRampUnderfoot ? 0.05f : FloorProbeUpYalms,
-                        maxDropYalms: verifyRampUnderfoot ? 0.2f : ElevationResetDeltaYalms)
-                    && (verifyRampUnderfoot
-                        ? (groundedHit.Point.Y - _referenceY > FloorProbeUpYalms
-                           && MathF.Abs(playerPos3D.Y - groundedHit.Point.Y) <= 0.2f)
-                        : MathF.Abs(groundedHit.Point.Y - _referenceY) > ElevationResetDeltaYalms))
+                        maxDropYalms: verifyRampUnderfoot ? 0.2f : ElevationResetDeltaYalms))
                 {
-                    Reset();
-                    _hasReferenceY = true;
-                    _referenceY = groundedHit.Point.Y;
+                    var rampGroundConfirmed = elevationDelta > FloorProbeUpYalms
+                        ? groundedHit.Point.Y - _referenceY > FloorProbeUpYalms
+                        : MathF.Abs(groundedHit.Point.Y - _referenceY) >= 0.5f;
+                    var shouldReanchor = verifyRampUnderfoot
+                        ? (rampGroundConfirmed && MathF.Abs(playerPos3D.Y - groundedHit.Point.Y) <= 0.2f)
+                        : MathF.Abs(groundedHit.Point.Y - _referenceY) > ElevationResetDeltaYalms;
+                    if (shouldReanchor)
+                    {
+                        Reset();
+                        _hasReferenceY = true;
+                        _referenceY = groundedHit.Point.Y;
+                    }
                 }
             }
         }
