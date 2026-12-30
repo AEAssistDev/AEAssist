@@ -70,6 +70,56 @@ public sealed class DailyRoutinesCutsceneTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void DisabledOrMissingModuleEndsLeaseWithoutTouchingLaterManualActivation(bool? enabled)
+    {
+        using var control = CreateControl();
+        control.SetAutoCutsceneSkipModuleLease(true);
+        _enabled = enabled;
+        control.SetAutoCutsceneSkipModuleLease(false);
+        _enabled = true;
+        for (var i = 0; i < 300; i++)
+            control.SetAutoCutsceneSkipModuleLease(false);
+
+        Assert.Single(_changes);
+        Assert.Equal(2, _scans);
+        Assert.Equal(2, _queries);
+    }
+
+    [Fact]
+    public void PersistentFailureStopsAfterThreeRetriesAndLeavesNextLeaseUsable()
+    {
+        _unloadFailures = int.MaxValue;
+        using var control = CreateControl();
+        control.SetAutoCutsceneSkipModuleLease(true);
+        for (var i = 0; i < 600; i++)
+            control.SetAutoCutsceneSkipModuleLease(false);
+
+        Assert.Equal(5, _changes.Count); // 一次加载、一次卸载和三次重试。
+        Assert.Equal(5, _scans);
+        _enabled = false;
+        _unloadFailures = 0;
+        control.SetAutoCutsceneSkipModuleLease(true);
+        control.SetAutoCutsceneSkipModuleLease(false);
+        Assert.Equal(7, _changes.Count);
+        Assert.False(_enabled);
+    }
+
+    [Fact]
+    public void ResumeDuringBackoffAllowsImmediateReleaseWithoutReloading()
+    {
+        _unloadFailures = 1;
+        using var control = CreateControl();
+        control.SetAutoCutsceneSkipModuleLease(true);
+        control.SetAutoCutsceneSkipModuleLease(false);
+        control.SetAutoCutsceneSkipModuleLease(true);
+        control.SetAutoCutsceneSkipModuleLease(false);
+        Assert.Equal(3, _changes.Count);
+        Assert.False(_enabled);
+    }
+
+    [Theory]
     [InlineData(false, false, false, 0)]
     [InlineData(true, null, false, 0)]
     [InlineData(true, false, true, 0)]
@@ -110,6 +160,8 @@ public sealed class DailyRoutinesCutsceneTests
                 "DailyRoutines.LoadModule" => Gate<ICallGateSubscriber<string, bool, bool>>(a =>
                 {
                     _changes.Add(a);
+                    if (_acceptLoad)
+                        _enabled = true;
                     return _acceptLoad;
                 }),
                 "DailyRoutines.UnloadModule" => Gate<ICallGateSubscriber<string, bool, bool, bool>>(a =>
@@ -120,6 +172,7 @@ public sealed class DailyRoutinesCutsceneTests
                         _unloadFailures--;
                         return false;
                     }
+                    _enabled = false;
                     return true;
                 }),
                 _ => throw new InvalidOperationException()

@@ -29,6 +29,8 @@ internal sealed unsafe class MemApiDutyControl(
     private const string DailyRoutinesInternalName = "DailyRoutines";
     // Daily Routines ModuleIDs.AutoCutsceneSkip for the installed module build.
     private const string AutoCutsceneSkipModuleName = "m_166f835b";
+    private const int RestoreRetryDelayFrames = 60;
+    private const int MaxRestoreRetries = 3;
     private const int EquippedRepairInventoryIndex = 7;
     private const int MaxItemCondition = 30_000;
     private const int ConditionPerPercent = 300;
@@ -53,6 +55,7 @@ internal sealed unsafe class MemApiDutyControl(
     private bool _cutsceneSkipRequested;
     private bool _ownsAutoCutsceneSkipModule;
     private int _cutsceneSkipRestoreRetryFrames;
+    private int _restoreRetriesRemaining;
     private bool _disposed;
 
     /// <inheritdoc />
@@ -68,19 +71,35 @@ internal sealed unsafe class MemApiDutyControl(
                 return;
 
             _cutsceneSkipRequested = true;
-            TryEnableAutoCutsceneSkip();
+            _cutsceneSkipRestoreRetryFrames = 0;
+            _restoreRetriesRemaining = MaxRestoreRetries;
+            // 退避期间恢复运行时沿用原租约，不重复加载。
+            if (!_ownsAutoCutsceneSkipModule)
+                TryEnableAutoCutsceneSkip();
             return;
         }
 
         _cutsceneSkipRequested = false;
-        if (!_ownsAutoCutsceneSkipModule || _cutsceneSkipRestoreRetryFrames > 0)
+        if (!_ownsAutoCutsceneSkipModule)
+            return;
+        if (_cutsceneSkipRestoreRetryFrames > 0)
         {
-            if (_cutsceneSkipRestoreRetryFrames > 0)
-                _cutsceneSkipRestoreRetryFrames--;
+            _cutsceneSkipRestoreRetryFrames--;
             return;
         }
 
-        TryRestoreAutoCutsceneSkip();
+        if (TryRestoreAutoCutsceneSkip())
+            _ownsAutoCutsceneSkipModule = false;
+        else if (_restoreRetriesRemaining > 0)
+        {
+            _restoreRetriesRemaining--;
+            _cutsceneSkipRestoreRetryFrames = RestoreRetryDelayFrames;
+        }
+        else
+        {
+            _ownsAutoCutsceneSkipModule = false;
+            CoreLogger.Warning("[DutyFlow] DR AutoCutsceneSkip restore retries exhausted. Check the module state in Daily Routines.");
+        }
     }
 
     private void TryEnableAutoCutsceneSkip()
@@ -131,45 +150,38 @@ internal sealed unsafe class MemApiDutyControl(
         {
             if (!pluginInterface.InstalledPlugins.Any(static p => p.IsLoaded
                 && string.Equals(p.InternalName, DailyRoutinesInternalName, StringComparison.OrdinalIgnoreCase)))
-            {
-                _ownsAutoCutsceneSkipModule = false;
                 return true;
-            }
+
+            // 每次重试前重新确认。查询通道缺失可重试，模块已关闭或不存在则结束租约。
+            var query = pluginInterface.GetIpcSubscriber<string, bool?>("DailyRoutines.IsModuleEnabled");
+            if (!query.HasFunction)
+                return false;
+            if (query.InvokeFunc(AutoCutsceneSkipModuleName) is not true)
+                return true;
 
             var unload = pluginInterface.GetIpcSubscriber<string, bool, bool, bool>("DailyRoutines.UnloadModule");
             if (!unload.HasFunction || !unload.InvokeFunc(AutoCutsceneSkipModuleName, false, false))
-            {
-                _cutsceneSkipRestoreRetryFrames = 60;
-                CoreLogger.Warning("[DutyFlow] DR AutoCutsceneSkip restore request failed; will retry.");
                 return false;
-            }
 
-            _ownsAutoCutsceneSkipModule = false;
-            _cutsceneSkipRestoreRetryFrames = 0;
             CoreLogger.Info("[DutyFlow] Requested DR AutoCutsceneSkip restore.");
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _cutsceneSkipRestoreRetryFrames = 60;
-            CoreLogger.Warning($"[DutyFlow] DR AutoCutsceneSkip restore IPC failed; will retry: {ex.GetType().Name}");
+            // 由调用方统一限制重试次数并在最终失败时告警。
             return false;
         }
     }
 
     public void Dispose()
     {
-        if (!_ownsAutoCutsceneSkipModule)
-        {
-            _cutsceneSkipRequested = false;
-            _disposed = true;
+        if (_disposed)
             return;
-        }
 
-        // Dispose 不等待逐帧退避。失败时保留 ownership，Dispose 幂等状态允许容器再次尝试。
-        _cutsceneSkipRestoreRetryFrames = 0;
-        _cutsceneSkipRequested = false;
-        _disposed = TryRestoreAutoCutsceneSkip();
+        _disposed = true;
+        if (_ownsAutoCutsceneSkipModule && !TryRestoreAutoCutsceneSkip())
+            CoreLogger.Warning("[DutyFlow] Could not restore DR AutoCutsceneSkip on shutdown. Check the module state in Daily Routines.");
+        _ownsAutoCutsceneSkipModule = false;
     }
 
     private struct DawnSelectState
