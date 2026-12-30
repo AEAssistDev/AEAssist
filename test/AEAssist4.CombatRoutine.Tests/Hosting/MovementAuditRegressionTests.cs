@@ -906,6 +906,89 @@ public sealed class MovementAuditRegressionTests
         }
     }
 
+    // 寻因星晶镜 pull_4：脱战后停在下坡，求解器仍在每帧返回同一个微调目标。
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    [InlineData(false, false, "unknown floor")]
+    [InlineData(false, false, "blocked corridor")]
+    [InlineData(false, false, "wall")]
+    public void AitiascopeIdleSlopePlanYieldsToVerifiedDutyRoute(bool floorWalkable, bool corridorWalkable, string? obstruction)
+    {
+        var player = new Vector3(30.85f, 180.31f, 432.52f);
+        var xz = new Vector2(player.X, player.Z);
+        var next = new Vector2(31.767454f, 433.06128f);
+        var destination = new Vector3(40.437f, 176.108f, 455.24f);
+
+        // 现场只有地格总数，分开覆盖脚下采样的几种组合及邻格落点缺少通行证据的情况。
+        var floor = new DynamicFloorGrid();
+        floor.SetAnchorCenteredAt(xz, player.Y);
+        Assert.True(floor.SetCellState(xz, floorWalkable ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked, player.Y));
+        if (obstruction != "unknown floor")
+            Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, player.Y));
+        if (obstruction == "wall")
+        {
+            Assert.True(floor.TryWorldToCell(xz, out var px, out var pz));
+            Assert.True(floor.TryWorldToCell(next, out var nx, out var nz));
+            Assert.True(floor.SetBarrierBetween(px, pz, nx, nz, blocked: true));
+        }
+        floor.RecomputeConnectivity(xz, isArenaUnbounded: true);
+        var corridor = new RollingWalkablePatch();
+        corridor.UpdateAnchor(player, sessionEpoch: 1);
+        Assert.True(corridor.ApplyProbeResult(xz, isWalkable: corridorWalkable));
+        Assert.True(corridor.ApplyProbeResult(next, isWalkable: obstruction != "blocked corridor"));
+        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridor, floor);
+        Assert.Equal(obstruction != "unknown floor", floor.ContainsConfirmedReachableWalkable(next, isArenaUnbounded: true));
+        Assert.Equal(obstruction != "wall", floor.IsSegmentClearOfWalls(xz, next));
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { PositionYalms = player, Job = JobId.Ninja, Role = JobRole.MeleeDps });
+        var movement = new MockMemApiMovement(world);
+        var nav = new TrackingAsyncNavStub();
+        var controller = new MacroNavexController(nav);
+        var arbiter = new MovementArbiter(movement, nav, controller);
+        var objective = new CombatObjectiveFrameOutput { PlayerState = new SolverPlayerState { Position = xz } };
+        var solve = new TacticalSolveFrameOutput
+        {
+            Domain = domain,
+            Result = new SolverResult
+            {
+                Tier = SolveTier.L0Analytic, PlanNeedsMove = true, NeedsMove = true,
+                NextWaypoint = next, TargetPoint = next
+            }
+        };
+        var bend = new Vector3(32f, 179f, 435f);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var perception = new PerceptionFrameSnapshot
+            {
+                IsFrameExecutable = true, PlayerPos3D = player, PlayerXZ = xz, NowSec = frame * 0.2f
+            };
+            var micro = WalkAndFacingArbiterSystem.BuildMicroRequest(
+                perception, objective, solve, domain, [], [], LatencyBudgetModel.Default, default, default,
+                controlMove: true, takeoverActive: false, hasActiveHazardOrBranch: false, hasActiveBranchMask: false,
+                mobilityRequestedPreFacing: false, holdPositionForPreFacing: false, effectiveLockedFacingRad: null,
+                safetyMarginYalms: 0.25f);
+            var macro = new MacroMovementRequest(true, destination) { BypassNavmesh = frame == 0 };
+            if (frame == 2 && obstruction is null)
+                nav.CompletePlan(controller.ActivePlanId, [bend, destination]);
+            var decision = arbiter.Update(player, in micro, in macro, perception.NowSec);
+            if (obstruction is not null)
+            {
+                Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.GetMacroFeedback().BlockKind);
+                Assert.False(decision.LocalMovementActive);
+                Assert.Equal(0, nav.PlanCreateCount);
+                continue;
+            }
+            Assert.NotEqual(MovementMacroBlockKind.ExternalPreemption, arbiter.GetMacroFeedback().BlockKind);
+            Assert.True(micro.RequiresVerifiedPath);
+            Assert.Equal(frame == 2, decision.LocalMovementActive);
+        }
+        if (obstruction is null)
+            Assert.Equal(bend, movement.DesiredDestination);
+    }
+
     [Fact]
     public void SmallTargetDriftDoesNotBypassVerifiedPathFailureBackoff()
     {

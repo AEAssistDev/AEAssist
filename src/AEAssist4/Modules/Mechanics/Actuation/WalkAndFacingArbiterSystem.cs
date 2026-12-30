@@ -322,12 +322,12 @@ internal static class WalkAndFacingArbiterSystem
                     nowSec,
                     safetyMarginYalms + solveOut.EffectiveExtraClearanceYalms + 1.5f)))
         {
-            // 仅脚下采样不通过时，约束后续路径来源，不能虚报危险或持续占用移动。
+            // 脱战后残留的地面修正计划不能逐帧续期 MicroHoldClear，只允许沿核验过的路径继续。
             if (result.PlanNeedsMove && perception.IsFrameExecutable && !perception.InCombat
                 && !hasActiveHazardOrBranch && !hasActiveBranchMask && activeHazards.IsEmpty
                 && forbiddenArcs.IsEmpty && !effectiveLockedFacingRad.HasValue && !mobilityRequestedPreFacing
-                && !reqNeedStop && IsIdleCorridorFloorConflict(in domain, playerXZ, nowSec)
-                && !HasMovementConstraint(in objective, in solveOut, in gate, in actuationOut))
+                && !reqNeedStop && !HasMovementConstraint(in objective, in solveOut, in gate, in actuationOut)
+                && CanYieldToVerifiedPath(in domain, in result, playerXZ, nowSec))
             {
                 return new MicroMovementRequest(
                     IsActive: false, HasActiveHazard: false, TargetPoint3D: playerPos3D,
@@ -381,10 +381,32 @@ internal static class WalkAndFacingArbiterSystem
             horizonSec: remaining + travel, snapshotCushionSec: exitMargin);
     }
 
-    private static bool IsIdleCorridorFloorConflict(in WalkableDomain domain, Vector2 playerXZ, float nowSec) =>
-        domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded
-        && domain.CorridorPatch is { } corridor && corridor.ContainsWalkable(playerXZ, nowSec)
-        && domain.FloorGrid is { HasData: true } floor && !floor.ContainsReachableWalkable(playerXZ, true);
+    private static bool CanYieldToVerifiedPath(
+        in WalkableDomain domain, in SolverResult result, Vector2 playerXZ, float nowSec)
+    {
+        if (!domain.Arena.IsUnbounded || !domain.LearnedDeathwall.IsUnbounded
+            || domain.CorridorPatch is not { } corridor || domain.FloorGrid is not { HasData: true } floor)
+            return false;
+
+        if (corridor.ContainsWalkable(playerXZ, nowSec) && !floor.ContainsReachableWalkable(playerXZ, true))
+            return true;
+
+        if (result.Tier != SolveTier.L0Analytic || !result.NeedsMove)
+            return false;
+
+        if (floor.ContainsConfirmedReachableWalkable(playerXZ, true))
+            return true;
+
+        // 两层都判脚下阻断时，只接受一格内、双重确认且无墙的脱困证据，不能把未知前沿当作落点。
+        var next = result.NextWaypoint;
+        var distanceSq = Vector2.DistanceSquared(playerXZ, next);
+        return floor.GetCellState(playerXZ) == DynamicFloorCellState.Blocked
+            && corridor.GetCellState(playerXZ) == WalkableCellState.Blocked
+            && distanceSq > 0f && distanceSq <= DynamicFloorGrid.CellSizeYalms * DynamicFloorGrid.CellSizeYalms
+            && corridor.GetCellState(next) == WalkableCellState.Walkable
+            && floor.ContainsConfirmedReachableWalkable(next, true)
+            && floor.IsSegmentClearOfTerrain(playerXZ, next, isArenaUnbounded: true, allowExitStartBlocked: true);
+    }
 
     // 脱战后仍存在的驻留价值区（如黑魔纹）本身不要求站定。强制目标、位移和施法约束仍优先。
     private static bool HasMovementConstraint(
