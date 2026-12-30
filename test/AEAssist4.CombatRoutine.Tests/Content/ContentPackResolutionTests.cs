@@ -89,7 +89,7 @@ public sealed class ContentPackResolutionTests
         var forecastFiles = Directory.Exists(roots.DutiesRoot)
             ? Directory.GetFiles(roots.DutiesRoot, "forecast.json", SearchOption.AllDirectories)
             : Array.Empty<string>();
-        Assert.Equal(1121 + forecastFiles.Length, entries.Count);
+        Assert.Equal(1157 + forecastFiles.Length, entries.Count);
         var counts = entries.GroupBy(e => e.Role).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(13, counts.GetValueOrDefault(ContentPackRoles.EncounterAxis));
         Assert.Equal(428, counts.GetValueOrDefault(ContentPackRoles.EncounterScript));
@@ -98,8 +98,8 @@ public sealed class ContentPackResolutionTests
         Assert.Equal(2, counts.GetValueOrDefault(ContentPackRoles.FlowScript));
         Assert.Equal(273, counts.GetValueOrDefault(ContentPackRoles.JobAxis));
         Assert.Equal(9, counts.GetValueOrDefault(ContentPackRoles.Static));
-        Assert.Equal(63, counts.GetValueOrDefault(ContentPackRoles.Strategy));
-        Assert.Equal(63, counts.GetValueOrDefault(ContentPackRoles.Waymark));
+        Assert.Equal(81, counts.GetValueOrDefault(ContentPackRoles.Strategy));
+        Assert.Equal(81, counts.GetValueOrDefault(ContentPackRoles.Waymark));
         Assert.Equal(forecastFiles.Length, counts.GetValueOrDefault(ContentPackRoles.Forecast));
 
         // 1576 份职业阶段脚本已全部折叠进 273 条 jobAxis.files[]，不再有独立 jobScript 角色。
@@ -139,7 +139,7 @@ public sealed class ContentPackResolutionTests
             Assert.Equal(64, entry.Sha256.Length);
         });
 
-        // 全量 1121 条目均能经解析入口复核路径/哈希并返回包内命中（removed_* 恒拒绝）。
+        // 全量 1157 条目均能经解析入口复核路径/哈希并返回包内命中（removed_* 恒拒绝）。
         foreach (var entry in entries)
         {
             if (ContentPackResolver.IsRemovedOverworldDutyKey(entry.DutyKey))

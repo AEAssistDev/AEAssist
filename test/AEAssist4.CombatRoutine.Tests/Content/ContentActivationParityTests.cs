@@ -305,7 +305,7 @@ public sealed class ContentActivationParityTests
         Assert.Null(byKey["deepdungeon_785"]["bmrCategory"]);
     }
 
-    // 4. 攻略/标点：Pack v2 仅保留 21 份活跃有效预设（24 份空脚手架已清理，Wave 1 新增 ex73/ex_mh，Wave 2 新增 m5s-m8s/ex71/ex72），与 manifest 绑定 1:1 闭合
+    // 4. 攻略/标点：Pack v2 仅保留 27 份活跃有效预设（24 份空脚手架已清理，Wave 1 新增 ex73/ex_mh，Wave 2 新增 m5s-m8s/ex71/ex72，Wave 3 新增 m1s-m4s/ex70a/ex70b），与 manifest 绑定 1:1 闭合
     [Fact]
     public void StrategyAndWaymarkPresetsStayUnmountedUnlessManifestBound()
     {
@@ -314,16 +314,16 @@ public sealed class ContentActivationParityTests
             .Where(e => e["strategiesFile"] is not null)
             .Select(e => Str(e, "dutyKey"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(21, boundFromManifest.Count);
-        var expectedBound = new[] { "dmad", "dsw2", "ex71", "ex72", "ex73", "ex74", "ex75", "ex_mh", "fru", "m10s", "m11s", "m12s", "m5s", "m6s", "m7s", "m8s", "m9s", "tea", "top", "ucob", "uwu" };
+        Assert.Equal(27, boundFromManifest.Count);
+        var expectedBound = new[] { "dmad", "dsw2", "ex70a", "ex70b", "ex71", "ex72", "ex73", "ex74", "ex75", "ex_mh", "fru", "m10s", "m11s", "m12s", "m1s", "m2s", "m3s", "m4s", "m5s", "m6s", "m7s", "m8s", "m9s", "tea", "top", "ucob", "uwu" };
         Assert.Equal(
             expectedBound.OrderBy(k => k, StringComparer.Ordinal),
             boundFromManifest.OrderBy(k => k, StringComparer.Ordinal));
 
         var strategyFiles = ContentAuditFixtures.Files("data/packs/_official/duties", "strategies.json", recursive: true);
         var waymarkFiles = ContentAuditFixtures.Files("data/packs/_official/duties", "waymarks.json", recursive: true);
-        Assert.Equal(21, strategyFiles.Length);
-        Assert.Equal(21, waymarkFiles.Length);
+        Assert.Equal(27, strategyFiles.Length);
+        Assert.Equal(27, waymarkFiles.Length);
 
         var strategyKeys = strategyFiles.Select(p => Path.GetFileName(Path.GetDirectoryName(p)!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var waymarkKeys = waymarkFiles.Select(p => Path.GetFileName(Path.GetDirectoryName(p)!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -379,9 +379,9 @@ public sealed class ContentActivationParityTests
 
         Assert.False(catalog.TryGetByDutyKey("m05sdancinggreen", out _));
 
-        // CombatReplay/Studio 工具侧：WaymarkLibrary 枚举全部 21 个活跃标点并兼容 dsr→dsw2 规范化。
+        // CombatReplay/Studio 工具侧：WaymarkLibrary 枚举全部 27 个活跃标点并兼容 dsr→dsw2 规范化。
         var library = new WaymarkLibrary(ContentAuditFixtures.RepoPath("data", "packs", "_official", "duties"));
-        Assert.Equal(21, library.Index.Encounters.Count);
+        Assert.Equal(27, library.Index.Encounters.Count);
         var dsw2Index = Assert.Single(library.Index.Encounters, e => string.Equals(e.EncounterKey, "dsw2", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(Dsw2CfcId, dsw2Index.MapId);
         Assert.Contains("dsr", dsw2Index.Aliases);
