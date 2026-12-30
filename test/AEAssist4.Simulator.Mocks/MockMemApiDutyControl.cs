@@ -9,6 +9,10 @@ namespace AEAssist4.Simulator.Mocks;
 /// </summary>
 public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiDutyControl
 {
+    public bool AutoCutsceneSkipModuleLease { get; private set; }
+
+    public void SetAutoCutsceneSkipModuleLease(bool active) => AutoCutsceneSkipModuleLease = active;
+
     /// <summary>模拟游戏表中已确认的练级迷宫编号。</summary>
     public HashSet<uint> LevelingDungeons { get; } = [];
 

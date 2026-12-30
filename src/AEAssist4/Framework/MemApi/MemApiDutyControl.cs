@@ -1,6 +1,8 @@
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -22,8 +24,12 @@ namespace AEAssist4.Framework.MemApi;
 internal sealed unsafe class MemApiDutyControl(
     ICondition condition,
     IPlayerState playerState,
-    IDataManager dataManager) : IMemApiDutyControl
+    IDataManager dataManager,
+    IDalamudPluginInterface pluginInterface) : IMemApiDutyControl
 {
+    private const string DailyRoutinesInternalName = "DailyRoutines";
+    // Daily Routines ModuleIDs.AutoCutsceneSkip for the installed module build.
+    private const string AutoCutsceneSkipModuleName = "m_166f835b";
     private const int EquippedRepairInventoryIndex = 7;
     private const int MaxItemCondition = 30_000;
     private const int ConditionPerPercent = 300;
@@ -44,6 +50,89 @@ internal sealed unsafe class MemApiDutyControl(
     private DawnSelectState _trustSelectState;
     private DawnSelectState _storySelectState;
     private StoryQueueRetry _storyRetry;
+    private ICallGateSubscriber<string, bool?>? _isDailyRoutinesModuleEnabled;
+    private ICallGateSubscriber<string, bool, bool>? _loadDailyRoutinesModule;
+    private ICallGateSubscriber<string, bool, bool, bool>? _unloadDailyRoutinesModule;
+    private bool _ownsAutoCutsceneSkipModule;
+
+    /// <inheritdoc />
+    public void SetAutoCutsceneSkipModuleLease(bool active)
+    {
+        if (!active)
+        {
+            if (_ownsAutoCutsceneSkipModule && IsDailyRoutinesLoaded())
+                InvokeUnloadAutoCutsceneSkip();
+            _ownsAutoCutsceneSkipModule = false;
+            return;
+        }
+
+        if (_ownsAutoCutsceneSkipModule || !IsDailyRoutinesLoaded())
+            return;
+
+        if (InvokeIsAutoCutsceneSkipEnabled() is false && InvokeLoadAutoCutsceneSkip())
+            _ownsAutoCutsceneSkipModule = true;
+    }
+
+    private bool IsDailyRoutinesLoaded()
+    {
+        try
+        {
+            foreach (var plugin in pluginInterface.InstalledPlugins)
+            {
+                if (plugin.IsLoaded && string.Equals(plugin.InternalName, DailyRoutinesInternalName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch (Exception)
+        {
+            // Optional IPC must remain inert when the plugin list is unavailable.
+        }
+
+        return false;
+    }
+
+    private bool? InvokeIsAutoCutsceneSkipEnabled()
+    {
+        try
+        {
+            _isDailyRoutinesModuleEnabled ??= pluginInterface.GetIpcSubscriber<string, bool?>("DailyRoutines.IsModuleEnabled");
+            return _isDailyRoutinesModuleEnabled.HasFunction
+                ? _isDailyRoutinesModuleEnabled.InvokeFunc(AutoCutsceneSkipModuleName)
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private bool InvokeLoadAutoCutsceneSkip()
+    {
+        try
+        {
+            _loadDailyRoutinesModule ??= pluginInterface.GetIpcSubscriber<string, bool, bool>("DailyRoutines.LoadModule");
+            return _loadDailyRoutinesModule.HasFunction
+                && _loadDailyRoutinesModule.InvokeFunc(AutoCutsceneSkipModuleName, false);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void InvokeUnloadAutoCutsceneSkip()
+    {
+        try
+        {
+            _unloadDailyRoutinesModule ??= pluginInterface.GetIpcSubscriber<string, bool, bool, bool>("DailyRoutines.UnloadModule");
+            if (_unloadDailyRoutinesModule.HasFunction)
+                _unloadDailyRoutinesModule.InvokeFunc(AutoCutsceneSkipModuleName, false, false);
+        }
+        catch (Exception)
+        {
+            // Best-effort restore when the optional plugin is unloading.
+        }
+    }
 
     private struct DawnSelectState
     {

@@ -86,6 +86,25 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
     }
 
+    [Theory]
+    [InlineData(1043u)]
+    [InlineData(1044u)]
+    [InlineData(1048u)]
+    public void LongCutsceneDutiesAcquireAndReleaseAutoSkipModuleLease(uint territoryId)
+    {
+        _world.SetHeader(territoryId, 1);
+        _world.SetEncounter(default(EncounterSnapshot) with
+        {
+            InCombat = false, IsPvp = false, DutyState = DutyState.InProgress
+        });
+        Frame();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+
+        Outside();
+        Frame();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+    }
+
     [Fact]
     public void OneFullRunSurvivesAWipeAndStopsAfterTheDefaultSingleClear()
     {

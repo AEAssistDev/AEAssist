@@ -39,6 +39,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     private const float NavFailLogThrottleSec = 15f;
     private const float SprintAttemptThrottleSec = 1.0f;
     private const int MaxConsecutiveMissedFrames = 3;
+    private const uint CastrumMeridianumTerritoryId = 1043u;
+    private const uint PraetoriumTerritoryId = 1044u;
+    private const uint PortaDecumanaTerritoryId = 1048u;
     private const uint DungeonShortcutDataId = 2000700u;
 
     private readonly Configuration _configuration;
@@ -1133,11 +1136,16 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     {
         if (_disposed)
         {
+            _dutyControl.SetAutoCutsceneSkipModuleLease(false);
             ClearPublishedOutputs();
             return;
         }
 
         PumpPendingPreviewFlows();
+        var territoryId = _duty.GetCurrentTerritoryId();
+        _dutyControl.SetAutoCutsceneSkipModuleLease(
+            _duty.IsBoundByDuty()
+            && territoryId is CastrumMeridianumTerritoryId or PraetoriumTerritoryId or PortaDecumanaTerritoryId);
 
         var recording = _recorder is { IsRecording: true };
         var enabled = _configuration.DutyFlow.Enabled && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
@@ -1499,6 +1507,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             return;
 
         _disposed = true;
+        _dutyControl.SetAutoCutsceneSkipModuleLease(false);
         if (_repositoryService is not null)
             _repositoryService.RepositoriesChanged -= NotifyRepositoriesChanged;
         if (_contentPackRuntime is not null)
