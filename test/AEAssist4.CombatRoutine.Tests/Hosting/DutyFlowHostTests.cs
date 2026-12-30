@@ -310,6 +310,20 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void EnteringDutyWhileRepairIsOpeningCancelsPendingRequest()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.SelfDarkMatter;
+        _control.Durability = new EquipmentDurabilitySummary(10, 14, 1, false);
+        _control.DelaySelfRepair = true;
+        _duty.StartCycle();
+        RunUntil(() => _control.SelfRepairPending, "self repair");
+        Inside(started: false);
+        RunUntil(DutyCycleState.RunningDuty);
+        Assert.False(_control.SelfRepairPending);
+        Assert.Equal(0, _control.SelfRepairCount);
+    }
+
+    [Fact]
     public void LongPauseSuspendsPendingRepairWithoutResubmitting()
     {
         _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.SelfDarkMatter;
@@ -511,6 +525,24 @@ public sealed class DutyFlowHostTests : IDisposable
 
         Assert.Equal(1, returning.ConfirmedCount);
         Assert.InRange(_world.Player.PositionYalms.X, -5f, 5f);
+    }
+
+    [Theory]
+    [InlineData(27960u, 49u)]
+    [InlineData(14948u, 1080u)]
+    public void OptionalConsumablesUseSimulatedCombatFrame(uint item, uint buff)
+    {
+        _world.Declare(SimulatedActionSpec.Item(item, recastMs: 5000f, animationLockMs: 600f) with
+        {
+            AppliedStatuses = [new SimulatedAppliedStatus(buff, 1800000L, Side: SimulatedStatusSide.Self)]
+        });
+        var options = _configuration.DutyFlow.GetActiveRunPlan().LoopOptions;
+        if (item == DutyLoopOptions.BattleManual) options.ManualPhases = DutyLoopPhase.Before;
+        else options.PotionPhases = DutyLoopPhase.Before;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Equal(item, _world.LastActionId);
+        Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), s => s.StatusId == buff);
     }
 
     [Fact]

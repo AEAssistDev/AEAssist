@@ -555,7 +555,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         ReleaseExternalCombatControls();
         if (_cycle.State == DutyCycleState.Error)
         {
-            CoreLogger.Warning($"[DutyFlow] PauseCycle: {_cycle.ErrorDetail}");
+            FinishMaintenanceError();
             return;
         }
         PushTrace(DutyFlowTraceEventKind.Pause, "Paused");
@@ -577,7 +577,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         current.CooldownBetweenRunsSec = latest.CooldownBetweenRunsSec;
         _cycle.UpdatePlan(current);
         if (_cycle.State == DutyCycleState.Error)
+        {
+            FinishMaintenanceError();
             return;
+        }
         var flowCtx = BuildFlowContext(_clock.ElapsedMs / 1000f, _dutyControl.IsInCutscene(), includeActors: false);
         _cycle.Resume(in flowCtx);
         _dutyControl.SetSelfRepairPaused(false);
@@ -710,6 +713,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         if (_running && _cycle.State == DutyCycleState.Error)
         {
             feedback = _lastReloadFeedback = _cycle.ErrorDetail;
+            FinishMaintenanceError();
             return false;
         }
 
@@ -1404,8 +1408,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             Consumables = new DutyConsumableSnapshot(
                 HasFoodBuff: world.FoodRemainingSec is not null,
                 FoodRemainingSec: world.FoodRemainingSec ?? 0f,
-                HasSpiritbondBuff: false,
-                HasCompanyExpBuff: false),
+                HasSpiritbondBuff: world.HasSpiritbondBuff,
+                HasCompanyExpBuff: world.HasCompanyExpBuff),
             IsDutyPanelOpen = true
         });
 
@@ -1414,6 +1418,9 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             (previousPhase != _cycle.LoopPhase || previousStep != _cycle.MaintenanceStep))
             CoreLogger.Info($"[DutyFlow] Maintenance {_cycle.LoopPhase} · {_cycle.MaintenanceStep?.ToString() ?? "Inventory"}");
 
+        if (_dutyControl.SelfRepairPending &&
+            (step.State != DutyCycleState.Preparing || step.PrepStatus.State != DutyPrepState.SelfRepairing))
+            _dutyControl.CancelSelfRepair();
         if (_dutyControl.RecommendedGearPending &&
             (step.State != DutyCycleState.Preparing || step.PrepStatus.State != DutyPrepState.EquippingRecommended))
             _dutyControl.CancelRecommendedGear();
@@ -1455,7 +1462,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         if (step.State is DutyCycleState.Finished or DutyCycleState.Error)
         {
             ClearPublishedOutputs();
-            FinishCycle(in step);
+            FinishCycle();
             return;
         }
 
@@ -1661,8 +1668,15 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             _repairCloseDeadlineSec = float.NegativeInfinity;
     }
 
+    private void FinishMaintenanceError()
+    {
+        ClearPublishedOutputs();
+        PushTrace(DutyFlowTraceEventKind.Error, _cycle.ErrorDetail);
+        FinishCycle();
+    }
+
     /// <summary>循环自行结束时关闭开关但保留最终状态与错误，供界面说明停止原因。</summary>
-    private void FinishCycle(in DutyCycleStepResult step)
+    private void FinishCycle()
     {
         _dutyControl.CancelRecommendedGear();
         _dutyControl.CancelSelfRepair();
@@ -1690,10 +1704,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _pendingRepoReloadAfterDuty = false;
         _dutyControl.RestoreQueueOptions();
         _catalog.Clear();
-        if (step.State == DutyCycleState.Error)
-            CoreLogger.Warning($"DutyFlow stopped: {step.ErrorDetail}");
+        if (_cycle.State == DutyCycleState.Error)
+            CoreLogger.Warning($"DutyFlow stopped: {_cycle.ErrorDetail}");
         else
-            CoreLogger.Info($"DutyFlow finished: runs={step.CompletedRuns}");
+            CoreLogger.Info($"DutyFlow finished: runs={_cycle.CompletedRuns}");
     }
 
     private void UpdateSessionTracking(bool inDuty, uint territoryId)

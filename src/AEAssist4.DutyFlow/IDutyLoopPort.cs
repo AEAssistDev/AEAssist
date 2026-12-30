@@ -21,11 +21,6 @@ public interface IDutyLoopPort
     bool CancelOnPause => false;
     bool TryRead(out DutyLoopSnapshot snapshot);
     bool TryCount(uint itemId, out int count) { count = 0; return false; }
-    bool TryReadBuffs(out bool spiritbond, out bool experience)
-    {
-        spiritbond = experience = false;
-        return false;
-    }
     DutyFlowPortResult Start(DutyLoopAction action, DutyLoopOptions options);
     DutyFlowPortResult Poll();
     void Cancel();

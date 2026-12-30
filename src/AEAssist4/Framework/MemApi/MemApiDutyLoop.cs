@@ -30,7 +30,7 @@ internal sealed unsafe class MemApiDutyLoop(
     public bool CancelOnPause => _stage is Stage.CrossSort or Stage.Inventory or Stage.Travel or Stage.AutoRetainer;
     private DutyLoopSnapshot _initial;
     private bool UnsafeState => conditions.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty,
-        ConditionFlag.BoundByDuty56, ConditionFlag.LoggingOut, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
+        ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95, ConditionFlag.LoggingOut, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
 
     public bool TryRead(out DutyLoopSnapshot snapshot)
     {
@@ -65,19 +65,6 @@ internal sealed unsafe class MemApiDutyLoop(
             for (var slot = 0; slot < bag->Size; slot++)
                 if (bag->Items[slot].ItemId == itemId)
                     count += bag->Items[slot].Quantity;
-        }
-        return true;
-    }
-
-    public bool TryReadBuffs(out bool spiritbond, out bool experience)
-    {
-        spiritbond = experience = false;
-        if (!player.IsLoaded || UnsafeState || objects.LocalPlayer is not { } local) return false;
-        foreach (var status in local.StatusList)
-        {
-            // 不覆盖已在生效的药效、军用指南或部队同类增益。
-            spiritbond |= status.StatusId is 49 or 1083 or 361;
-            experience |= status.StatusId is 1080 or 365;
         }
         return true;
     }

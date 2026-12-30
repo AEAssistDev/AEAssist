@@ -666,9 +666,7 @@ public sealed class DutyCycleLoopTests
             DutyItemLevelRequired = _ => _requiredLevel,
             IsDutyUnlocked = _ => _unlocked,
             ResolveCandidateFlow = spec => spec.SourceId == "custom" ? _candidate : null,
-            Consumables = _ports.Events.Contains("consumable")
-                ? new DutyConsumableSnapshot(true, 1800, false, false)
-                : default,
+            Consumables = new DutyConsumableSnapshot(_ports.Events.Contains("consumable"), 1800, _ports.Buffs, _ports.Buffs),
             FlowContext = new DutyFlowContext
             {
                 NowSec = _now, InDuty = inside, IsDutyStarted = inside && !over, IsDutyOver = over,
@@ -694,11 +692,6 @@ public sealed class DutyCycleLoopTests
         {
             count = Count;
             return Readable && itemId == 49240;
-        }
-        public bool TryReadBuffs(out bool spiritbond, out bool experience)
-        {
-            spiritbond = experience = Buffs;
-            return true;
         }
 
         public bool TryRead(out DutyLoopSnapshot snapshot)

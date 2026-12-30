@@ -42,6 +42,19 @@ public sealed class DutyLoopHostTests
     }
 
     [Fact]
+    public void DisabledRepairDoesNotDisplayOrReenableStalePhases()
+    {
+        var plan = new DutyRunPlan { RepairMode = DutyRepairMode.Disabled };
+        Assert.Equal(DutyLoopPhase.None, DutyFlowModule.EffectiveRepairPhases(plan));
+        DutyFlowModule.SetRepairPhases(plan, DutyLoopPhase.After);
+        Assert.Equal(DutyRepairMode.SelfThenNpc, plan.RepairMode);
+        Assert.Equal(DutyLoopPhase.After, DutyFlowModule.EffectiveRepairPhases(plan));
+        plan.RepairMode = DutyRepairMode.SelfDarkMatter;
+        DutyFlowModule.SetRepairPhases(plan, DutyLoopPhase.Before);
+        Assert.Equal(DutyRepairMode.SelfDarkMatter, plan.RepairMode);
+    }
+
+    [Fact]
     public void RepairDeadlineOnlyCountsUnpausedTime()
     {
         var timer = new MemApiDutyControl.SelfRepairTimer();

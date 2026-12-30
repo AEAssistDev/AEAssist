@@ -19,14 +19,6 @@ internal sealed class DutyLoopMaintenance(IDutyLoopPort? port)
         return port != null && port.TryCount(id, out count);
     }
 
-    public DutyConsumableSnapshot WithBuffs(DutyConsumableSnapshot current)
-    {
-        if (port != null && port.TryReadBuffs(out var spiritbond, out var experience))
-            return current with { HasSpiritbondBuff = spiritbond, HasCompanyExpBuff = experience };
-        // 读不到状态时不覆盖现有增益。
-        return current with { HasSpiritbondBuff = true, HasCompanyExpBuff = true };
-    }
-
     public void Begin(DutyLoopPhase phase, DutyLoopOptions options)
     {
         Reset();

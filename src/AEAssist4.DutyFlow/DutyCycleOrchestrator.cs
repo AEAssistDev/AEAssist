@@ -1061,8 +1061,7 @@ public sealed class DutyCycleOrchestrator
                     _itemLevelBeforeGear = null;
                 }
 
-                var consumables = _phasePrep.SpiritbondPotionItemId != 0 || _phasePrep.CompanyExpScrollItemId != 0
-                    ? _loop.WithBuffs(ctx.Consumables) : ctx.Consumables;
+                var consumables = ctx.Consumables;
                 _lastPrepStatus = _prepPlanner.Tick(in flowCtx, _phasePrep, in consumables);
                 if (_lastPrepStatus.State == DutyPrepState.Completed)
                 {

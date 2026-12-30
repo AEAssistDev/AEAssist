@@ -118,7 +118,10 @@ internal sealed partial class DutyFlowModule
             }
             UiTooltip.ForLast(App.Loc("dutyflow.loop.gear_hint"));
         }
-        options.RepairPhases = TogglePhase("dutyflow.loop.repair", options.RepairPhases, phase);
+        var repair = EffectiveRepairPhases(plan);
+        var nextRepair = TogglePhase("dutyflow.loop.repair", repair, phase);
+        if (repair != nextRepair)
+            SetRepairPhases(plan, nextRepair);
         if (phase != DutyLoopPhase.After)
         {
             if (plan.FoodItemId != 0)
@@ -202,17 +205,29 @@ internal sealed partial class DutyFlowModule
             UiBanner.Warning(App.Loc("dutyflow.loop.stop_item_hint")); // 物品和数量要同时填写
     }
 
+    internal static DutyLoopPhase EffectiveRepairPhases(DutyRunPlan plan)
+        => plan.RepairMode == DutyRepairMode.Disabled ? DutyLoopPhase.None : plan.LoopOptions.RepairPhases;
+
+    internal static void SetRepairPhases(DutyRunPlan plan, DutyLoopPhase phases)
+    {
+        plan.LoopOptions.RepairPhases = phases;
+        if (phases != DutyLoopPhase.None && plan.RepairMode == DutyRepairMode.Disabled)
+            plan.RepairMode = DutyRepairMode.SelfThenNpc;
+    }
+
     private void DrawLoopParameters(DutyRunPlan plan)
     {
         var options = plan.LoopOptions;
         UiText.Label(App.Loc("dutyflow.loop.shared"));
-        if (options.RepairPhases != DutyLoopPhase.None)
+        if (EffectiveRepairPhases(plan) != DutyLoopPhase.None)
         {
             var mode = (int)plan.RepairMode;
             UiText.Label(App.Loc("dutyflow.loop.repair"));
             if (SegmentedTabs.Draw("##df-repair-mode", _repairTabs, ref mode))
             {
                 plan.RepairMode = (DutyRepairMode)mode;
+                if (plan.RepairMode == DutyRepairMode.Disabled)
+                    SetRepairPhases(plan, DutyLoopPhase.None);
                 _changed = true;
             }
             if (mode != 0)
