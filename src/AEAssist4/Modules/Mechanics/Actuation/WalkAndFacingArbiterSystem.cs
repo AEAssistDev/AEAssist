@@ -391,19 +391,33 @@ internal static class WalkAndFacingArbiterSystem
         if (corridor.ContainsWalkable(playerXZ, nowSec) && !floor.ContainsReachableWalkable(playerXZ, true))
             return true;
 
-        if (result.Tier != SolveTier.L0Analytic || !result.NeedsMove)
+        // 冷启动可能先走精修或应急分支，不能要求已有 L0 安全目标。
+        if (!result.NeedsMove || result.Tier is not (SolveTier.L0Analytic or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable))
             return false;
 
         if (floor.ContainsConfirmedReachableWalkable(playerXZ, true))
             return true;
 
-        // 两层都判脚下阻断时，只接受一格内、双重确认且无墙的脱困证据，不能把未知前沿当作落点。
+        // 邻格中心到起点的距离可能超过一个格宽。按格判断，禁止跨越连续阻断格或切过墙角。
         var next = result.NextWaypoint;
-        var distanceSq = Vector2.DistanceSquared(playerXZ, next);
-        return floor.GetCellState(playerXZ) == DynamicFloorCellState.Blocked
-            && corridor.GetCellState(playerXZ) == WalkableCellState.Blocked
-            && distanceSq > 0f && distanceSq <= DynamicFloorGrid.CellSizeYalms * DynamicFloorGrid.CellSizeYalms
-            && corridor.GetCellState(next) == WalkableCellState.Walkable
+        if (!floor.TryWorldToCell(playerXZ, out var px, out var pz)
+            || !floor.TryWorldToCell(next, out var nx, out var nz)
+            || corridor.GetCellState(playerXZ) != WalkableCellState.Blocked
+            || Math.Abs(px - nx) > 1 || Math.Abs(pz - nz) > 1)
+            return false;
+
+        // 刚跨过动态格边界时，走廊格可能仍阻断。净空不足的可走格只采信同格内的安全落点。
+        var start = floor.GetCellState(px, pz);
+        if (start == DynamicFloorCellState.Unknown
+            || (start == DynamicFloorCellState.Walkable && (px != nx || pz != nz)))
+            return false;
+
+        if (px != nx && pz != nz
+            && (floor.GetCellState(px, nz) != DynamicFloorCellState.Walkable
+                || floor.GetCellState(nx, pz) != DynamicFloorCellState.Walkable))
+            return false;
+
+        return corridor.GetCellState(next) == WalkableCellState.Walkable
             && floor.ContainsConfirmedReachableWalkable(next, true)
             && floor.IsSegmentClearOfTerrain(playerXZ, next, isArenaUnbounded: true, allowExitStartBlocked: true);
     }

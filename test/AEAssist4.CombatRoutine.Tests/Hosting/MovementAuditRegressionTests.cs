@@ -914,9 +914,12 @@ public sealed class MovementAuditRegressionTests
     [InlineData(false, false, "unknown floor")]
     [InlineData(false, false, "blocked corridor")]
     [InlineData(false, false, "wall")]
-    public void AitiascopeIdleSlopePlanYieldsToVerifiedDutyRoute(bool floorWalkable, bool corridorWalkable, string? obstruction)
+    [InlineData(true, false, null, 31.25f)]
+    [InlineData(false, false, "unknown start")]
+    public void AitiascopeIdleSlopePlanYieldsToVerifiedDutyRoute(
+        bool floorWalkable, bool corridorWalkable, string? obstruction, float playerX = 30.85f)
     {
-        var player = new Vector3(30.85f, 180.31f, 432.52f);
+        var player = new Vector3(playerX, 180.31f, 432.52f);
         var xz = new Vector2(player.X, player.Z);
         var next = new Vector2(31.767454f, 433.06128f);
         var destination = new Vector3(40.437f, 176.108f, 455.24f);
@@ -924,7 +927,14 @@ public sealed class MovementAuditRegressionTests
         // 现场只有地格总数，分开覆盖脚下采样的几种组合及邻格落点缺少通行证据的情况。
         var floor = new DynamicFloorGrid();
         floor.SetAnchorCenteredAt(xz, player.Y);
-        Assert.True(floor.SetCellState(xz, floorWalkable ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked, player.Y));
+        if (obstruction != "unknown start")
+            Assert.True(floor.SetCellState(xz, floorWalkable ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked, player.Y));
+        if (playerX == 31.25f)
+        {
+            // 刚跨入动态地格，仍在 1.5 码走廊阻断格内，脚下净空不足但同格落点已安全。
+            Assert.True(floor.SetCellState(new Vector2(30.85f, xz.Y), DynamicFloorCellState.Blocked, player.Y));
+            Assert.False(floor.ContainsConfirmedReachableWalkable(xz, true));
+        }
         if (obstruction != "unknown floor")
             Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, player.Y));
         if (obstruction == "wall")
@@ -987,6 +997,53 @@ public sealed class MovementAuditRegressionTests
         }
         if (obstruction is null)
             Assert.Equal(bend, movement.DesiredDestination);
+    }
+
+    [Theory]
+    [InlineData(null, 1, 0, true)]
+    [InlineData(SolveTier.L2AnalyticRefined, 1, 0, true)]
+    [InlineData(SolveTier.Unavoidable, 1, 0, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 0, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 1, true)]
+    [InlineData(SolveTier.L0Analytic, 1, 1, false)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, false)]
+    public void IdleSlopeRecoveryChecksNeighborCellsAcrossSolverTiers(SolveTier? tier, int dx, int dz, bool canYield)
+    {
+        var xz = new Vector2(30.625f, 432.52f);
+        var pos = new Vector3(xz.X, 180.31f, xz.Y);
+        var next = new Vector2(xz.X, 433.125f) + new Vector2(dx, dz) * DynamicFloorGrid.CellSizeYalms;
+        var floor = new DynamicFloorGrid();
+        floor.SetAnchorCenteredAt(xz, pos.Y);
+        Assert.True(floor.SetCellState(xz, DynamicFloorCellState.Blocked, pos.Y));
+        Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, pos.Y));
+        if (dz != 0 || dx > 1)
+        {
+            var side = canYield ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked;
+            Assert.True(floor.SetCellState(new Vector2(31.875f, xz.Y), side, pos.Y));
+            if (dz != 0)
+                Assert.True(floor.SetCellState(new Vector2(xz.X, next.Y), side, pos.Y));
+        }
+        floor.RecomputeConnectivity(xz, isArenaUnbounded: true);
+        var corridor = new RollingWalkablePatch();
+        corridor.UpdateAnchor(pos, sessionEpoch: 1);
+        Assert.True(corridor.ApplyProbeResult(xz, isWalkable: false));
+        Assert.True(corridor.ApplyProbeResult(next, isWalkable: true));
+        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridor, floor);
+        var player = SolverPlayerState.Standing(xz, moveSpeedYalmsPerSec: 6f);
+        var result = tier.HasValue
+            ? new SolverResult { Tier = tier.Value, PlanNeedsMove = true, NeedsMove = true, NextWaypoint = next, TargetPoint = next }
+            : new HybridAvoidanceSolver().Solve(new SolverWorkspace(), domain, [], GoalSpec.None(), player, 0f, SolverConfig.Default);
+        Assert.True(result.PlanNeedsMove && result.NeedsMove, $"tier={result.Tier}, next={result.NextWaypoint}");
+        Assert.True(Vector2.Distance(xz, result.NextWaypoint) > DynamicFloorGrid.CellSizeYalms);
+        var micro = WalkAndFacingArbiterSystem.BuildMicroRequest(
+            new PerceptionFrameSnapshot { IsFrameExecutable = true, PlayerPos3D = pos, PlayerXZ = xz },
+            new CombatObjectiveFrameOutput { PlayerState = player },
+            new TacticalSolveFrameOutput { Domain = domain, Result = result }, domain, [], [], LatencyBudgetModel.Default,
+            default, default, controlMove: true, takeoverActive: false, hasActiveHazardOrBranch: false,
+            hasActiveBranchMask: false, mobilityRequestedPreFacing: false, holdPositionForPreFacing: false,
+            effectiveLockedFacingRad: null, safetyMarginYalms: 0.25f);
+        Assert.True(canYield == micro.RequiresVerifiedPath, $"tier={result.Tier}, next={result.NextWaypoint}, yield={micro.RequiresVerifiedPath}");
+        Assert.Equal(!canYield, micro.HoldPosition);
     }
 
     [Fact]
