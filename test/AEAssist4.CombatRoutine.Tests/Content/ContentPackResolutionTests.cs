@@ -89,10 +89,10 @@ public sealed class ContentPackResolutionTests
         var forecastFiles = Directory.Exists(roots.DutiesRoot)
             ? Directory.GetFiles(roots.DutiesRoot, "forecast.json", SearchOption.AllDirectories)
             : Array.Empty<string>();
-        Assert.Equal(1065 + forecastFiles.Length, entries.Count);
+        Assert.Equal(1073 + forecastFiles.Length, entries.Count);
         var counts = entries.GroupBy(e => e.Role).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(13, counts.GetValueOrDefault(ContentPackRoles.EncounterAxis));
-        Assert.Equal(420, counts.GetValueOrDefault(ContentPackRoles.EncounterScript));
+        Assert.Equal(428, counts.GetValueOrDefault(ContentPackRoles.EncounterScript));
         Assert.Equal(194, counts.GetValueOrDefault(ContentPackRoles.OverworldScript));
         Assert.Equal(76, counts.GetValueOrDefault(ContentPackRoles.Flow));
         Assert.Equal(2, counts.GetValueOrDefault(ContentPackRoles.FlowScript));
@@ -139,7 +139,7 @@ public sealed class ContentPackResolutionTests
             Assert.Equal(64, entry.Sha256.Length);
         });
 
-        // 全量 1065 条目均能经解析入口复核路径/哈希并返回包内命中（removed_* 恒拒绝）。
+        // 全量 1073 条目均能经解析入口复核路径/哈希并返回包内命中（removed_* 恒拒绝）。
         foreach (var entry in entries)
         {
             if (ContentPackResolver.IsRemovedOverworldDutyKey(entry.DutyKey))
