@@ -183,7 +183,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
         {
             for (var i = 0; i < count; i++)
             {
-                var hazStart = MathF.Max(world.NowSec, endSecs[i] - 0.35f);
+                var hazStart = MathF.Max(world.NowSec, endSecs[i] - 1.5f);
                 sink.SubmitHazard(HazardSpec.Circle(
                     carrierPos[i],
                     radius,
@@ -2752,17 +2752,22 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             private const uint SidFireVuln = 2937u;
             private const uint SidDarkVuln = 3323u;
 
+            private const float BaitSwitchHysteresisYalms = 2.0f;
+            private const float BaitLockBeforeResolveSec = 1.6f;
+
             private struct BaitCaster
             {
                 public ulong EntityId;
                 public Vector2 Origin;
                 public bool IsStack;
                 public float EndSec;
+                public ulong LockedTarget1;
+                public ulong LockedTarget2;
             }
 
             private readonly BaitCaster[] _firstBaits = new BaitCaster[4];
             private int _firstCount;
-            private readonly BaitCaster[] _secondBaits = new BaitCaster[4];
+            private readonly BaitCaster[] _secondBaits = new BaitCaster[8];
             private int _secondCount;
 
             private readonly ulong[] _coneCloneIds = new ulong[4];
@@ -2837,18 +2842,15 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     case AidTopTierSlamCast:
                     case AidMightyMagicCast:
                         var isStack = cast.ActionId == AidTopTierSlamCast;
-                        if (_firstCount < _firstBaits.Length)
+                        var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.7f) + (isStack ? 0.5f : 1.5f);
+                        var isWave2 = _secondCount > 0 || _numFireFirst > 0 || _numDarkFirst > 0;
+                        if (isWave2)
                         {
-                            _firstBaits[_firstCount++] = new BaitCaster
-                            {
-                                EntityId = caster.EntityId,
-                                Origin = caster.PosXZ,
-                                IsStack = isStack,
-                                EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f) + 1f
-                            };
+                            UpsertBait(_secondBaits, ref _secondCount, caster.EntityId, caster.PosXZ, isStack, endSec);
                         }
-                        if (_numFireFirst < 1 || _numDarkFirst < 2)
+                        else
                         {
+                            UpsertBait(_firstBaits, ref _firstCount, caster.EntityId, caster.PosXZ, isStack, endSec);
                             if (_elemCloneCount < _elemCloneIds.Length)
                             {
                                 _elemCloneIds[_elemCloneCount] = caster.EntityId;
@@ -2984,6 +2986,65 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 }
             }
 
+            private static void UpsertBait(BaitCaster[] arr, ref int count, ulong entityId, Vector2 origin, bool isStack, float endSec)
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    if (arr[i].EntityId == entityId)
+                    {
+                        arr[i].Origin = origin;
+                        arr[i].IsStack = isStack;
+                        arr[i].EndSec = endSec;
+                        return;
+                    }
+                }
+                if (count < arr.Length)
+                {
+                    arr[count++] = new BaitCaster
+                    {
+                        EntityId = entityId,
+                        Origin = origin,
+                        IsStack = isStack,
+                        EndSec = endSec
+                    };
+                }
+            }
+
+            private static bool ResolveBaitTarget(
+                in EncounterWorldView world,
+                Vector2 origin,
+                ulong excludeId,
+                ref ulong lockedId,
+                float remainingSec,
+                out EncounterActor target)
+            {
+                if (!TryFindClosestPartyMember(in world, origin, excludeId, farthest: false, out var closest))
+                {
+                    target = default;
+                    return false;
+                }
+
+                if (lockedId != 0UL && lockedId != excludeId && world.TryFindActor(lockedId, out var prev) && !prev.IsDead)
+                {
+                    if (remainingSec <= BaitLockBeforeResolveSec)
+                    {
+                        target = prev;
+                        return true;
+                    }
+                    var prevDist = Vector2.Distance(prev.PosXZ, origin);
+                    var closestDist = Vector2.Distance(closest.PosXZ, origin);
+                    if (closest.EntityId == lockedId || closestDist + BaitSwitchHysteresisYalms >= prevDist)
+                    {
+                        target = prev;
+                        return true;
+                    }
+                }
+
+                lockedId = closest.EntityId;
+                target = closest;
+                return true;
+            }
+
             private void EmitBaitList(in EncounterWorldView world, IMechanicSink sink, BaitCaster[] baits, int count, bool checkVuln)
             {
                 Span<ulong> stackIds = stackalloc ulong[8];
@@ -2997,12 +3058,13 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
 
                 for (var i = 0; i < count; i++)
                 {
-                    ref readonly var b = ref baits[i];
+                    ref var b = ref baits[i];
                     if (world.NowSec > b.EndSec + 0.5f)
                         continue;
                     var origin = world.TryFindActor(b.EntityId, out var c) ? c.PosXZ : b.Origin;
                     var end = MathF.Max(b.EndSec, world.NowSec + 0.3f);
-                    if (!TryFindClosestPartyMember(in world, origin, 0UL, farthest: false, out var first))
+                    var remainingSec = b.EndSec - world.NowSec;
+                    if (!ResolveBaitTarget(in world, origin, 0UL, ref b.LockedTarget1, remainingSec, out var first))
                         continue;
 
                     if (b.IsStack)
@@ -3025,7 +3087,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                             first.PosXZ, 5f, world.NowSec, end,
                             first.EntityId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                             ownerEntityId: first.EntityId, id: AidMightyMagicSpread ^ unchecked((uint)first.EntityId), actionId: AidMightyMagicSpread));
-                        if (TryFindClosestPartyMember(in world, origin, first.EntityId, farthest: false, out var second))
+                        if (ResolveBaitTarget(in world, origin, first.EntityId, ref b.LockedTarget2, remainingSec, out var second))
                         {
                             if (world.TryFindPartySlot(second.EntityId, out var ss))
                                 spreadBaitersMask = spreadBaitersMask.With(ss);

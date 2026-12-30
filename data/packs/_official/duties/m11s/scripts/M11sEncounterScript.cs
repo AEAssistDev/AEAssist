@@ -441,7 +441,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                 _casterId = caster.EntityId;
                 _casterPos = caster.PosXZ;
                 _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec + 0.1f : nowSec + 6.1f;
+                _endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.7f) + 6.6f;
             }
             else if (cast.ActionId == AidRawSteelTrophyScythe)
             {
@@ -450,7 +450,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                 _casterId = caster.EntityId;
                 _casterPos = caster.PosXZ;
                 _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec + 0.1f : nowSec + 6.1f;
+                _endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.7f) + 7.8f;
             }
         }
 

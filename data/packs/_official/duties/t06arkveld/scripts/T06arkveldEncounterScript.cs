@@ -183,7 +183,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
         private const int TotalRepeatTicks = 19;
         private const int PreSweepActiveTicks = 6;
         private const int SweepingActiveTicks = 3;
-        private const int TotalLookaheadTicks = 12;
+        private const int TotalLookaheadTicks = TotalRepeatTicks;
 
         private bool _active;
         private bool _sweeping;
@@ -351,7 +351,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                         var tickHit = initEnd + FirstTickDelaySec + (k * TickIntervalSec);
                         var tickFacing = MechanicsMath.NormalizeSignedAngle(
                             _initialFacingRad + ((FirstTickJumpRad + (k * TickStepRad)) * dir));
-                        var startSec = MathF.Max(now, tickHit - 0.35f);
+                        var startSec = MathF.Max(now, tickHit - 0.50f);
                         var spec = HazardSpec.Rect(
                             _originXZ, tickFacing, BeamLengthYalms, BeamHalfWidthYalms,
                             startSec, tickHit, id: AidLaserTick ^ (uint)(k + 1), dangerWeight: 4.5f, actionId: AidLaserTick) with

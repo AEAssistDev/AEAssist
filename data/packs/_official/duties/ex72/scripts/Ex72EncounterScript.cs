@@ -943,7 +943,7 @@ public sealed class Ex72EncounterScript : EcsEncounterModule
         {
             if (cast.ActionId == AidExplosion1 && _towerCount < _towers.Length)
             {
-                _towers[_towerCount++] = cast.LocationXZ;
+                _towers[_towerCount++] = (cast.HasLocation || cast.LocationXZ != Vector2.Zero) ? cast.LocationXZ : caster.PosXZ;
                 _towerEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f;
             }
         }
@@ -1077,11 +1077,26 @@ public sealed class Ex72EncounterScript : EcsEncounterModule
                     var slots = default(SlotCandidateBuffer8);
                     for (var i = 0; i < _towerCount; i++)
                     {
+                        var anchor = _towers[i];
+                        var coreRadius = 3f;
+                        // Once a 1..6y Shock donut pool locks inside a tower, snap the tower anchor to the safe 1y inner hole
+                        // so the solver stays inside the tower instead of fleeing outside the 6y outer ring.
+                        for (var p = 0; p < _poolCount; p++)
+                        {
+                            if (_pools[p].IsDonut && Vector2.DistanceSquared(_pools[p].PosXZ, _towers[i]) < 9.0f)
+                            {
+                                anchor = _pools[p].PosXZ;
+                                coreRadius = 0.85f;
+                                break;
+                            }
+                        }
                         slots[i] = new SlotCandidateSpec
                         {
                             SlotIndex = (byte)i,
-                            AnchorXZ = _towers[i],
-                            CoreRadiusYalms = 3f,
+                            AnchorXZ = anchor,
+                            CoreRadiusYalms = coreRadius,
+                            MinSoakers = 1,
+                            MaxSoakers = 1,
                             AllowedPositions = PartyPositionMask.All,
                             ForbiddenPartyMask = new PartyBitMask(forbiddenMask),
                             IsVitalSlot = true
