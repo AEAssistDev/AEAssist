@@ -4,7 +4,10 @@ using AEAssist4.Framework.MemApi;
 namespace AEAssist4.CombatReplay.Engine;
 
 /// <summary>
-/// Feeds replay events to simulated frames and the generic hazard sensor.
+/// 离线回放专用事件采集注入器：
+/// 通过 <see cref="CoreEntry"/> DI 覆写替换 <see cref="IMemApiCombatEventCapture"/>，
+/// 将每帧 Boss 事件（Cast/ActionEffect/Headmarker/Tether/NpcYell）同步投递至单一宿主 DI 管线，
+/// 确保 ACR、Timeline 与 Mechanics 三引擎共享完全一致的同一帧事件流。
 /// </summary>
 internal sealed class ReplayCombatEventCapture : IMemApiCombatEventCapture
 {
