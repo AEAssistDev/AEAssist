@@ -1438,8 +1438,8 @@
       "dutyKey": "ex73",
       "territoryId": 1296,
       "contentFinderConditionId": 1062,
-      "strategiesFile": null,
-      "waymarksFile": null,
+      "strategiesFile": "duties/ex73/strategies.json",
+      "waymarksFile": "duties/ex73/waymarks.json",
       "hasCustomScript": true,
       "scriptDirectory": null
     },
@@ -1465,8 +1465,8 @@
       "dutyKey": "ex_mh",
       "territoryId": 1306,
       "contentFinderConditionId": 1044,
-      "strategiesFile": null,
-      "waymarksFile": null,
+      "strategiesFile": "duties/ex_mh/strategies.json",
+      "waymarksFile": "duties/ex_mh/waymarks.json",
       "hasCustomScript": true,
       "scriptDirectory": null
     },
