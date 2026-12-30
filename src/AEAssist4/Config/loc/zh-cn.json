@@ -354,7 +354,7 @@
   "combat.duty_mode.auto_casual": "自动 (日常)",
   "combat.duty_mode.tip": "自动：按当前副本识别高难或日常（含木人讨伐歼灭战）；也可手动强制指定。",
   "combat.party_position.label": "队内位置",
-  "combat.party_position.tip": "指定队内站位（MT..D4），支持战斗中临时切换并下一帧生效；团灭保留，切职业或切图恢复。",
+  "combat.party_position.tip": "指定队内站位（MT..D4），支持战斗中临时切换并下一帧生效，也可发 /e MT 快速切换；团灭保留，切职业或切图恢复。",
   "combat.party_position.default_option": "跟随职业偏好 ({0})",
   "combat.party_position.default_quick": "默认 ({0})",
   "combat.party_position.override_quick": "{0} (临时)",

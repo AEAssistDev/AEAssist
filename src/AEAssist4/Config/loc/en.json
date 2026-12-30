@@ -354,7 +354,7 @@
   "combat.duty_mode.auto_casual": "Auto (Casual)",
   "combat.duty_mode.tip": "Auto detects high-end duties (including Stone, Sky, Sea) vs. casual content, or force a mode manually.",
   "combat.party_position.label": "Party Position",
-  "combat.party_position.tip": "Sets your raid position (MT..D4) for this fight. Editable mid-combat; persists across wipes and resets on job or zone change.",
+  "combat.party_position.tip": "Sets your raid position (MT..D4) for this fight (or type /e MT in chat). Editable mid-combat; persists across wipes and resets on job or zone change.",
   "combat.party_position.default_option": "Follow Job Preference ({0})",
   "combat.party_position.default_quick": "Default ({0})",
   "combat.party_position.override_quick": "{0} (Temp)",
