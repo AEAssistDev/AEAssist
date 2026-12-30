@@ -4,8 +4,10 @@
 
 ## 顶层类型
 
-- `Program` — CLI 入口与命令路由：`sync-metadata`、`sync-cfc`、`sync-localized-names`、`extract-flows`、`extract-terrain`、`extract-deathwall-prior`、`import-trust`、`import-autoduty`、`audit-flows`、`dump-actions`、`dump-statuses`。
+- `Program` — CLI 入口与命令路由：`sync-metadata`、`sync-cfc`、`sync-localized-names`、`extract-flows`、`extract-terrain`、`extract-deathwall-prior`、`import-trust`、`import-autoduty`、`audit-flows`、`audit-arenas`、`dump-mapeffects`、`audit-mapeffects`、`dump-actions`、`dump-statuses`。
 - `FlowModels` / `FlowGroundingAuditor` — 3D 流程模型与基于 sqpack 静态碰撞的接地审计器。
+- `ArenaTopologyAuditor` — Boss 场地静态碰撞拓扑体检（`audit-arenas`）。
+- `SgbTimelineParser` / `MapEffectExtractor` — `SGB1` 二进制 Timeline（`TMLB`/`C018`/`C055`/`C082`）解析与 `ContentDirectorManagedSG` 离线 `MapEffect` 导出及盲区审计（`dump-mapeffects`、`audit-mapeffects`）。
 - `PcbCollisionParser` / `SqpackCollisionLoader` / `SpatialCollisionWorld` / `TerrainExtractor` / `DeathwallPriorExtractor` — `list.pcb`/`tr*.pcb`、`terrain.tera`、LGB/递归 SGB 与静态地板碰撞加载、地形网格及死亡之墙先验提取。
 - `TrustImporter` / `TrustModels` / `AutoDutyImporter` — 亲信与 AutoDuty 流程导入与审计。
 - `ExcelSheetDumper` — `Action`/`Status` 等 Lumina Excel 表离线导出。
