@@ -1292,6 +1292,28 @@ public sealed class DutyCycleOrchestrator
             _selectedConditionId = actual.ContentFinderConditionId;
         }
 
+        if (string.IsNullOrWhiteSpace(_selectedSourceId))
+        {
+            if (_plan.SelectionMode == DutySelectionMode.SpecificDuty
+                && !string.IsNullOrWhiteSpace(_plan.TargetSourceId)
+                && (_plan.TargetTerritoryId == 0u || _plan.TargetTerritoryId == flowCtx.TerritoryId))
+            {
+                _selectedSourceId = _plan.TargetSourceId.Trim();
+            }
+            else if (_plan.SelectionMode == DutySelectionMode.AutoLevelCandidates)
+            {
+                for (var i = 0; i < _plan.AutoLevelCandidates.Count; i++)
+                {
+                    var cand = _plan.AutoLevelCandidates[i];
+                    if (cand.TerritoryId == flowCtx.TerritoryId && !string.IsNullOrWhiteSpace(cand.SourceId))
+                    {
+                        _selectedSourceId = cand.SourceId.Trim();
+                        break;
+                    }
+                }
+            }
+        }
+
         StartRunningDuty(_selectedDocument, in flowCtx, startedAlreadyInDuty);
     }
 

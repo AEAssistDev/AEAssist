@@ -403,7 +403,13 @@ internal sealed partial class DutyFlowModule : IModule
                     settings.SetPosPullNpc = pullNpc;
                     _changed = true;
                 }
-                UiTooltip.ForLast(App.Loc("dutyflow.setpos_pull_npc_hint")); // 传送至道中或首领点位前先高空悬停拉取滞后的亲信 NPC，待队友靠近或超时后再落地接敌。
+                UiTooltip.ForLast(App.Loc("dutyflow.setpos_pull_npc_hint")); // 传送至道中或首领点位前先高空悬停拉取滞后的亲信 NPC，待队友靠近或超时后再落地接敌。仅对常规流程生效，自带传送等待的直接传送流程由流程自行编排。
+
+                if (IsSelectedOrActiveFlowRequiringDirectTeleport(runPlan))
+                {
+                    using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+                        UiText.Wrapped(App.Loc("dutyflow.setpos_pull_npc_direct_tp_desc")); // 当前流程自带直接传送等待编排，不会重复触发自动高空拉取。
+                }
             }
         }
 
@@ -1289,6 +1295,30 @@ internal sealed partial class DutyFlowModule : IModule
 
         var doc = _service.TryGetFlowFromSource(plan.TargetSourceId, plan.TargetTerritoryId, plan.TargetDutyKey, plan.TargetConditionId);
         return doc?.RequiresDirectTeleport == true;
+    }
+
+    private bool IsSelectedOrActiveFlowRequiringDirectTeleport(DutyRunPlan plan)
+    {
+        if (_service.ActiveDocumentRequiresDirectTeleport)
+            return true;
+
+        if (plan.SelectionMode == DutySelectionMode.SpecificDuty && plan.TargetTerritoryId != 0u)
+        {
+            var doc = _service.TryGetFlowFromSource(plan.TargetSourceId, plan.TargetTerritoryId, plan.TargetDutyKey, plan.TargetConditionId);
+            return doc?.RequiresDirectTeleport == true;
+        }
+
+        if (plan.SelectionMode == DutySelectionMode.AutoLevelCandidates && plan.AutoLevelCandidates.Count > 0)
+        {
+            var evals = _service.EvaluateAutoLevelCandidates(plan, out _, out _);
+            for (var i = 0; i < evals.Count; i++)
+            {
+                if (evals[i].IsSelected)
+                    return evals[i].Document?.RequiresDirectTeleport == true;
+            }
+        }
+
+        return false;
     }
 
     private void DrawDutyList()

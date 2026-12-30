@@ -507,6 +507,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _lastMissedRuntimeTerritoryId = 0u;
         _pendingAutoLevelFullLoad = false;
         _pendingRepoReloadAfterDuty = false;
+        _lastBoundSelectedTerritoryId = 0u;
+        _lastBoundSelectedSourceId = string.Empty;
         var runPlan = _configuration.DutyFlow.GetActiveRunPlan();
         PrepareCatalogForCycleStart(runPlan);
         _skipCutscenes = runPlan.AutoSkipCutscene;
@@ -736,7 +738,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                 && (runPlan.TargetTerritoryId != 0u || !string.IsNullOrWhiteSpace(runPlan.TargetDutyKey) || runPlan.TargetConditionId != 0u))
             {
                 DutyFlowLoadError? targetErr = null;
-                if (TryResolveCurrentSingleFlowSource(runPlan.TargetTerritoryId, runPlan.TargetDutyKey, runPlan.TargetConditionId, out var targetSource))
+                var pinnedSourceId = ResolvePinnedSourceIdForTerritory(runPlan, runPlan.TargetTerritoryId, preferActiveCycle: false);
+                if (TryResolvePreferredSingleFlowSource(pinnedSourceId, runPlan.TargetTerritoryId, runPlan.TargetDutyKey, runPlan.TargetConditionId, out var targetSource, out var targetScriptRoot))
                 {
                     var prevVer = _catalog.Version;
                     var ok = _catalog.TryUpsertFile(
@@ -746,6 +749,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                         out targetErr,
                         keepLastValidOnError: true,
                         replaceDifferentPath: true);
+                    ApplyScriptRootOverride(targetScriptRoot);
                     _catalogFullLoaded = false;
                     _lastReloadResult = new DutyFlowReloadResult(
                         _catalog.Version != prevVer,
@@ -788,11 +792,18 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return true;
         }
 
-        // 副本内热重载：仅按当前 TerritoryId 单文件原子重载（≤1 个 L1 桶 + 1 次单文件读盘），绝不阻帧全量扫描。
+        // 副本内热重载：仅按当前 TerritoryId 单文件原子重载（≤1 个 L1 桶 + 1 次单文件读盘），绝不阻帧全量扫描；保留已固定的配置来源。
         DutyFlowLoadError? activeFileError = null;
         if (liveTerritoryId != 0u)
         {
-            if (TryResolveCurrentSingleFlowSource(liveTerritoryId, dutyKey: null, conditionId: 0u, out var singleSource))
+            var pinnedSourceId = ResolvePinnedSourceIdForTerritory(runPlan, liveTerritoryId, preferActiveCycle: _running);
+            var pinnedDutyKey = runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId == liveTerritoryId
+                ? runPlan.TargetDutyKey
+                : (_cycle.SelectedDocument?.TerritoryId == liveTerritoryId ? _cycle.SelectedDocument.DutyKey : null);
+            var pinnedConditionId = runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId == liveTerritoryId
+                ? runPlan.TargetConditionId
+                : (_cycle.SelectedDocument?.TerritoryId == liveTerritoryId ? _cycle.SelectedDocument.ContentFinderConditionId : 0u);
+            if (TryResolvePreferredSingleFlowSource(pinnedSourceId, liveTerritoryId, pinnedDutyKey, pinnedConditionId, out var singleSource, out var singleScriptRoot))
             {
                 var prevVer = _catalog.Version;
                 var upserted = _catalog.TryUpsertFile(
@@ -802,6 +813,12 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                     out activeFileError,
                     keepLastValidOnError: true,
                     replaceDifferentPath: true);
+                ApplyScriptRootOverride(singleScriptRoot);
+                if (!string.IsNullOrWhiteSpace(pinnedSourceId))
+                {
+                    _lastBoundSelectedTerritoryId = liveTerritoryId;
+                    _lastBoundSelectedSourceId = pinnedSourceId;
+                }
                 _lastReloadResult = new DutyFlowReloadResult(
                     _catalog.Version != prevVer,
                     _catalog.Documents.Count,
@@ -1257,7 +1274,37 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
             if (!_catalog.TryGetByTerritory(world.TerritoryId, out _) && _lastMissedRuntimeTerritoryId != world.TerritoryId)
             {
-                if (!TryLoadSingleFlowByTerritory(_catalog, world.TerritoryId, keepLastValidOnError: true, out _, out var loadErr))
+                var activePlan = _configuration.DutyFlow.GetActiveRunPlan();
+                var pinnedSourceId = ResolvePinnedSourceIdForTerritory(activePlan, world.TerritoryId);
+                var pinnedDutyKey = activePlan.SelectionMode == DutySelectionMode.SpecificDuty && activePlan.TargetTerritoryId == world.TerritoryId
+                    ? activePlan.TargetDutyKey
+                    : null;
+                var pinnedConditionId = activePlan.SelectionMode == DutySelectionMode.SpecificDuty && activePlan.TargetTerritoryId == world.TerritoryId
+                    ? activePlan.TargetConditionId
+                    : 0u;
+                DutyFlowLoadError? loadErr = null;
+                var loaded = false;
+                if (TryResolvePreferredSingleFlowSource(pinnedSourceId, world.TerritoryId, pinnedDutyKey, pinnedConditionId, out var runtimeSource, out var runtimeScriptRoot))
+                {
+                    loaded = _catalog.TryUpsertFile(
+                        runtimeSource.FilePath,
+                        runtimeSource.Priority,
+                        out _,
+                        out loadErr,
+                        keepLastValidOnError: true,
+                        replaceDifferentPath: true);
+                    if (loaded)
+                    {
+                        ApplyScriptRootOverride(runtimeScriptRoot);
+                        if (!string.IsNullOrWhiteSpace(pinnedSourceId))
+                        {
+                            _lastBoundSelectedTerritoryId = world.TerritoryId;
+                            _lastBoundSelectedSourceId = pinnedSourceId;
+                        }
+                    }
+                }
+
+                if (!loaded)
                 {
                     _lastMissedRuntimeTerritoryId = world.TerritoryId;
                     if (loadErr is not null)
@@ -1938,10 +1985,27 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         var liveTerritoryId = ResolveLiveTerritoryId();
         if (liveInDuty && liveTerritoryId != 0u)
         {
-            if (!TryLoadSingleFlowByTerritory(_catalog, liveTerritoryId, keepLastValidOnError: false, out _, out var err)
-                && err is not null)
+            var pinnedSourceId = ResolvePinnedSourceIdForTerritory(runPlan, liveTerritoryId, preferActiveCycle: false);
+            var targetDutyKey = runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId == liveTerritoryId
+                ? runPlan.TargetDutyKey
+                : null;
+            var targetConditionId = runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId == liveTerritoryId
+                ? runPlan.TargetConditionId
+                : 0u;
+            if (TryResolvePreferredSingleFlowSource(pinnedSourceId, liveTerritoryId, targetDutyKey, targetConditionId, out var liveSource, out var liveScriptRoot))
             {
-                CoreLogger.Warning($"DutyFlow data rejected: {err.FilePath}: {err.Message}");
+                if (!_catalog.TryUpsertFile(liveSource.FilePath, liveSource.Priority, out _, out var err, keepLastValidOnError: false, replaceDifferentPath: true)
+                    && err is not null)
+                {
+                    CoreLogger.Warning($"DutyFlow data rejected: {err.FilePath}: {err.Message}");
+                }
+                ApplyScriptRootOverride(liveScriptRoot);
+                _lastBoundSelectedTerritoryId = liveTerritoryId;
+                _lastBoundSelectedSourceId = !string.IsNullOrWhiteSpace(pinnedSourceId) ? pinnedSourceId : string.Empty;
+            }
+            else
+            {
+                ApplyScriptRootOverride(null);
             }
             return;
         }
@@ -3082,7 +3146,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             BypassNavmesh: bypassNavmesh,
             DirectMoveDirection3D: new Vector3(move.DirectMoveDirectionXZ.X, 0f, move.DirectMoveDirectionXZ.Y),
             UseSetPos: useSetPos,
-            SetPosCooldownSec: setPosCooldownSec);
+            SetPosCooldownSec: setPosCooldownSec,
+            HoldPosition: move.HoldPosition);
     }
 
     private static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)

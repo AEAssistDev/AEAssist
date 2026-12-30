@@ -17,6 +17,15 @@ public sealed partial class DutyFlowService
     /// <summary>多来源分组目录版本号（每次分组快照更新时单调递增，供 UI 零分配缓存失效判定）。</summary>
     public int SourceCatalogVersion { get; private set; }
 
+    /// <summary>当前活跃或已选流程文档是否显式声明 <c>requiresDirectTeleport</c>。</summary>
+    public bool ActiveDocumentRequiresDirectTeleport =>
+        (_flowEngine.ActiveDocument ?? _cycle.SelectedDocument)?.RequiresDirectTeleport == true;
+
+    /// <summary>当前活跃流程文档是否旁路自动高空拉取亲信 NPC（显式声明直接传送或自带高空/集合等待节点）。</summary>
+    public bool IsSetPosPullNpcBypassedByDocument =>
+        _flowEngine.IsSetPosPullNpcBypassedByDocument
+        || _cycle.SelectedDocument?.RequiresDirectTeleport == true;
+
     /// <summary>返回当前已缓存的全部配置来源分组（首项固定为内置官方分组，随后为第三方仓库、内容包与自定义目录分组）。</summary>
     public IReadOnlyList<DutyFlowSourceGroup> GetSourceGroups()
     {
@@ -594,6 +603,68 @@ public sealed partial class DutyFlowService
         }
 
         return false;
+    }
+
+    private string? ResolvePinnedSourceIdForTerritory(DutyRunPlan runPlan, uint territoryId, bool preferActiveCycle = true)
+    {
+        if (preferActiveCycle && _running)
+        {
+            if (!string.IsNullOrWhiteSpace(_cycle.SelectedSourceId)
+                && (territoryId == 0u || _cycle.SelectedDocument is null || _cycle.SelectedDocument.TerritoryId == territoryId))
+            {
+                return _cycle.SelectedSourceId.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(_lastBoundSelectedSourceId)
+                && (territoryId == 0u || _lastBoundSelectedTerritoryId == 0u || _lastBoundSelectedTerritoryId == territoryId))
+            {
+                return _lastBoundSelectedSourceId.Trim();
+            }
+        }
+
+        if (runPlan.SelectionMode == DutySelectionMode.SpecificDuty
+            && !string.IsNullOrWhiteSpace(runPlan.TargetSourceId)
+            && (territoryId == 0u || runPlan.TargetTerritoryId == 0u || runPlan.TargetTerritoryId == territoryId))
+        {
+            return runPlan.TargetSourceId.Trim();
+        }
+
+        if (runPlan.SelectionMode == DutySelectionMode.AutoLevelCandidates && territoryId != 0u)
+        {
+            for (var i = 0; i < runPlan.AutoLevelCandidates.Count; i++)
+            {
+                var cand = runPlan.AutoLevelCandidates[i];
+                if (cand.TerritoryId == territoryId && !string.IsNullOrWhiteSpace(cand.SourceId))
+                    return cand.SourceId.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private bool TryResolvePreferredSingleFlowSource(
+        string? pinnedSourceId,
+        uint territoryId,
+        string? dutyKey,
+        uint conditionId,
+        out ResolvedFlowSource source,
+        out string? scriptRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(pinnedSourceId)
+            && TryResolveFlowFileForPinnedSource(
+                pinnedSourceId,
+                territoryId,
+                dutyKey,
+                conditionId,
+                out var pinnedPath,
+                out scriptRoot))
+        {
+            source = new ResolvedFlowSource(pinnedPath, DutyFlowCatalog.UserPriority);
+            return true;
+        }
+
+        scriptRoot = null;
+        return TryResolveCurrentSingleFlowSource(territoryId, dutyKey, conditionId, out source);
     }
 
     private void SyncSelectedSourceExecutionBinding()

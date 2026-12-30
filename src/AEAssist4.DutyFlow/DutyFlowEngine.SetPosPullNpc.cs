@@ -14,15 +14,22 @@ public sealed partial class DutyFlowEngine
     internal const float SetPosPullNpcPlayerArrivalRadiusYalms = 6f;
     internal const float SetPosPullNpcPlayerArrivalHeightYalms = 8f;
     internal const float SetPosPullNpcTimeoutSec = 10f;
+    internal const float SetPosPullNpcElevatedNodeMinDeltaYalms = 30f;
+    internal const float SetPosPullNpcSkyAbsoluteDeltaYalms = 100f;
     private const float SetPosPullNpcHostileSenseMinRadiusYalms = 18f;
     private const float SetPosPullNpcHoverStopDistanceYalms = 1.5f;
 
+    private bool _documentHasManualSkyWait;
     private bool _setPosPullNpcActive;
     private int _setPosPullNpcWaypointIndex = -1;
     private Vector3 _setPosPullNpcHoverPos;
     private float _setPosPullNpcStartSec = float.NegativeInfinity;
     private float _setPosPullNpcLastPauseTickSec = float.NegativeInfinity;
     private int _setPosPullNpcCompletedWaypointIndex = -1;
+
+    /// <summary>当前活跃流程文档是否显式声明直接传送或自行编排了高空/集合等待（此时自动高空拉取亲信 NPC 旁路生效）。</summary>
+    public bool IsSetPosPullNpcBypassedByDocument =>
+        _document is not null && (_document.RequiresDirectTeleport || _documentHasManualSkyWait);
 
     private void ResetSetPosPullNpcState()
     {
@@ -44,6 +51,75 @@ public sealed partial class DutyFlowEngine
         _setPosPullNpcCompletedWaypointIndex = waypointIndex;
     }
 
+    private void AbortActiveSetPosPullNpcIfNeeded()
+    {
+        if (_setPosPullNpcActive)
+            CompleteSetPosPullNpc(_setPosPullNpcWaypointIndex);
+    }
+
+    /// <summary>
+    /// 当前是否应旁路治疗等待：高空拉取进行中、本路点刚完成高空拉取（落地前或刚落地）、
+    /// 或玩家仍显著高于目标点（如刚结束高空等待尚未落回地面）时不得输出 MoveRequest.None 造成高空自由落体或 30s 假死。
+    /// </summary>
+    private bool ShouldBypassHealerWaitForSetPosPullNpc(in DutyFlowContext ctx, Vector3 target)
+    {
+        if (_setPosPullNpcActive)
+            return true;
+
+        if (_setPosPullNpcCompletedWaypointIndex == _waypointIndex)
+            return true;
+
+        if ((ctx.EnableSetPosPullNpc || _documentHasManualSkyWait)
+            && (ctx.PlayerPosition.Y - target.Y) > MaxArrivalHeightDeltaYalms)
+            return true;
+
+        return false;
+    }
+
+    private static bool ComputeDocumentHasManualSkyWait(DutyFlowDocument document)
+    {
+        var nodes = document.Nodes;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            if (node.Kind == DutyFlowNodeKind.Wait
+                && (node.HoldPositionDuringWait || node.WaitCondition == DutyFlowWaitCondition.PartyGathered))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsTargetAlreadyElevatedForSetPosPullNpc(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
+    {
+        var nodePos = node.Position.ToVector3();
+        if (IsSkyElevationJump(target, nodePos))
+            return true;
+
+        if (IsSkyElevationJump(target, ctx.PlayerPosition))
+            return true;
+
+        if (_lastReachedAnchorPos is { } lastAnchor && IsSkyElevationJump(target, lastAnchor))
+            return true;
+
+        return false;
+    }
+
+    private static bool IsSkyElevationJump(Vector3 candidateHigh, Vector3 referenceLow)
+    {
+        var deltaY = candidateHigh.Y - referenceLow.Y;
+        if (deltaY < SetPosPullNpcElevatedNodeMinDeltaYalms)
+            return false;
+
+        if (deltaY >= SetPosPullNpcSkyAbsoluteDeltaYalms)
+            return true;
+
+        var hDistSq = HorizontalDistanceSquared(candidateHigh, referenceLow);
+        return (deltaY * deltaY) > hDistSq;
+    }
+
     /// <summary>
     /// 在 SetPos 传送模式下，落向战斗点位或长距离路点前先高空悬停拉取滞后的亲信 NPC，
     /// 待所有存活亲信 NPC 牵引至高空点位或超时后再落地推进，减少道中单人落怪堆暴毙。
@@ -60,17 +136,22 @@ public sealed partial class DutyFlowEngine
 
         if (_setPosPullNpcActive)
         {
-            // 开关关闭、进入战斗、切换路点、流程已显式声明直接传送/忽略战斗/原地等待或已无存活亲信 NPC 时立即结束悬停并交还常规流程/战斗处理。
+            if (_setPosPullNpcWaypointIndex != waypointIndex)
+            {
+                // 路点已切换：仅结束旧路点的悬停状态，不污染新路点的完成标记。
+                CompleteSetPosPullNpc(_setPosPullNpcWaypointIndex);
+                return false;
+            }
+
+            // 开关关闭、进入战斗、流程已显式声明直接传送/自行高空等待/忽略战斗或已无存活亲信 NPC 时立即结束悬停并交还常规流程/战斗处理。
             if (!ctx.EnableSetPosPullNpc
-                || _document?.RequiresDirectTeleport == true
+                || IsSetPosPullNpcBypassedByDocument
                 || node.IgnoreCombat
-                || node.HoldPositionDuringWait
                 || !ctx.InDuty
                 || ctx.IsDead
                 || ctx.InCombat
                 || HasAnyPartyMemberInCombat(in ctx)
-                || !HasAnyAliveNpcBuddy(in ctx)
-                || _setPosPullNpcWaypointIndex != waypointIndex)
+                || !HasAnyAliveNpcBuddy(in ctx))
             {
                 CompleteSetPosPullNpc(waypointIndex);
                 return false;
@@ -119,9 +200,9 @@ public sealed partial class DutyFlowEngine
         }
 
         if (!ctx.EnableSetPosPullNpc
-            || _document?.RequiresDirectTeleport == true
+            || IsSetPosPullNpcBypassedByDocument
             || node.IgnoreCombat
-            || node.HoldPositionDuringWait
+            || IsTargetAlreadyElevatedForSetPosPullNpc(in ctx, node, target)
             || !ctx.InDuty
             || ctx.IsDead
             || ctx.IsBetweenAreas
@@ -165,7 +246,8 @@ public sealed partial class DutyFlowEngine
             ShouldJump: false,
             DeflectDirectionXZ: Vector2.Zero,
             ShouldReplan: false,
-            BypassNavmesh: true);
+            BypassNavmesh: true,
+            HoldPosition: true);
         return BuildResult(move, default, shouldAbort: false);
     }
 

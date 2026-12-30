@@ -469,6 +469,7 @@ public sealed partial class DutyFlowEngine
 
         ClearAllState();
         _document = document;
+        _documentHasManualSkyWait = ComputeDocumentHasManualSkyWait(document);
         _nodeIndexById = new Dictionary<string, int>(document.Nodes.Count, StringComparer.Ordinal);
         for (var i = 0; i < document.Nodes.Count; i++)
             _nodeIndexById[document.Nodes[i].Id] = i;
@@ -604,6 +605,7 @@ public sealed partial class DutyFlowEngine
         }
 
         _document = document;
+        _documentHasManualSkyWait = ComputeDocumentHasManualSkyWait(document);
         _nodeIndexById = new Dictionary<string, int>(document.Nodes.Count, StringComparer.Ordinal);
         for (var i = 0; i < document.Nodes.Count; i++)
             _nodeIndexById[document.Nodes[i].Id] = i;
@@ -967,6 +969,7 @@ public sealed partial class DutyFlowEngine
 
             if (inCombatNow && !allowWallToWallPush)
             {
+                AbortActiveSetPosPullNpcIfNeeded();
                 _engageWaitStartSec = float.NegativeInfinity;
                 _wasPullCombatActive = true;
                 _combatClearSinceSec = float.NegativeInfinity;
@@ -1082,6 +1085,7 @@ public sealed partial class DutyFlowEngine
 
     private DutyFlowStepResult HoldForCombat(in DutyFlowContext ctx)
     {
+        AbortActiveSetPosPullNpcIfNeeded();
         ApplyCombatState(active: true, suspendAutoTarget: false);
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
         SetState(DutyFlowState.CombatHold);
@@ -1110,7 +1114,7 @@ public sealed partial class DutyFlowEngine
 
     private bool NeedsHealerWait(in DutyFlowContext ctx, DutyFlowRoleProfile profile, Vector3 target)
     {
-        if (_document?.RequiresDirectTeleport == true)
+        if (_document?.RequiresDirectTeleport == true || ShouldBypassHealerWaitForSetPosPullNpc(in ctx, target))
         {
             _isWaitingForHealer = false;
             return false;
@@ -2414,6 +2418,7 @@ public sealed partial class DutyFlowEngine
         var inArena = _arrivedAtNode || IsPlayerSafelyInsideBossArena(node, ctx.PlayerPosition);
         if (ctx.InCombat)
         {
+            AbortActiveSetPosPullNpcIfNeeded();
             if (effectiveBossDataId != 0u)
             {
                 if ((bossAlive && (bossInCombat || ctx.EncounterInBossBattle))
@@ -2459,6 +2464,7 @@ public sealed partial class DutyFlowEngine
             // NPC 坦克已率先接战（即使本地玩家 InCombat 尚未翻真）：立即解除自动选敌挂起并进入战斗保持；有界场地仍在场外时先跨过紫线。
             if (npcTankLeads && npcTankEngaged)
             {
+                AbortActiveSetPosPullNpcIfNeeded();
                 _npcTankWaitStartSec = float.NegativeInfinity;
                 if (inArena || (isUnboundedArena && _arrivedAtStaging))
                 {
@@ -3279,7 +3285,8 @@ public sealed partial class DutyFlowEngine
                 ShouldJump: false,
                 DeflectDirectionXZ: Vector2.Zero,
                 ShouldReplan: false,
-                BypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, pos));
+                BypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, pos),
+                HoldPosition: true);
             return BuildResult(holdMove, default, shouldAbort: false);
         }
 
@@ -3784,6 +3791,7 @@ public sealed partial class DutyFlowEngine
     private void ClearAllState()
     {
         _document = null;
+        _documentHasManualSkyWait = false;
         _nodeIndexById = null;
         _roleProfile = null;
         _state = DutyFlowState.Idle;
@@ -3980,6 +3988,8 @@ public sealed partial class DutyFlowEngine
         Shift(ref _transitionStartSec, delta);
         Shift(ref _lastTransitionTickSec, delta);
         Shift(ref _waitStartSec, delta);
+        Shift(ref _setPosPullNpcStartSec, delta);
+        Shift(ref _setPosPullNpcLastPauseTickSec, delta);
         Shift(ref _scriptStartSec, delta);
         Shift(ref _scriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);
