@@ -44,6 +44,7 @@ public sealed class CombinatorialSlotSolver
     public const float MinEmptySlotReachMarginSec = 0.30f;
     private const float TowerEdgeToleranceYalms = 0.4f;
     private const float ForbiddenSlotCost = 10_000f;
+    private const float UnreachableTowerCostPenalty = 1_000f;
     private const float SingleSoakerAllyOccupiedBonus = 250f;
     private const float SingleSoakerApproachSpeedThresholdYps = 4.5f;
     private const float SingleSoakerCommitBreakMarginSec = 0.5f;
@@ -425,6 +426,12 @@ public sealed class CombinatorialSlotSolver
                     (cand.AllowedPositions & mem.PartyPosition.ToMask()) == PartyPositionMask.None;
                 if (disallowedPosition)
                     cost += 500f;
+                if (rule.IsSingleSoakerTowerSet && gatePhase != RebindGatePhase.CommitLocked && !disallowedPosition && float.IsFinite(remaining) && remaining > 0f)
+                {
+                    var edgeDist = MathF.Max(0f, cost - GoalSpec.ComputeSafeSoakRadius(cand.CoreRadiusYalms));
+                    if (edgeDist > (remaining * mem.EffectiveMoveSpeed) + 0.5f)
+                        cost += UnreachableTowerCostPenalty;
+                }
                 if (cand.PreferredPosition != PartyPosition.None && cand.PreferredPosition == mem.PartyPosition)
                     cost -= 25f;
                 if (cand.Symbol != PairSymbol.None && mem.Symbol != PairSymbol.None)
@@ -513,6 +520,18 @@ public sealed class CombinatorialSlotSolver
                 if (!isSingleSoakerTowerRule && gatePhase == RebindGatePhase.PassiveFillWindow)
                     UpdateAllyDwell(state, workMembers, rule, selfIdx, slotCount, dt);
 
+                var curSlotDist = rule.IsSingleSoakerTowerSet
+                    ? MathF.Max(
+                        0f,
+                        Vector2.Distance(workMembers[selfIdx].PositionXZ, rule.Slots[curSlot].AnchorXZ)
+                            - GoalSpec.ComputeSafeSoakRadius(rule.Slots[curSlot].CoreRadiusYalms))
+                    : 0f;
+                var curSlotUnreachable = rule.IsSingleSoakerTowerSet
+                    && gatePhase != RebindGatePhase.CommitLocked
+                    && float.IsFinite(remaining)
+                    && curSlotDist > 0.05f
+                    && (curSlotDist / workMembers[selfIdx].EffectiveMoveSpeed) > remaining;
+
                 if (gatePhase == RebindGatePhase.CommitLocked)
                 {
                     var brokeLockForSingleSoakerYield = false;
@@ -552,9 +571,35 @@ public sealed class CombinatorialSlotSolver
                 }
                 else if (solvedSelfSlot != curSlot)
                 {
+                    var targetUnreachableFallback = curSlotUnreachable
+                        && solvedSelfSlot >= 0
+                        && nowSec >= state.TabuUntilSec[solvedSelfSlot]
+                        && !IsSlotOccupiedByEligibleAlly(state, workMembers, selectedIdx[..selectedCount], in rule, selfIdx, solvedSelfSlot);
+                    if (targetUnreachableFallback)
+                    {
+                        var targetDist = MathF.Max(
+                            0f,
+                            Vector2.Distance(workMembers[selfIdx].PositionXZ, rule.Slots[solvedSelfSlot].AnchorXZ)
+                                - GoalSpec.ComputeSafeSoakRadius(rule.Slots[solvedSelfSlot].CoreRadiusYalms));
+                        if ((targetDist / workMembers[selfIdx].EffectiveMoveSpeed) + exitMarginSec <= remaining)
+                        {
+                            CommitRebind(state, curSlot, solvedSelfSlot, nowSec);
+                            didRebind = true;
+                            reason = SlotRebindReason.TowerOccupancyChanged;
+                        }
+                        else
+                        {
+                            targetUnreachableFallback = false;
+                        }
+                    }
+
                     // MECH-031：仅当 solvedSelfSlot 原归属者已阵亡（或无人持有）时才允许立即补位，防止任意队友阵亡触发与存活队友互换。
-                    var targetSlotVacatedByDeath = solvedSelfSlot >= 0 && IsSlotVacatedByDeadAlly(state, members[..memberCount], solvedSelfSlot);
-                    if (gatePhase == RebindGatePhase.StartupProtection)
+                    var targetSlotVacatedByDeath = !targetUnreachableFallback && solvedSelfSlot >= 0 && IsSlotVacatedByDeadAlly(state, members[..memberCount], solvedSelfSlot);
+                    if (targetUnreachableFallback)
+                    {
+                        // 已因原承诺塔运动学不可达切向可达空塔。
+                    }
+                    else if (gatePhase == RebindGatePhase.StartupProtection)
                     {
                         if (targetSlotVacatedByDeath && nowSec >= state.TabuUntilSec[solvedSelfSlot])
                         {

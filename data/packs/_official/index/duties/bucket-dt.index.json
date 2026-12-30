@@ -952,14 +952,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex_mh/scripts",
-      "sha256": "d98b6cb9cf80e7f3d583f0cc55fc8987c8fb77450e4e03185d8f51f9dd892082",
+      "sha256": "dda0f8d34676e2a44dc16aeed3b509396ba947abf75deacc704dba662ee39d46",
       "sourceId": "_official",
       "territoryId": 1306,
       "scriptDirectory": "duties/ex_mh/scripts",
       "files": [
         {
           "path": "duties/ex_mh/scripts/ExMhEncounterScript.cs",
-          "sha256": "af44546e4d1fda90b7d63861d6d72f80ede6a7cca9c578c45af161368a00b4ef"
+          "sha256": "b748e18e46b1af040fb101cbc1f70033b86cbe12e35289edae909156790fb499"
         }
       ]
     },
@@ -2114,14 +2114,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t06arkveld/scripts",
-      "sha256": "39aa00ee131a9d4c7e17ccba5801a0bd805cb1e42b0773d06bfd4613d4caea0f",
+      "sha256": "41a0e82b6f2ecf2d916da70b98d72b34cbddfc4487f78708387c9adc2f93856f",
       "sourceId": "_official",
       "territoryId": 1300,
       "scriptDirectory": "duties/t06arkveld/scripts",
       "files": [
         {
           "path": "duties/t06arkveld/scripts/T06arkveldEncounterScript.cs",
-          "sha256": "4b1b7941a285dc88034ea21135b4f6ca677bc5e8fd2b540dc1ab74d2bb6a6431"
+          "sha256": "e587e15cc4e285a28a30f353a9fdca5ef627a93a04b4822766444d5b431439f1"
         }
       ]
     },
