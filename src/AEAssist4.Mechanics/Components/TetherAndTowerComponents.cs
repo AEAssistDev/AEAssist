@@ -226,7 +226,9 @@ public sealed class Towers : EncounterComponent
                     CoreRadiusYalms = coreR,
                     AllowedPositions = PartyPositionMask.All,
                     ForbiddenPartyMask = tower.ForbiddenSoakers,
-                    IsVitalSlot = !PrioritizeInsufficient || shortfall > 0
+                    IsVitalSlot = !PrioritizeInsufficient || shortfall > 0,
+                    MinSoakers = (byte)Math.Clamp(tower.MinSoakers, 1, 8),
+                    MaxSoakers = (byte)Math.Clamp(Math.Max(tower.MinSoakers, tower.MaxSoakers), 1, 8)
                 };
                 slotCount++;
             }
