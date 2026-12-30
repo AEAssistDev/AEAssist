@@ -551,6 +551,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _sawMacroTeleportSinceLastTick = false;
         ReleaseMacroMovement();
         _cycle.Pause(_clock.ElapsedMs / 1000f);
+        if (_cycle.IsPaused) _dutyControl.SetSelfRepairPaused(true);
         ReleaseExternalCombatControls();
         if (_cycle.State == DutyCycleState.Error)
         {
@@ -579,6 +580,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return;
         var flowCtx = BuildFlowContext(_clock.ElapsedMs / 1000f, _dutyControl.IsInCutscene(), includeActors: false);
         _cycle.Resume(in flowCtx);
+        _dutyControl.SetSelfRepairPaused(false);
         PushTrace(DutyFlowTraceEventKind.Resume, "Resumed");
         CoreLogger.Info($"[DutyFlow] ResumeCycle: node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId}");
     }

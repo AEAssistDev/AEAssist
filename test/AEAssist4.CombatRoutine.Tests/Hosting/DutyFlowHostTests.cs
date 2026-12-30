@@ -310,6 +310,24 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void LongPauseSuspendsPendingRepairWithoutResubmitting()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.SelfDarkMatter;
+        _control.Durability = new EquipmentDurabilitySummary(10, 14, 1, false);
+        _control.DelaySelfRepair = true;
+        _duty.StartCycle();
+        RunUntil(() => _control.SelfRepairPending, "self repair");
+        _duty.PauseCycle();
+        RunSeconds(12f);
+        Assert.True(_control.SelfRepairPaused);
+        _duty.ResumeCycle();
+        Assert.False(_control.SelfRepairPaused);
+        _control.DelaySelfRepair = false;
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Equal(1, _control.SelfRepairCount);
+    }
+
+    [Fact]
     public void StoppingDuringSelfRepairCancelsThePendingRequest()
     {
         _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.SelfDarkMatter;

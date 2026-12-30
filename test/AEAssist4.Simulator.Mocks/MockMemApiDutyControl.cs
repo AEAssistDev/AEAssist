@@ -71,8 +71,11 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
     public bool DelaySelfRepair { get; set; }
     public bool SelfRepairPending { get; private set; }
     public bool SelfRepairClosing { get; private set; }
+    public bool SelfRepairPaused { get; private set; }
+    public void SetSelfRepairPaused(bool paused) => SelfRepairPaused = SelfRepairPending && paused;
     public void CancelSelfRepair()
     {
+        SelfRepairPaused = false;
         SelfRepairClosing |= SelfRepairPending;
         SelfRepairPending = false;
     }

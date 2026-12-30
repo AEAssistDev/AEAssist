@@ -131,6 +131,9 @@ public interface IMemApiDutyControl
     /// <summary>本次自修仍在等待修理界面或确认框，下一帧继续推进。</summary>
     bool SelfRepairPending => false;
 
+    /// <summary>冻结或恢复已提交的自修计时，不影响取消后的窗口清理。</summary>
+    void SetSelfRepairPaused(bool paused) { }
+
     /// <summary>结束本次自修，仅清理自己打开的修理窗口。</summary>
     void CancelSelfRepair() { }
 

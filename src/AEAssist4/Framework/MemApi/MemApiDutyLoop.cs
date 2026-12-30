@@ -224,7 +224,8 @@ internal sealed unsafe class MemApiDutyLoop(
         {
             if (previous == Stage.Inventory) InventoryCall("Cancel", _id);
             if (previous == Stage.CrossSort) Cross("Cancel", _id);
-            if (previous == Stage.Travel && _busyObserved && Busy("Lifestream.IsBusy"))
+            // 发送 gc 后可能立即进入切图，取消时还没有首次 Poll。
+            if (previous == Stage.Travel && Busy("Lifestream.IsBusy"))
                 plugins.GetIpcSubscriber<object>("Lifestream.Abort").InvokeAction();
         }
         catch (Exception) { /* 插件卸载时已无可取消的 IPC，CrossSort 无轮询即停止。 */ }

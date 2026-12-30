@@ -28,7 +28,8 @@ internal sealed unsafe class MemApiDutyControl(
 {
     private enum RepairStep { Idle, Opening, Confirming, Applying, Closing, Cancelling }
     private RepairStep _repairStep;
-    private long _repairStarted, _repairNext;
+    private readonly SelfRepairTimer _repairTimer = new();
+    private long _repairNext;
     private ushort _repairWindow;
     private ulong _repairOwner;
     private int _repairBefore;
@@ -820,6 +821,36 @@ internal sealed unsafe class MemApiDutyControl(
         }
     }
 
+    internal sealed class SelfRepairTimer
+    {
+        private long _started;
+        private long? _pausedAt;
+
+        public void Start(long now)
+        {
+            _started = now;
+            _pausedAt = null;
+        }
+
+        public void SetPaused(bool paused, long now)
+        {
+            if (paused)
+                _pausedAt ??= now;
+            else if (_pausedAt is long since)
+            {
+                _started += Math.Max(0L, now - since);
+                _pausedAt = null;
+            }
+        }
+
+        public bool Expired(long now) => (_pausedAt ?? now) - _started >= 9000;
+    }
+
+    public void SetSelfRepairPaused(bool paused)
+    {
+        if (SelfRepairPending) _repairTimer.SetPaused(paused, clock.ElapsedMs);
+    }
+
     public bool SelfRepairPending => _repairStep is not (RepairStep.Idle or RepairStep.Cancelling);
 
     public void CancelSelfRepair()
@@ -833,17 +864,26 @@ internal sealed unsafe class MemApiDutyControl(
     public void ContinueSelfRepairCleanup()
     {
         if (_repairStep != RepairStep.Cancelling) return;
-        _repairStep = RepairStep.Idle;
-        if (_repairWindow == 0 || clock.ElapsedMs >= _repairNext || !playerState.IsLoaded ||
-            _repairOwner != playerState.ContentId || !CanOpenDutyAgent()) return;
+        if (clock.ElapsedMs >= _repairNext || !playerState.IsLoaded || _repairOwner != playerState.ContentId ||
+            !CanOpenDutyAgent())
+        {
+            _repairStep = RepairStep.Idle;
+            return;
+        }
         var agent = AgentRepair.Instance();
-        if (agent == null || !agent->IsSelfRepairOpen || agent->NpcRepairCallback != null ||
-            !TryGetReadyAddon("Repair", out var window) || agent->GetAddonId() != _repairWindow ||
-            window->Id != _repairWindow) return;
+        // GeneralAction 6 已提交时窗口可能还没创建。只在有界清理期内等待当前角色的自修窗口。
+        if (agent == null || !TryGetReadyAddon("Repair", out var window) ||
+            !agent->IsAgentActive() || agent->IsAddonRefreshPending) return;
+        if (!CanCloseSelfRepairWindow(_repairWindow, window->Id, agent->GetAddonId(),
+                agent->IsSelfRepairOpen, agent->NpcRepairCallback != null))
+        {
+            _repairStep = RepairStep.Idle;
+            return;
+        }
+        _repairWindow = window->Id;
         if (agent->DialogAddonId > 0)
         {
             // 只取消本次发起且尚未确认的自修，等原生确认框真正消失再关父窗口。
-            _repairStep = RepairStep.Cancelling;
             if (_awaitingRepairDialog && NativeConfirmDialog.TryGet((uint)agent->DialogAddonId, out var dialog))
             {
                 _awaitingRepairDialog = false;
@@ -853,7 +893,11 @@ internal sealed unsafe class MemApiDutyControl(
         }
         agent->Hide();
         _repairWindow = 0;
+        _repairStep = RepairStep.Idle;
     }
+
+    internal static bool CanCloseSelfRepairWindow(ushort expected, ushort current, uint agentId, bool self, bool npc)
+        => self && !npc && current != 0 && agentId == current && (expected == 0 || expected == current);
 
     // 直接调用 RepairManager 返回 true 也可能没有修理任何装备。通过原生窗口打开
     // 已装备页，每一步只发送一次，只确认本次修理关联的对话框，再由战备层复核耐久。
@@ -864,7 +908,7 @@ internal sealed unsafe class MemApiDutyControl(
         var agent = AgentRepair.Instance();
         if (!CanOpenDutyAgent() || condition[ConditionFlag.InCombat] || !playerState.IsLoaded
             || playerState.ContentId == 0 || agent == null ||
-            (SelfRepairPending && (now - _repairStarted >= 9000 || playerState.ContentId != _repairOwner)))
+            (SelfRepairPending && (_repairTimer.Expired(now) || playerState.ContentId != _repairOwner)))
             return FailSelfRepair("unavailable or timed out");
         if (SelfRepairPending && now < _repairNext) return false;
         _repairNext = now + 150;
@@ -874,7 +918,7 @@ internal sealed unsafe class MemApiDutyControl(
             if (open || agent->IsAgentActive() || TryGetReadyAddon("SelectYesno", out _)) return false;
             var actions = ActionManager.Instance();
             if (actions == null || !actions->UseAction(ActionType.GeneralAction, 6)) return false;
-            _repairStarted = now;
+            _repairTimer.Start(now);
             _awaitingRepairDialog = false;
             _repairWindow = 0;
             _repairOwner = playerState.ContentId;

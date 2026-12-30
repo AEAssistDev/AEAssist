@@ -42,6 +42,31 @@ public sealed class DutyLoopHostTests
     }
 
     [Fact]
+    public void RepairDeadlineOnlyCountsUnpausedTime()
+    {
+        var timer = new MemApiDutyControl.SelfRepairTimer();
+        timer.Start(100);
+        timer.SetPaused(true, 1100);
+        timer.SetPaused(true, 3100);
+        Assert.False(timer.Expired(21100));
+        timer.SetPaused(false, 21100);
+        Assert.False(timer.Expired(29099));
+        Assert.True(timer.Expired(29100));
+    }
+
+    [Fact]
+    public void LateSelfRepairWindowMustMatchAgentAndNeverBelongToNpc()
+    {
+        Assert.True(MemApiDutyControl.CanCloseSelfRepairWindow(0, 14, 14, true, false));
+        Assert.True(MemApiDutyControl.CanCloseSelfRepairWindow(14, 14, 14, true, false));
+        Assert.False(MemApiDutyControl.CanCloseSelfRepairWindow(0, 0, 0, true, false));
+        Assert.False(MemApiDutyControl.CanCloseSelfRepairWindow(0, 14, 13, true, false));
+        Assert.False(MemApiDutyControl.CanCloseSelfRepairWindow(13, 14, 14, true, false));
+        Assert.False(MemApiDutyControl.CanCloseSelfRepairWindow(0, 14, 14, true, true));
+        Assert.False(MemApiDutyControl.CanCloseSelfRepairWindow(0, 14, 14, false, false));
+    }
+
+    [Fact]
     public void RegisteredCompanyPortAndOfficers()
     {
         var services = new ServiceCollection();
