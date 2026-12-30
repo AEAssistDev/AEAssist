@@ -207,6 +207,9 @@ public sealed class DutyCyclePlan
 
     /// <summary>进本前战备维护配置。</summary>
     public DutyPrepOptions PrepOptions { get; set; } = new();
+
+    /// <summary>副本外的循环维护选项。</summary>
+    public DutyLoopOptions LoopOptions { get; set; } = new();
 }
 
 /// <summary>外层自动进退本循环状态。</summary>
@@ -252,7 +255,10 @@ public enum DutyCycleState : byte
     Finished = 12,
 
     /// <summary>不可恢复错误或未找到匹配副本。</summary>
-    Error = 13
+    Error = 13,
+
+    /// <summary>副本外等待背包检查、交装或军票兑换。</summary>
+    LoopMaintenance = 14
 }
 
 /// <summary>进退本外层循环宿主端口契约。</summary>
@@ -381,6 +387,11 @@ public sealed class DutyCycleOrchestrator
     private readonly DutyFlowCatalog _catalog;
     private readonly IDutyCyclePort _port;
     private readonly PrepAndRecoveryPlanner _prepPlanner;
+    private readonly DutyLoopMaintenance _loop;
+    private DutyPrepOptions _phasePrep = new();
+    private int _maintenanceIndex;
+    private DutyMaintenanceStep? _maintenanceStep;
+    private int? _itemLevelBeforeGear;
     private readonly DutyFlowEngine _flowEngine;
 
     private readonly DutyPendingLootItem[] _lootScratch = new DutyPendingLootItem[16];
@@ -411,16 +422,27 @@ public sealed class DutyCycleOrchestrator
         DutyFlowCatalog catalog,
         IDutyCyclePort port,
         PrepAndRecoveryPlanner prepPlanner,
-        DutyFlowEngine flowEngine)
+        DutyFlowEngine flowEngine,
+        IDutyLoopPort? loopPort = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _port = port ?? throw new ArgumentNullException(nameof(port));
         _prepPlanner = prepPlanner ?? throw new ArgumentNullException(nameof(prepPlanner));
         _flowEngine = flowEngine ?? throw new ArgumentNullException(nameof(flowEngine));
+        _loop = new DutyLoopMaintenance(loopPort);
     }
 
     /// <summary>当前循环状态。</summary>
     public DutyCycleState State => _state;
+
+    /// <summary>当前执行的循环维护阶段。</summary>
+    public DutyLoopPhase LoopPhase => _loop.Phase;
+
+    /// <summary>当前排定的步骤。维护中为空表示最终背包空格检查。</summary>
+    public DutyMaintenanceStep? MaintenanceStep => LoopPhase == DutyLoopPhase.None ? null : _maintenanceStep;
+
+    /// <summary>当前维护动作或等待原因。</summary>
+    public string LoopStatus => _loop.Status;
 
     /// <summary>当前选中的副本键（无选中时为空串）。</summary>
     public string SelectedDutyKey => _selectedDocument?.DutyKey ?? string.Empty;
@@ -456,8 +478,10 @@ public sealed class DutyCycleOrchestrator
     public void Start(DutyCyclePlan plan, float nowSec)
     {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        _loop.Reset();
         _completedRuns = 0;
         _consecutiveAbortedRuns = 0;
+        _itemLevelBeforeGear = null;
         _selectedDocument = null;
         _selectedConditionId = 0u;
         _selectedSourceId = string.Empty;
@@ -478,8 +502,27 @@ public sealed class DutyCycleOrchestrator
     }
 
     /// <summary>原地更新运行方案参数，保留已完成次数与当前副本进度。</summary>
-    public void UpdatePlan(DutyCyclePlan plan) =>
+    public void UpdatePlan(DutyCyclePlan plan)
+    {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        if (!_loop.Restrict(plan.LoopOptions))
+            EnterError("Duty loop settings changed during an operation. Its result was not confirmed.");
+        if (_state == DutyCycleState.Preparing)
+        {
+            // 不重置已经使用过的食物或修理请求。进行中的修理、换装改变策略时停止。
+            var updated = plan.PrepOptions.ForPhase(LoopPhase, plan.LoopOptions, _maintenanceStep == DutyMaintenanceStep.Supplies);
+            if (updated.AutoEquipRecommendedGear != _phasePrep.AutoEquipRecommendedGear ||
+                updated.RepairMode != _phasePrep.RepairMode ||
+                updated.RepairThresholdPercent != _phasePrep.RepairThresholdPercent ||
+                updated.RepairNpcSearchRangeYalms != _phasePrep.RepairNpcSearchRangeYalms ||
+                updated.SpiritbondPotionItemId != _phasePrep.SpiritbondPotionItemId ||
+                updated.CompanyExpScrollItemId != _phasePrep.CompanyExpScrollItemId ||
+                updated.FoodItemId != _phasePrep.FoodItemId)
+                EnterError("Preparation settings changed during preparation. Restart after checking equipment and food.");
+            else
+                _phasePrep = updated;
+        }
+    }
 
     /// <summary>原地暂停外层循环并冻结节点推进与计时；不退本、不清空当前副本文档。</summary>
     public void Pause(float nowSec)
@@ -487,6 +530,11 @@ public sealed class DutyCycleOrchestrator
         if (_isPaused || _state is DutyCycleState.Stopped or DutyCycleState.Finished or DutyCycleState.Error)
             return;
 
+        if (_loop.CancelOnPause)
+        {
+            EnterError("External maintenance interrupted. Check inventory and plugin status before restarting.");
+            return;
+        }
         _isPaused = true;
         _pausedAtSec = float.IsFinite(nowSec) ? nowSec : 0f;
         _lastPrepStatus = ClearPrepMoveRequest(in _lastPrepStatus);
@@ -539,6 +587,7 @@ public sealed class DutyCycleOrchestrator
         if (!validation.IsValid)
             return validation;
 
+        _loop.Reset();
         _selectedDocument = document;
         _selectedConditionId = document.ContentFinderConditionId;
         _flowCompletedSec = float.NegativeInfinity;
@@ -595,6 +644,7 @@ public sealed class DutyCycleOrchestrator
     public void Stop()
     {
         CancelOwnQueue();
+        _loop.Reset();
         _flowEngine.Stop();
         _prepPlanner.Reset();
         _selectedDocument = null;
@@ -602,6 +652,7 @@ public sealed class DutyCycleOrchestrator
         _selectedSourceId = string.Empty;
         _completedRuns = 0;
         _consecutiveAbortedRuns = 0;
+        _itemLevelBeforeGear = null;
         _abortedCurrentRun = false;
         _flowCompletedSec = float.NegativeInfinity;
         _lastFlowCompletedTickSec = float.NegativeInfinity;
@@ -813,6 +864,9 @@ public sealed class DutyCycleOrchestrator
                 return false;
             }
 
+            if (ruleConditionId != 0u && playerItemLevel > 0 && dutyItemLevelRequired is not null
+                && dutyItemLevelRequired(ruleConditionId) > playerItemLevel)
+                continue;
             conditionId = ruleConditionId;
             if (conditionId == 0u)
             {
@@ -915,11 +969,33 @@ public sealed class DutyCycleOrchestrator
         if (_isPaused || !float.IsFinite(nowSec) || _state is DutyCycleState.Stopped or DutyCycleState.Finished or DutyCycleState.Error)
             return BuildResult(default);
 
-        // 满级后不再发起新一轮，已进本的流程仍正常通关、拾取和退出。
-        if (!inDuty && ReachedLevelCap(_plan, ctx.PlayerLevel)
-            && _state is DutyCycleState.SelectingDuty or DutyCycleState.Preparing
-                or DutyCycleState.OpeningPanel or DutyCycleState.Queueing or DutyCycleState.CooldownBetweenRuns)
+        // 仅在副本外的安全边界判断目标，不中断当前副本或已提交的动作。
+        if (!inDuty && !flowCtx.IsBetweenAreas && !flowCtx.IsCutscene &&
+            _state is DutyCycleState.SelectingDuty or DutyCycleState.OpeningPanel or DutyCycleState.Queueing)
         {
+            var reached = ReachedGoal(in ctx);
+            if (reached == null)
+            {
+                if (nowSec - _stateEnteredSec > 15f)
+                    return EnterError("Could not verify duty stop conditions.");
+                return BuildResult(default);
+            }
+            if (reached.Value)
+            {
+                if (_completedRuns > 0 && _consecutiveAbortedRuns == 0)
+                    BeginMaintenance(DutyLoopPhase.After, nowSec);
+                else
+                    TransitionTo(DutyCycleState.Finished, nowSec);
+                return BuildResult(default);
+            }
+        }
+
+        // 满级后不再发起新一轮，已进本的流程仍正常通关、拾取和退出。
+        if (!inDuty && LoopPhase != DutyLoopPhase.After && ReachedLevelCap(_plan, ctx.PlayerLevel)
+            && _state is DutyCycleState.SelectingDuty or DutyCycleState.Preparing or DutyCycleState.LoopMaintenance
+                or DutyCycleState.OpeningPanel or DutyCycleState.Queueing)
+        {
+            _loop.Reset();
             TransitionTo(DutyCycleState.Finished, nowSec);
             return BuildResult(default);
         }
@@ -940,29 +1016,18 @@ public sealed class DutyCycleOrchestrator
                     return BuildResult(default);
                 }
 
-                if (!TrySelectDutyForLevel(
-                        _plan,
-                        ctx.PlayerLevel,
-                        ctx.PlayerItemLevel,
-                        ctx.DutyItemLevelRequired,
-                        ctx.IsDutyUnlocked,
-                        ctx.ResolveCandidateFlow,
-                        out var selected,
-                        out var conditionId,
-                        out var selectedSourceId,
-                        out var selectError))
+                // 中止重排不重复执行首轮或轮间的交装与消费。
+                var phase = _consecutiveAbortedRuns > 0 ? DutyLoopPhase.None
+                    : _completedRuns == 0 ? DutyLoopPhase.Before : DutyLoopPhase.Between;
+                var checkGear = (_plan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates) &&
+                    _plan.LoopOptions.Enabled(phase) && _plan.PrepOptions.AutoEquipRecommendedGear &&
+                    (_plan.LoopOptions.EquipPhases & phase) != 0;
+                // 旧装备没有可进副本时，先检查推荐装备。换装后在修理、补食前按实际装等重新筛选。
+                if (!TryPrepareSelection(in ctx, checkGear, out var selectError))
                     return EnterError(selectError);
-
-                var runnable = _flowEngine.CheckRunnable(selected);
-                if (!runnable.IsValid)
-                    return EnterError($"Duty flow '{selected.DutyKey}' cannot run: {FirstError(runnable)}");
-
-                _selectedDocument = selected;
-                _selectedConditionId = conditionId;
-                _selectedSourceId = selectedSourceId;
+                _itemLevelBeforeGear = checkGear ? ctx.PlayerItemLevel : null;
                 _abortedCurrentRun = false;
-                _prepPlanner.BeginPrep(_plan.PrepOptions);
-                TransitionTo(DutyCycleState.Preparing, nowSec);
+                BeginMaintenance(phase, nowSec, ctx.IsDutyPanelOpen);
                 return BuildResult(default);
             }
 
@@ -986,17 +1051,46 @@ public sealed class DutyCycleOrchestrator
                 if (_prepPlanner.IsPaused)
                     _prepPlanner.Resume(nowSec);
 
-                var consumables = ctx.Consumables;
-                _lastPrepStatus = _prepPlanner.Tick(in flowCtx, _plan.PrepOptions, in consumables);
+                if (_maintenanceStep == DutyMaintenanceStep.Equipment &&
+                    _itemLevelBeforeGear is { } previous && _prepPlanner.State == DutyPrepState.CheckingDurability)
+                {
+                    if (previous > 0 && ctx.PlayerItemLevel <= 0)
+                        return EnterError("Could not read item level after gear check.");
+                    if (!TryPrepareSelection(in ctx, false, out var selectError))
+                        return EnterError(selectError);
+                    _itemLevelBeforeGear = null;
+                }
+
+                var consumables = _phasePrep.SpiritbondPotionItemId != 0 || _phasePrep.CompanyExpScrollItemId != 0
+                    ? _loop.WithBuffs(ctx.Consumables) : ctx.Consumables;
+                _lastPrepStatus = _prepPlanner.Tick(in flowCtx, _phasePrep, in consumables);
                 if (_lastPrepStatus.State == DutyPrepState.Completed)
                 {
-                    TransitionTo(ctx.IsDutyPanelOpen ? DutyCycleState.Queueing : DutyCycleState.OpeningPanel, nowSec);
+                    AdvanceMaintenance(nowSec, ctx.IsDutyPanelOpen);
                 }
                 else if (_lastPrepStatus.State == DutyPrepState.Failed)
                 {
-                    return EnterError($"Pre-duty prep failed ({_lastPrepStatus.FailureReason}): {_lastPrepStatus.FailureDetail}");
+                    return EnterError($"{LoopPhase} prep failed ({_lastPrepStatus.FailureReason}): {_lastPrepStatus.FailureDetail}");
                 }
 
+                return BuildResult(default);
+            }
+
+            case DutyCycleState.LoopMaintenance:
+            {
+                if (inDuty)
+                {
+                    EnterRunningDuty(in flowCtx, startedAlreadyInDuty: true);
+                    return BuildResult(default);
+                }
+                if (flowCtx.IsBetweenAreas || flowCtx.IsCutscene)
+                    return BuildResult(default);
+
+                var result = _loop.Tick(nowSec - _stateEnteredSec, _maintenanceStep);
+                if (result.IsFailed)
+                    return EnterError($"{LoopPhase} maintenance failed: {result.Reason}");
+                if (result.IsSucceeded)
+                    AdvanceMaintenance(nowSec, ctx.IsDutyPanelOpen);
                 return BuildResult(default);
             }
 
@@ -1257,11 +1351,9 @@ public sealed class DutyCycleOrchestrator
                     return BuildResult(default);
                 }
 
-                if (_plan.TargetRunCount > 0 && _completedRuns >= _plan.TargetRunCount)
-                {
-                    TransitionTo(DutyCycleState.Finished, nowSec);
+                // 退本切图时等级可能尚不可读，落地后再判定是否应执行末轮维护。
+                if (TryFinishAfterExit(nowSec, ctx.PlayerLevel))
                     return BuildResult(default);
-                }
 
                 if ((nowSec - _stateEnteredSec) >= MathF.Max(0f, _plan.CooldownBetweenRunsSec))
                     TransitionTo(DutyCycleState.SelectingDuty, nowSec);
@@ -1335,6 +1427,7 @@ public sealed class DutyCycleOrchestrator
             return;
         }
 
+        _loop.Reset();
         _prepPlanner.Reset();
         _lastPrepStatus = default;
         _flowCompletedSec = float.NegativeInfinity;
@@ -1384,6 +1477,89 @@ public sealed class DutyCycleOrchestrator
         _ => false
     };
 
+    private bool TryPrepareSelection(in DutyCycleContext ctx, bool allowPreview, out string error)
+    {
+        // 换装预选只放宽装等要求，仍需按来源解析脚本并检查副本解锁状态。
+        if (!TrySelectDutyForLevel(_plan, ctx.PlayerLevel, ctx.PlayerItemLevel, ctx.DutyItemLevelRequired,
+                ctx.IsDutyUnlocked, ctx.ResolveCandidateFlow, out var selected, out var conditionId, out var sourceId, out error) &&
+            !(allowPreview && ctx.PlayerItemLevel > 0 && TrySelectDutyForLevel(_plan, ctx.PlayerLevel,
+                ctx.PlayerItemLevel, null, ctx.IsDutyUnlocked, ctx.ResolveCandidateFlow,
+                out selected, out conditionId, out sourceId, out error)))
+            return false;
+        var runnable = _flowEngine.CheckRunnable(selected);
+        if (!runnable.IsValid)
+        {
+            error = $"Duty flow '{selected.DutyKey}' cannot run: {FirstError(runnable)}";
+            return false;
+        }
+        _selectedDocument = selected;
+        _selectedConditionId = conditionId;
+        _selectedSourceId = sourceId;
+        return true;
+    }
+
+    private bool? ReachedGoal(in DutyCycleContext ctx)
+    {
+        var options = _plan.LoopOptions;
+        if (options.StopLevel > 0 && ctx.PlayerLevel >= options.StopLevel ||
+            options.StopItemLevel > 0 && ctx.PlayerItemLevel >= options.StopItemLevel)
+            return true;
+        if (options.StopItemQuantity > 0 && options.StopItemId > 0)
+        {
+            if (!_loop.TryCount(options.StopItemId, out var count)) return null;
+            if (count >= options.StopItemQuantity) return true;
+        }
+        if (options.StopLevel > 0 && ctx.PlayerLevel == 0 || options.StopItemLevel > 0 && ctx.PlayerItemLevel <= 0)
+            return null;
+        return false;
+    }
+
+    private void BeginMaintenance(DutyLoopPhase phase, float nowSec, bool panelOpen = false)
+    {
+        if (phase == DutyLoopPhase.After) _itemLevelBeforeGear = null;
+        _loop.Begin(phase, _plan.LoopOptions);
+        _maintenanceIndex = 0;
+        AdvanceMaintenance(nowSec, panelOpen);
+    }
+
+    private void AdvanceMaintenance(float nowSec, bool panelOpen)
+    {
+        var options = _loop.Options;
+        var order = options.Order(LoopPhase);
+        while (_loop.Enabled && _maintenanceIndex < order.Length)
+        {
+            var step = order[_maintenanceIndex++];
+            _maintenanceStep = step;
+            if (step is DutyMaintenanceStep.Equipment or DutyMaintenanceStep.Supplies)
+            {
+                var supplies = step == DutyMaintenanceStep.Supplies;
+                _phasePrep = _plan.PrepOptions.ForPhase(LoopPhase, options, supplies);
+                if (supplies
+                    ? _phasePrep.FoodItemId == 0 && _phasePrep.SpiritbondPotionItemId == 0 && _phasePrep.CompanyExpScrollItemId == 0
+                    : LoopPhase == DutyLoopPhase.After && !_phasePrep.AutoEquipRecommendedGear && _phasePrep.RepairMode == DutyRepairMode.Disabled)
+                    continue;
+                _prepPlanner.BeginPrep(_phasePrep);
+                TransitionTo(DutyCycleState.Preparing, nowSec);
+                return;
+            }
+            if ((options.PhasesFor(step) & LoopPhase) == 0) continue;
+            TransitionTo(DutyCycleState.LoopMaintenance, nowSec);
+            return;
+        }
+
+        _maintenanceStep = null;
+        if (_loop.Enabled && _maintenanceIndex == order.Length && (options.InventoryPhases & LoopPhase) != 0)
+        {
+            _maintenanceIndex++;
+            TransitionTo(DutyCycleState.LoopMaintenance, nowSec);
+            return;
+        }
+        var finished = LoopPhase == DutyLoopPhase.After;
+        _loop.Reset();
+        TransitionTo(finished ? DutyCycleState.Finished :
+            panelOpen ? DutyCycleState.Queueing : DutyCycleState.OpeningPanel, nowSec);
+    }
+
     private void OnDutyExited(float nowSec, byte playerLevel)
     {
         _flowEngine.Stop();
@@ -1404,10 +1580,20 @@ public sealed class DutyCycleOrchestrator
             return;
         }
 
-        if (ReachedLevelCap(_plan, playerLevel) || (_plan.TargetRunCount > 0 && _completedRuns >= _plan.TargetRunCount))
-            TransitionTo(DutyCycleState.Finished, nowSec);
-        else
+        if (!TryFinishAfterExit(nowSec, playerLevel))
             TransitionTo(DutyCycleState.CooldownBetweenRuns, nowSec);
+    }
+
+    private bool TryFinishAfterExit(float nowSec, byte playerLevel)
+    {
+        if (!ReachedLevelCap(_plan, playerLevel) && (_plan.TargetRunCount <= 0 || _completedRuns < _plan.TargetRunCount))
+            return false;
+
+        if (_consecutiveAbortedRuns == 0)
+            BeginMaintenance(DutyLoopPhase.After, nowSec);
+        else
+            TransitionTo(DutyCycleState.Finished, nowSec);
+        return true;
     }
 
     private bool RollPendingLoot(float nowSec)
@@ -1466,6 +1652,7 @@ public sealed class DutyCycleOrchestrator
     private DutyCycleStepResult EnterError(string detail, in DutyFlowStepResult flowOut = default)
     {
         CancelOwnQueue();
+        _loop.Reset();
         _flowEngine.Stop();
         _errorDetail = detail;
         _isPaused = false;

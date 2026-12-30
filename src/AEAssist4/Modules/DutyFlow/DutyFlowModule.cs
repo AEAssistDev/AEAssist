@@ -653,8 +653,12 @@ internal sealed partial class DutyFlowModule : IModule
             var foodLabel = SettingSearch.Label("dutyflow.food"); // 排本前自动吃食物
             using (UiLayout.WithLabeledItemWidth(FormComboWidth, foodLabel))
                 UiSelect.Combo(foodLabel, FoodPreview(runPlan.FoodItemId, lang), _drawFoodOptions);
-            UiTooltip.ForLast(App.Loc("dutyflow.food_hint")); // 进食增益剩余不足 5 分钟时，在排本前吃所选食物（只列出背包里有的，优先 HQ）。
+            UiTooltip.ForLast(App.Loc("dutyflow.food_hint")); // 优先 HQ
+            DrawLoopSettings(runPlan, lang);
         }
+
+        if (_service.CycleState == DutyCycleState.LoopMaintenance)
+            UiText.Wrapped(_service.LoopStatus);
 
         if (_service.FoodIssue == DutyFoodIssue.NotOwned)
         {

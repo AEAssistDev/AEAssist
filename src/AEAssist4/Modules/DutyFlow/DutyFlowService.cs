@@ -55,6 +55,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     private readonly IMemApiNpcRepair _npcRepair;
     private readonly IMemApiEventDialog _dialog;
     private readonly IClock _clock;
+    private readonly IPlayerState? _loopPlayer;
+    private ulong _loopOwner;
     private readonly IDutyFlowPort? _flowPort;
     private readonly IDutyCyclePort? _cyclePort;
     private readonly DutyFlowTraceBuffer? _trace;
@@ -141,8 +143,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         DutyFlowScriptHost? scriptHost = null,
         EncounterHost? encounterHost = null,
         DutyFlowRepositoryService? repositoryService = null,
-        IContentPackRuntime? contentPackRuntime = null)
+        IContentPackRuntime? contentPackRuntime = null,
+        IPlayerState? loopPlayer = null)
     {
+        _loopPlayer = loopPlayer;
         _configuration = configuration;
         _catalog = catalog;
         _flowEngine = flowEngine;
@@ -211,6 +215,9 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
     /// <summary>当前循环状态。</summary>
     public DutyCycleState CycleState => _cycle.State;
+
+    /// <summary>当前循环维护的等待原因。</summary>
+    public string LoopStatus => _cycle.LoopStatus;
 
     /// <summary>最近一次错误详情，无错误时为空串。</summary>
     public string ErrorDetail => _cycle.ErrorDetail;
@@ -522,6 +529,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
         _sawMacroTeleportSinceLastTick = false;
         _missedFrameCount = 0;
+        _loopOwner = _loopPlayer?.ContentId ?? 0;
         _cycle.Start(BuildCyclePlan(runPlan), _clock.ElapsedMs / 1000f);
         if (runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId != 0u)
             TryPrewarmEncounter(runPlan.TargetTerritoryId);
@@ -544,6 +552,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         ReleaseMacroMovement();
         _cycle.Pause(_clock.ElapsedMs / 1000f);
         ReleaseExternalCombatControls();
+        if (_cycle.State == DutyCycleState.Error)
+        {
+            CoreLogger.Warning($"[DutyFlow] PauseCycle: {_cycle.ErrorDetail}");
+            return;
+        }
         PushTrace(DutyFlowTraceEventKind.Pause, "Paused");
         CoreLogger.Info($"[DutyFlow] PauseCycle: node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId}");
     }
@@ -554,6 +567,16 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         if (!_running || !_cycle.IsPaused)
             return;
 
+        // 普通继续也必须撤销暂停期间关闭的交装和兑换授权，保留当前副本和排队选项。
+        var latest = BuildCyclePlan(_configuration.DutyFlow.GetActiveRunPlan());
+        var current = _cycle.Plan;
+        current.LoopOptions = latest.LoopOptions;
+        current.PrepOptions = latest.PrepOptions;
+        current.ExitDutyDelaySec = latest.ExitDutyDelaySec;
+        current.CooldownBetweenRunsSec = latest.CooldownBetweenRunsSec;
+        _cycle.UpdatePlan(current);
+        if (_cycle.State == DutyCycleState.Error)
+            return;
         var flowCtx = BuildFlowContext(_clock.ElapsedMs / 1000f, _dutyControl.IsInCutscene(), includeActors: false);
         _cycle.Resume(in flowCtx);
         PushTrace(DutyFlowTraceEventKind.Resume, "Resumed");
@@ -571,6 +594,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
     private void StopCore(string traceMessage, string logLabel)
     {
+        _dutyControl.CancelRecommendedGear();
+        _dutyControl.CancelSelfRepair();
         CaptureLastNodeSummary();
         _configuration.DutyFlow.Enabled = false;
         _running = false;
@@ -680,6 +705,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _watchdog.Config = StuckWatchdogConfig.Default with { AbortAfterSec = runPlan.StuckAbortTimeoutSec };
         var cyclePlan = BuildCyclePlan(runPlan);
         _cycle.UpdatePlan(cyclePlan);
+        if (_running && _cycle.State == DutyCycleState.Error)
+        {
+            feedback = _lastReloadFeedback = _cycle.ErrorDetail;
+            return false;
+        }
 
         var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
         var officialPackDir = ResolveOfficialPackDirectory(bundledFlowsDir);
@@ -977,6 +1007,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return false;
         }
 
+        if (!wasRunning) _loopOwner = _loopPlayer?.ContentId ?? 0;
         _configuration.DutyFlow.Enabled = true;
         _running = true;
         LatestMacroRequest = MacroMovementRequest.None;
@@ -1162,7 +1193,14 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return;
         }
 
+        _dutyControl.ContinueSelfRepairCleanup();
         PumpPendingPreviewFlows();
+
+        if (_running && _loopPlayer != null && _loopPlayer.ContentId != _loopOwner)
+        {
+            StopCore("Character changed", nameof(StopCycle));
+            return;
+        }
 
         var recording = _recorder is { IsRecording: true };
         var enabled = _configuration.DutyFlow.Enabled && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
@@ -1350,6 +1388,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         var flowCtx = BuildFlowContext(nowSec, inCutscene, includeActors: true);
         _sawBetweenAreasSinceLastTick = false;
         _sawMacroTeleportSinceLastTick = false;
+        var previousPhase = _cycle.LoopPhase;
+        var previousStep = _cycle.MaintenanceStep;
         var step = _cycle.Tick(new DutyCycleContext
         {
             PlayerLevel = world.PlayerLevel,
@@ -1368,6 +1408,13 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         });
 
         SyncSelectedSourceExecutionBinding();
+        if (_cycle.LoopPhase != DutyLoopPhase.None &&
+            (previousPhase != _cycle.LoopPhase || previousStep != _cycle.MaintenanceStep))
+            CoreLogger.Info($"[DutyFlow] Maintenance {_cycle.LoopPhase} · {_cycle.MaintenanceStep?.ToString() ?? "Inventory"}");
+
+        if (_dutyControl.RecommendedGearPending &&
+            (step.State != DutyCycleState.Preparing || step.PrepStatus.State != DutyPrepState.EquippingRecommended))
+            _dutyControl.CancelRecommendedGear();
         CaptureLastNodeSummary();
         if (step.SelectedTerritoryId != 0u)
             TryPrewarmEncounter(step.SelectedTerritoryId);
@@ -1615,6 +1662,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     /// <summary>循环自行结束时关闭开关但保留最终状态与错误，供界面说明停止原因。</summary>
     private void FinishCycle(in DutyCycleStepResult step)
     {
+        _dutyControl.CancelRecommendedGear();
+        _dutyControl.CancelSelfRepair();
         CaptureLastNodeSummary();
         _configuration.DutyFlow.Enabled = false;
         _running = false;
@@ -3150,7 +3199,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             HoldPosition: move.HoldPosition);
     }
 
-    private static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)
+    internal static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)
     {
         var cyclePlan = new DutyCyclePlan
         {
@@ -3163,6 +3212,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             AutoLevelTargetLevel = runPlan.AutoLevelTargetLevel,
             TargetRunCount = runPlan.TargetRunCount,
             ExitDutyDelaySec = runPlan.ExitDutyDelaySec,
+            LoopOptions = runPlan.LoopOptions.Clone(),
+            CooldownBetweenRunsSec = runPlan.LoopOptions.BetweenDelaySec,
             RosterStrategy = runPlan.RosterStrategy,
             LootRule = runPlan.LootRule,
             QueueOptions = new DutyQueueOptions

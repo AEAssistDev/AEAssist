@@ -68,6 +68,20 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
     public int ConfirmReviveCount { get; private set; }
     public int SkipCutsceneCount { get; private set; }
     public int SelfRepairCount { get; private set; }
+    public bool DelaySelfRepair { get; set; }
+    public bool SelfRepairPending { get; private set; }
+    public bool SelfRepairClosing { get; private set; }
+    public void CancelSelfRepair()
+    {
+        SelfRepairClosing |= SelfRepairPending;
+        SelfRepairPending = false;
+    }
+    public void ContinueSelfRepairCleanup() => SelfRepairClosing = false;
+    public bool DelayRecommendedGear { get; set; }
+    public bool RecommendedUpgradeAvailable { get; set; } = true;
+    public bool RecommendedGearPending { get; private set; }
+    public int RecommendedGearCheckCount { get; private set; }
+    public void CancelRecommendedGear() => RecommendedGearPending = false;
     public int EquipRecommendedGearCount { get; private set; }
     public IReadOnlyList<(int Index, LootRollAction Action)> LootRollHistory => _lootRolls;
 
@@ -237,6 +251,10 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
         if (world.IsSourceLost)
             return false;
 
+        SelfRepairPending = DelaySelfRepair;
+        if (SelfRepairPending)
+            return false;
+
         SelfRepairCount++;
         Durability = new EquipmentDurabilitySummary(Math.Max(1, Durability.EquippedItemCount), 100, 0, false);
         return true;
@@ -245,6 +263,12 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
     public bool TryEquipRecommendedGear()
     {
         if (world.IsSourceLost)
+            return false;
+
+        if (!RecommendedGearPending)
+            RecommendedGearCheckCount++;
+        RecommendedGearPending = DelayRecommendedGear;
+        if (RecommendedGearPending || !RecommendedUpgradeAvailable)
             return false;
 
         EquipRecommendedGearCount++;

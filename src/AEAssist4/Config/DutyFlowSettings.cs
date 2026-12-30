@@ -144,6 +144,9 @@ public sealed class DutyRunPlan
     /// <summary>Whether to auto-equip recommended gear before queueing.</summary>
     public bool AutoEquipRecommendedGear { get; set; } = true;
 
+    /// <summary>当前计划的循环战备和可选军团服务。</summary>
+    public DutyLoopOptions LoopOptions { get; set; } = new();
+
     /// <summary>Automatic gear repair policy.</summary>
     public DutyRepairMode RepairMode { get; set; } = DutyRepairMode.SelfThenNpc;
 
@@ -227,6 +230,8 @@ public sealed class DutyRunPlan
 
         TargetRunCount = Math.Clamp(TargetRunCount, 0, MaxTargetRunCount);
         RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
+        LoopOptions ??= new();
+        LoopOptions.Normalize();
         NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
             ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)
             : 50f;
