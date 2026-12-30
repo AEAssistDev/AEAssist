@@ -384,14 +384,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d08stigma/scripts",
-      "sha256": "8eb7ea28248d49ad77e04e842a7f759d8018ed4431c7e50f9c27315c144e737f",
+      "sha256": "c41ccf527485357e89a169c4e82a64d38221fbbbd2a42cdefc587243ad3bba49",
       "sourceId": "_official",
       "territoryId": 986,
       "scriptDirectory": "duties/d08stigma/scripts",
       "files": [
         {
           "path": "duties/d08stigma/scripts/D08stigmaEncounterScript.cs",
-          "sha256": "23a58b834d7f460ea123a13e7ce083d1113e77b8595393d9f26dce3c77d320b4"
+          "sha256": "fe67584f03868f82853f86a8b4b68a2e75eda47fedf519c3391cf0a41b98fe13"
         }
       ]
     },
@@ -429,14 +429,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d10fell_court_of_troia/scripts",
-      "sha256": "43349dd2a2b44850af5d2ae385c908a049852309bc6cc924e13da3c20869215f",
+      "sha256": "5dcaff84a37e1157ac9c629a9c7ac9b0701f7c9396dd734f2720265fd743d57b",
       "sourceId": "_official",
       "territoryId": 1070,
       "scriptDirectory": "duties/d10fell_court_of_troia/scripts",
       "files": [
         {
           "path": "duties/d10fell_court_of_troia/scripts/D10fellCourtOfTroiaEncounterScript.cs",
-          "sha256": "feb5c1ff17bcdfe5840e35af0a59f46a88632e8a2497ae3bef743d8997f896ba"
+          "sha256": "684f707e27adae0ef51b4718e0e97bb2b3cdf5a65f601e01a2e3841a97a5c33c"
         }
       ]
     },

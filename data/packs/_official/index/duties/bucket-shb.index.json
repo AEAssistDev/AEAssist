@@ -185,14 +185,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03qitana_ravel/scripts",
-      "sha256": "5cfef5cff84d9f9633f193096b44d80ec6882d98fd2a2ac1fbc0d8094e007d55",
+      "sha256": "9ecd598e2126eaabfa0fbe4adaa30ff15524a4d66291ccde98cf2ff1309c3f06",
       "sourceId": "_official",
       "territoryId": 823,
       "scriptDirectory": "duties/d03qitana_ravel/scripts",
       "files": [
         {
           "path": "duties/d03qitana_ravel/scripts/D03qitanaRavelEncounterScript.cs",
-          "sha256": "74a16aa30099a61ed77f912d42a3c3939492fa36952676036c3ab37ea031f5d4"
+          "sha256": "fc0b84009727d43afb4cfd4be8b770389498cd8af59b5ffc2d973405ce330887"
         }
       ]
     },
@@ -241,14 +241,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d05mt_gulg/scripts",
-      "sha256": "00b0fad4ac1a0c222262a5f30ec7efb55c520dfda9c019a3ae9cd8414240b2fc",
+      "sha256": "2e8938067193d9a7fc208286a5dddf26daacae123d5d8b1a2f7bf6c13d665c9d",
       "sourceId": "_official",
       "territoryId": 822,
       "scriptDirectory": "duties/d05mt_gulg/scripts",
       "files": [
         {
           "path": "duties/d05mt_gulg/scripts/D05mtGulgEncounterScript.cs",
-          "sha256": "f9cd7fba9142b7cdec859be57060497eb64ad659eac3f2da57038ad11e8ccf06"
+          "sha256": "c217ad7d2b496616af0c47fbba90bbaf13efd06008a7b01c7ea6ec41d622e7a8"
         }
       ]
     },
@@ -297,14 +297,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d07twinning/scripts",
-      "sha256": "f85f341c20e565391b8f9056affdcc58afdcbe1667d391c4ff736e1d2d785ccb",
+      "sha256": "04114d31f0181acce9abf26ebc466cade7fac782db843cc21129f621a2df2dca",
       "sourceId": "_official",
       "territoryId": 840,
       "scriptDirectory": "duties/d07twinning/scripts",
       "files": [
         {
           "path": "duties/d07twinning/scripts/D07twinningEncounterScript.cs",
-          "sha256": "da9d6c836e4ff52ee5c2107495a38f1df409e0702dec392133f7ba6314d4f453"
+          "sha256": "6658220a3488f4b9dea09d4545d94e7484864d57f59607151994e764290c1844"
         }
       ]
     },

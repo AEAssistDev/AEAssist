@@ -216,14 +216,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d07kuganecastle/scripts",
-      "sha256": "bd4d1c4c676bf150978c96110d4d9de78411dc686a7bfb1ad39b58b4372dc604",
+      "sha256": "df1308d05fbd9019125b6032b3da611bcc8f359d8db918eef593fdba028bae1e",
       "sourceId": "_official",
       "territoryId": 662,
       "scriptDirectory": "duties/d07kuganecastle/scripts",
       "files": [
         {
           "path": "duties/d07kuganecastle/scripts/D07kuganecastleEncounterScript.cs",
-          "sha256": "cd32fe9864cef06448f867f56098b954138ed45608569046d501b3fe4972057d"
+          "sha256": "fcf4d5af7dfa3a9edd1b556d8159dfa70164f9039e99f64f2c225ff7a935be01"
         }
       ]
     },
@@ -278,14 +278,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d10hellslid/scripts",
-      "sha256": "aa0c070676f8e19ae959b1c74beb13072ce7d7e7ffea5473dda858bba04a5c06",
+      "sha256": "632b30749d757160cd47b4249355680fe93c1695ced5f0baf8d8101c22458f9c",
       "sourceId": "_official",
       "territoryId": 742,
       "scriptDirectory": "duties/d10hellslid/scripts",
       "files": [
         {
           "path": "duties/d10hellslid/scripts/D10hellslidEncounterScript.cs",
-          "sha256": "4fa70845b27264af8720e5992080f01c6094e5b5df6f0b84065eb98f1153fc05"
+          "sha256": "27c028660fbe6b3e56c6eba54474b17aacebe78cf0922d28586d316f83de91a5"
         }
       ]
     },
@@ -295,14 +295,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d11fractalcontinuumhard/scripts",
-      "sha256": "8ac599fef4199a7bf9bc49fcc4c6494afd02e7a4fae1bbb4ff9f0782e6f1b719",
+      "sha256": "7cbc9e3dcfc07a140f7f2a698296fcd543547f8d01c13ab2eb72fba52871d37e",
       "sourceId": "_official",
       "territoryId": 743,
       "scriptDirectory": "duties/d11fractalcontinuumhard/scripts",
       "files": [
         {
           "path": "duties/d11fractalcontinuumhard/scripts/D11fractalcontinuumhardEncounterScript.cs",
-          "sha256": "6828205921cc15d25b01e3a27f3bb5b6a5a241ac1344b879573e3f4c1b2bf569"
+          "sha256": "b803a1d6e582bfe3b691bf1aea6cadf2684c50d0e9b72af6c9a2bf452084b2d6"
         }
       ]
     },
