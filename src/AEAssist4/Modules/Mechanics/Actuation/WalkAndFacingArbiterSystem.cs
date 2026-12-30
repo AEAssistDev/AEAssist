@@ -396,28 +396,17 @@ internal static class WalkAndFacingArbiterSystem
         if (floor.ContainsConfirmedReachableWalkable(playerXZ, true))
             return true;
 
-        // 邻格中心到起点的距离可能超过一个格宽。按格判断，禁止跨越连续阻断格或切过墙角。
+        // 走廊一步可能跨过完整的动态地格。用走廊判断邻接，用地格逐步核验沿途地面和墙。
         var next = result.NextWaypoint;
-        if (!floor.TryWorldToCell(playerXZ, out var px, out var pz)
-            || !floor.TryWorldToCell(next, out var nx, out var nz)
+        if (!corridor.TryWorldToCell(playerXZ, out var px, out var pz)
+            || !corridor.TryWorldToCell(next, out var nx, out var nz)
             || corridor.GetCellState(playerXZ) != WalkableCellState.Blocked
             || Math.Abs(px - nx) > 1 || Math.Abs(pz - nz) > 1)
             return false;
 
-        // 刚跨过动态格边界时，走廊格可能仍阻断。净空不足的可走格只采信同格内的安全落点。
-        var start = floor.GetCellState(px, pz);
-        if (start == DynamicFloorCellState.Unknown
-            || (start == DynamicFloorCellState.Walkable && (px != nx || pz != nz)))
-            return false;
-
-        if (px != nx && pz != nz
-            && (floor.GetCellState(px, nz) != DynamicFloorCellState.Walkable
-                || floor.GetCellState(nx, pz) != DynamicFloorCellState.Walkable))
-            return false;
-
         return corridor.GetCellState(next) == WalkableCellState.Walkable
             && floor.ContainsConfirmedReachableWalkable(next, true)
-            && floor.IsSegmentClearOfTerrain(playerXZ, next, isArenaUnbounded: true, allowExitStartBlocked: true);
+            && floor.CanExitToConfirmedFloor(playerXZ, next);
     }
 
     private static bool IsIdleCorridorFloorConflict(in WalkableDomain domain, Vector2 playerXZ, float nowSec) =>

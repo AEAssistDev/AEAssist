@@ -1009,19 +1009,28 @@ public sealed class MovementAuditRegressionTests
     [InlineData(SolveTier.L0Analytic, 1, 1, true)]
     [InlineData(SolveTier.L0Analytic, 1, 1, false)]
     [InlineData(SolveTier.L0Analytic, 2, 0, false)]
-    public void IdleSlopeRecoveryChecksNeighborCellsAcrossSolverTiers(SolveTier? tier, int dx, int dz, bool canYield)
+    [InlineData(null, 2, 0, true, 34.90f, 432.75f, 1)]
+    [InlineData(null, 2, 0, true, 34.90f, 432.70f)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, true, 34.90f)]
+    [InlineData(SolveTier.Unavoidable, 2, 0, true, 34.90f)]
+    [InlineData(SolveTier.L0Analytic, 2, 0, false, 34.90f)]
+    public void IdleSlopeRecoveryChecksNeighborCellsAcrossSolverTiers(
+        SolveTier? tier, int dx, int dz, bool canYield, float startX = 30.625f, float startZ = 432.52f,
+        int? refinedDx = null)
     {
-        var xz = new Vector2(30.625f, 432.52f);
+        // 同一步走廊寻路，1.5 码格与 1.25 码地格错开时会跨过完整的中间地格。
+        var xz = new Vector2(startX, startZ);
         var pos = new Vector3(xz.X, 180.31f, xz.Y);
-        var next = new Vector2(xz.X, 433.125f) + new Vector2(dx, dz) * DynamicFloorGrid.CellSizeYalms;
         var floor = new DynamicFloorGrid();
         floor.SetAnchorCenteredAt(xz, pos.Y);
+        Assert.True(floor.TryWorldToCell(xz, out var px, out var pz));
+        var next = floor.GetCellCenter(px + dx, pz + dz);
         Assert.True(floor.SetCellState(xz, DynamicFloorCellState.Blocked, pos.Y));
         Assert.True(floor.SetCellState(next, DynamicFloorCellState.Walkable, pos.Y));
         if (dz != 0 || dx > 1)
         {
             var side = canYield ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked;
-            Assert.True(floor.SetCellState(new Vector2(31.875f, xz.Y), side, pos.Y));
+            Assert.True(floor.SetCellState(px + 1, pz, side, pos.Y));
             if (dz != 0)
                 Assert.True(floor.SetCellState(new Vector2(xz.X, next.Y), side, pos.Y));
         }
@@ -1036,7 +1045,10 @@ public sealed class MovementAuditRegressionTests
             ? new SolverResult { Tier = tier.Value, PlanNeedsMove = true, NeedsMove = true, NextWaypoint = next, TargetPoint = next }
             : new HybridAvoidanceSolver().Solve(new SolverWorkspace(), domain, [], GoalSpec.None(), player, 0f, SolverConfig.Default);
         Assert.True(result.PlanNeedsMove && result.NeedsMove, $"tier={result.Tier}, next={result.NextWaypoint}");
-        Assert.True(Vector2.Distance(xz, result.NextWaypoint) > DynamicFloorGrid.CellSizeYalms);
+        Assert.True(floor.TryWorldToCell(result.NextWaypoint, out var nx, out _));
+        Assert.Equal(refinedDx ?? dx, nx - px);
+        if (!refinedDx.HasValue)
+            Assert.True(Vector2.Distance(xz, result.NextWaypoint) > DynamicFloorGrid.CellSizeYalms);
         var micro = WalkAndFacingArbiterSystem.BuildMicroRequest(
             new PerceptionFrameSnapshot { IsFrameExecutable = true, PlayerPos3D = pos, PlayerXZ = xz },
             new CombatObjectiveFrameOutput { PlayerState = player },
