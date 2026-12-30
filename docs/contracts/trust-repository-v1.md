@@ -87,7 +87,7 @@ DutyFlowRepos/<packageId>/
 `DutyFlowService` 与 `DutyFlowScriptHost` 按以下确定性优先级解析流程与脚本：
 
 1. **自定义目录覆盖**（`CustomFlowsDirectory` / `CustomDutiesDirectory` 非空时完全替代下方三层）
-2. **已授权的内容包叠加层**（当前角色经 `IContentPackRuntime` 显式授权的临时回放覆写、本地稿 `Packs/local/<draftId>/` 或受管内容包；旧版未授权 `Packs/local/duties/` 目录不再自动叠加，录制器默认写入 `StudioWorkspace/recordings/duties/flows/`）
+2. **已授权的内容包叠加层**（当前角色经 `IContentPackRuntime` 显式授权的临时回放覆写、本地稿 `Packs/local/<draftId>/` 或受管内容包；未授权的本地目录不自动叠加，录制器默认写入 `StudioWorkspace/recordings/duties/flows/`）
 3. **已启用的第三方配置包**（`DutyFlowRepos/<packageId>/`，按 `packageId` 序数升序确定性优先；可在 UI 逐包停用或卸载）
 4. **官方内容包**（`Packs/_official/`）
 
