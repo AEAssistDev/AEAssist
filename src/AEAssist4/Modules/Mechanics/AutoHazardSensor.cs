@@ -432,6 +432,9 @@ public sealed partial class AutoHazardSensor
                 if (ev.ActionId != 0u && IsKnownNonHazardHeadmarker(ev.ActionId))
                     continue;
 
+                if (ev.ActionId != 0u && IsEngineOwnedActionId(ev.ActionId, engineOwnedHeadmarkerIds))
+                    continue;
+
                 if (ev.ActionId != 0u && IsKnownPartyStackHeadmarker(ev.ActionId))
                 {
                     var stackTargetId = ev.TargetObjectId ?? ev.ActorObjectId;
@@ -446,9 +449,6 @@ public sealed partial class AutoHazardSensor
                     }
                     continue;
                 }
-
-                if (ev.ActionId != 0u && IsEngineOwnedActionId(ev.ActionId, engineOwnedHeadmarkerIds))
-                    continue;
             }
             else if (ev.Kind == CombatEventKind.Tether)
             {
