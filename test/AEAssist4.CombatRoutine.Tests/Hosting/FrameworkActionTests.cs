@@ -338,6 +338,79 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(PelotonSceneScope.AllPve, DutyState.None, null, null, false, null, true)]
+    [InlineData(PelotonSceneScope.AllPve, DutyState.InProgress, true, false, false, null, true)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.None, null, null, false, null, false)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.None, null, null, false, (ushort)42, false)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.InProgress, true, false, false, null, true)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.Complete, true, true, false, null, true)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.None, true, null, false, null, true)]
+    [InlineData(PelotonSceneScope.DutyOnly, DutyState.None, null, null, true, null, true)]
+    [InlineData(PelotonSceneScope.DungeonOnly, DutyState.None, null, null, false, null, false)]
+    [InlineData(PelotonSceneScope.DungeonOnly, DutyState.InProgress, true, false, false, null, false)]
+    [InlineData(PelotonSceneScope.DungeonOnly, DutyState.InProgress, true, true, false, null, true)]
+    [InlineData(PelotonSceneScope.DungeonOnly, DutyState.Complete, true, true, false, null, true)]
+    [InlineData(PelotonSceneScope.DungeonOnly, DutyState.InProgress, true, false, true, null, true)]
+    [InlineData(PelotonSceneScope.DutyAndFate, DutyState.None, null, null, false, null, false)]
+    [InlineData(PelotonSceneScope.DutyAndFate, DutyState.None, null, null, false, (ushort)42, true)]
+    [InlineData(PelotonSceneScope.DutyAndFate, DutyState.InProgress, true, false, false, null, true)]
+    public void AutoPelotonRespectsConfiguredSceneScope(
+        PelotonSceneScope scope,
+        DutyState dutyState,
+        bool? isDutyStarted,
+        bool? isDungeon,
+        bool inDeepDungeon,
+        ushort? activeFateId,
+        bool expected)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.Bard, Role = JobRole.RangedDps, IsMoving = true, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(world.Encounter with
+        {
+            InCombat = false,
+            IsPvp = false,
+            IsLevelSynced = true,
+            SyncedLevel = 100,
+            CountdownRemainingMs = null,
+            DutyState = dutyState,
+            IsDutyStarted = isDutyStarted,
+            IsDungeon = isDungeon,
+            InDeepDungeon = inDeepDungeon,
+            ActiveFateId = activeFateId
+        });
+        world.Declare(SimulatedActionSpec.Ogcd(Peloton, recastMs: 5_000, rangeYalms: 0) with
+        {
+            Level = 20,
+            AppliedStatuses = [new(PelotonStatus, 30_000, Side: SimulatedStatusSide.Self)]
+        });
+
+        var attempts = Run(world, new() { IsEnabled = true, AutoPeloton = true, PelotonScope = scope }, frameCount: 70);
+
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(Peloton, attempt.ActualId);
+        }
+        else
+            Assert.Empty(attempts);
+    }
+
+    [Fact]
+    public void PelotonScopeDefaultsAndFallsBackToAllPveForInvalidEnumValues()
+    {
+        var settings = new CombatRoutineSettings();
+        Assert.Equal(PelotonSceneScope.AllPve, settings.PelotonScope);
+        Assert.Equal(PelotonSceneScope.AllPve, settings.EffectivePelotonScope);
+
+        settings.PelotonScope = (PelotonSceneScope)99;
+        Assert.Equal(PelotonSceneScope.AllPve, settings.EffectivePelotonScope);
+    }
+
+    [Theory]
     [InlineData(JobId.BlackMage, 100, false, false)]
     [InlineData(JobId.Warrior, 17, false, false)]
     [InlineData(JobId.Warrior, 18, false, true)]

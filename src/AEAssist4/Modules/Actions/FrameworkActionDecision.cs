@@ -344,6 +344,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     {
         if (!settings.AutoPeloton || frame.Header.SampledAtMs < _pelotonRetryAtMs
             || frame.Encounter is not { IsPvp: false, InCombat: false }
+            || !MatchesPelotonScene(frame.Encounter, settings.EffectivePelotonScope)
             || frame.Encounter.CountdownRemainingMs is >= 0
             || frame.Player is not { Role: JobRole.RangedDps, InCombat: false, IsDead: false, IsMoving: true }
             || FrameQuery.Status(frame, frame.Player.ObjectId, PelotonStatusId) is { RemainingMs: null or > 0 }
@@ -352,6 +353,20 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
 
         return SelfAbility(PelotonKey, PelotonId);
     }
+
+    internal static bool MatchesPelotonScene(EncounterSnapshot encounter, PelotonSceneScope scope) => scope switch
+    {
+        PelotonSceneScope.DutyOnly => IsInDutyScene(in encounter),
+        PelotonSceneScope.DungeonOnly => IsInDutyScene(in encounter)
+            && (encounter.IsDungeon == true || encounter.InDeepDungeon == true),
+        PelotonSceneScope.DutyAndFate => IsInDutyScene(in encounter) || encounter.ActiveFateId is > 0,
+        _ => true
+    };
+
+    private static bool IsInDutyScene(in EncounterSnapshot encounter) =>
+        encounter.DutyState is DutyState.InProgress or DutyState.Complete
+        || encounter.IsDutyStarted is not null
+        || encounter.InDeepDungeon == true;
 
     /// <summary>按职能解析本职业对应的防击退技能 ID（无防击退返回 0）。</summary>
     internal static uint GetAntiKnockbackActionId(JobRole? role) => role switch
