@@ -46,7 +46,7 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
         {
             // Source: Endwalker/Dungeon/D03Vanaspati/D031Snatcher.cs
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 25142u, 6f, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25138u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 9f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25138u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 9f));
             // LostHope (25143) applies Temporary Misdirection status (BMR watches 1422/2936/3694/3909)
             ActivatePersistentComponent(new MisdirectionComponent(this, 1422u));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25139u, HazardShape.Cone, 40f, MathF.PI * 0.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 8f));
@@ -56,6 +56,13 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25144u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = 25143u, StatusId = 0u, Severity = 2, HintCode = "lost_hope_misdirection" },
             ]));
+            // CombatHintsComponent does not auto-register CombatHintKind.Mitigation ActionIds.
+            ActivatePersistentComponent(new LostHopeOwnershipComponent(this));
+        }
+
+        private sealed class LostHopeOwnershipComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(25143u);
         }
     }
 
