@@ -14,8 +14,10 @@ public sealed class CombinatorialSlotSolver
     public const int MaxStages = 8;
     /// <summary>最大并发追踪规则状态槽数（支持同 StageIndex 多条不同 RuleId 规则并行不互相清空）。</summary>
     public const int MaxTrackedRules = 16;
-    /// <summary>最大成员/槽位数。</summary>
+    /// <summary>最大成员数。</summary>
     public const int MaxSize = 8;
+    /// <summary>最大候选槽位数（支持最多 16 座并发塔）。</summary>
+    public const int MaxSlots = 16;
     /// <summary>启动保护期最短持续时长（秒）。</summary>
     public const float StartupProtectionDurationSec = 1.2f;
     /// <summary>启动保护期要求的最短剩余时间（秒）。</summary>
@@ -55,16 +57,16 @@ public sealed class CombinatorialSlotSolver
         public float LastUpdateSec;
         public float TowerResolveAtSec;
         public int TowerCount;
-        private readonly Vector2[] _towerAnchors = new Vector2[MaxSize];
+        private readonly Vector2[] _towerAnchors = new Vector2[MaxSlots];
         public int StandardSelfSlot = -1;
         public int CommittedSelfSlot = -1;
         public int TotalSelfRebinds;
         public bool SelfLocked;
-        public readonly float[] TabuUntilSec = new float[MaxSize];
+        public readonly float[] TabuUntilSec = new float[MaxSlots];
         public readonly ulong[] TrackedAllyIds = new ulong[MaxSize];
-        public readonly ulong[] LastAssignedMemberIdBySlot = new ulong[MaxSize];
-        public readonly float[] AllySlotDwellSec = new float[MaxSize * MaxSize];
-        public readonly bool[] AllyOccupyingSlot = new bool[MaxSize * MaxSize];
+        public readonly ulong[] LastAssignedMemberIdBySlot = new ulong[MaxSlots];
+        public readonly float[] AllySlotDwellSec = new float[MaxSize * MaxSlots];
+        public readonly bool[] AllyOccupyingSlot = new bool[MaxSize * MaxSlots];
 
         public void Reset()
         {
@@ -98,7 +100,7 @@ public sealed class CombinatorialSlotSolver
             if (TowerCount > 0)
             {
                 const float toleranceSq = 0.25f * 0.25f;
-                const float unmatched = (MaxSize + 1) * toleranceSq;
+                const float unmatched = (MaxSlots + 1) * toleranceSq;
                 var size = Math.Max(count, TowerCount);
                 Span<float> costs = stackalloc float[size * size];
                 costs.Fill(unmatched);
@@ -138,10 +140,10 @@ public sealed class CombinatorialSlotSolver
 
         private static void RemapColumns<T>(T[] table, ReadOnlySpan<int> previous) where T : unmanaged
         {
-            Span<T> original = stackalloc T[MaxSize];
-            for (var offset = 0; offset < table.Length; offset += MaxSize)
+            Span<T> original = stackalloc T[MaxSlots];
+            for (var offset = 0; offset < table.Length; offset += MaxSlots)
             {
-                var row = table.AsSpan(offset, MaxSize);
+                var row = table.AsSpan(offset, MaxSlots);
                 row.CopyTo(original);
                 row.Clear();
                 for (var s = 0; s < previous.Length; s++)
@@ -297,7 +299,7 @@ public sealed class CombinatorialSlotSolver
     {
         var stageIdx = Math.Clamp((int)rule.StageIndex, 0, MaxStages - 1);
         var state = FindOrAllocateStageState((byte)stageIdx, rule.RuleId, nowSec);
-        var slotCount = Math.Min((int)rule.SlotCount, MaxSize);
+        var slotCount = Math.Min((int)rule.SlotCount, MaxSlots);
         var memberCount = Math.Min(members.Length, MaxSize);
         var n = Math.Min(slotCount, memberCount);
 
@@ -359,7 +361,7 @@ public sealed class CombinatorialSlotSolver
                 selectedIdx[selectedCount++] = i;
         }
         // 若合法存活成员不足 slotCount，补入其余可用位置成员（仍在代价矩阵中赋 10_000f 惩罚）。
-        for (var i = 0; i < memberCount && selectedCount < slotCount; i++)
+        for (var i = 0; i < memberCount && selectedCount < slotCount && selectedCount < MaxSize; i++)
         {
             if (members[i].PositionUnavailable)
                 continue;
@@ -451,7 +453,7 @@ public sealed class CombinatorialSlotSolver
                 }
                 if (isSingleSoakerTowerRule && !mem.IsSelf && !disallowedPosition)
                 {
-                    var cellIdx = (m * MaxSize) + s;
+                    var cellIdx = (m * MaxSlots) + s;
                     var allySettledInSlot = state.AllyOccupyingSlot[cellIdx]
                         && (state.CommittedSelfSlot < 0
                             || s != state.CommittedSelfSlot
@@ -977,7 +979,7 @@ public sealed class CombinatorialSlotSolver
 
         Span<int> assignedSlot = stackalloc int[MaxSize];
         assignedSlot.Fill(-1);
-        Span<int> slotCounts = stackalloc int[MaxSize];
+        Span<int> slotCounts = stackalloc int[slotCount];
         slotCounts.Clear();
 
         // 1. 优先严格按 AllowedPositions 轻锐/职能掩码分配（高于距离与黑魔纹 StationLeavePenalty）。
@@ -1270,7 +1272,7 @@ public sealed class CombinatorialSlotSolver
                     continue;
 
                 var cost = dist + strategy.GetRoleRank(member.PartyPosition) * 0.01f;
-                var cell = m * MaxSize + s;
+                var cell = m * MaxSlots + s;
                 if (incumbent && state.AllyOccupyingSlot[cell] && dist <= slot.CoreRadiusYalms + TowerEdgeToleranceYalms)
                     cost -= covered + slot.CoreRadiusYalms + TowerEdgeToleranceYalms;
                 else if (dist <= slot.CoreRadiusYalms)
@@ -1361,7 +1363,7 @@ public sealed class CombinatorialSlotSolver
 
     private static bool IsSlotVacatedByDeadAlly(StageState state, ReadOnlySpan<SlotMemberState> allMembers, int slotIndex)
     {
-        if ((uint)slotIndex >= MaxSize)
+        if ((uint)slotIndex >= MaxSlots)
             return false;
         var prevOwnerId = state.LastAssignedMemberIdBySlot[slotIndex];
         if (prevOwnerId == 0UL)
@@ -1381,7 +1383,7 @@ public sealed class CombinatorialSlotSolver
 
     private static void CommitRebind(StageState state, int oldSlot, int newSlot, float nowSec)
     {
-        if ((uint)oldSlot < MaxSize)
+        if ((uint)oldSlot < MaxSlots)
             state.TabuUntilSec[oldSlot] = nowSec + TabuLockDurationSec;
         state.CommittedSelfSlot = newSlot;
         state.TotalSelfRebinds++;
@@ -1403,8 +1405,8 @@ public sealed class CombinatorialSlotSolver
             if (state.TrackedAllyIds[m] != id)
             {
                 state.TrackedAllyIds[m] = id;
-                Array.Clear(state.AllySlotDwellSec, m * MaxSize, MaxSize);
-                Array.Clear(state.AllyOccupyingSlot, m * MaxSize, MaxSize);
+                Array.Clear(state.AllySlotDwellSec, m * MaxSlots, MaxSlots);
+                Array.Clear(state.AllyOccupyingSlot, m * MaxSlots, MaxSlots);
             }
 
             var speed = members[m].VelocityXZ.Length();
@@ -1415,7 +1417,7 @@ public sealed class CombinatorialSlotSolver
                 var dist = Vector2.Distance(members[m].PositionXZ, anchor);
                 var enterRadius = MathF.Max(DefaultOccupancyEnterRadiusYalms, coreR);
                 var leaveRadius = MathF.Max(DefaultOccupancyLeaveRadiusYalms, coreR + 0.4f);
-                var cellIdx = (m * MaxSize) + s;
+                var cellIdx = (m * MaxSlots) + s;
                 var withinRadius = state.AllyOccupyingSlot[cellIdx] ? dist <= leaveRadius : dist <= enterRadius;
                 var speedSettled = speed <= PassThroughSpeedThresholdYps
                     || (allowSingleSoakerInwardApproach
@@ -1462,7 +1464,7 @@ public sealed class CombinatorialSlotSolver
                 if (!IsEligibleForSlot(in rule, in cand, in members[m], pSlot))
                     continue;
             }
-            var dwell = state.AllySlotDwellSec[(m * MaxSize) + slotIdx];
+            var dwell = state.AllySlotDwellSec[(m * MaxSlots) + slotIdx];
             if (dwell >= requiredDwell)
             {
                 passThrough = false;
@@ -1489,7 +1491,7 @@ public sealed class CombinatorialSlotSolver
         var cand = rule.Slots[slotIdx];
         for (var m = 0; m < members.Length; m++)
         {
-            if (m == selfIdx || !state.AllyOccupyingSlot[(m * MaxSize) + slotIdx])
+            if (m == selfIdx || !state.AllyOccupyingSlot[(m * MaxSlots) + slotIdx])
                 continue;
             var pSlot = members[m].PartySlotIndex >= 0 ? members[m].PartySlotIndex : selectedIdx[m];
             if (IsEligibleForSlot(in rule, in cand, in members[m], pSlot))
