@@ -700,11 +700,11 @@ public sealed partial class AutoHazardSensor
 
     /// <summary>
     /// 识别 FFXIV 通用非规避型圆形 Omen（绝不可作为硬不可穿行圆发射以免在无界场地驱使玩家掉崖或拒踩塔）：
-    /// 27 = 距离衰减/陨石落地预警、487 = 踩塔/陨石承伤圈；
+    /// 27 = 距离衰减/陨石落地预警、487 = 踩塔/陨石承伤圈、638/639/640 = 1/2/3 人踩塔（hori_*trap_o1v）；
     /// 181 (<c>er_general_1f</c>) 为通用标准橙圈，同时被部分大范围视线掩体/衰减冲击（半径 ≥ 30y）复用，仅在超大半径时抑制。
     /// </summary>
     private static bool IsNonAvoidableCircleOmen(ushort omenId, float effectiveRadius) =>
-        omenId is 27 or 487
+        omenId is 27 or 487 or 638 or 639 or 640
         || (omenId == 181 && effectiveRadius >= UnmarkedRaidwideMinRadiusYalms);
 
     private void RemoveStackCarrier(ulong targetEntityId)

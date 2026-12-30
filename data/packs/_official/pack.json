@@ -53,7 +53,7 @@
       "variant": "duties/metadata",
       "root": "bundle",
       "path": "global/duties/metadata.json",
-      "sha256": "a03716cb249d048a8b98e9edb8cadf76b91578c69e61dbbd4672163baf4cec45",
+      "sha256": "e7c6db95190161fb90616c957786656d027cb45d5a1e3513dacb40492764d824",
       "sourceId": "_official",
       "tableId": "metadata"
     },
@@ -470,8 +470,8 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "518071eb91cb3328a1d9a06696f3eb0de9a7177257de6b4c7ff077e889afc9c5",
-      "entryCount": 84,
+      "sha256": "b3fdb7dde773c20be8798e7462b8cfb9f9393e7b590d7243bc4a15a26ecb4d16",
+      "entryCount": 86,
       "roles": [
         "encounterScript",
         "flow"
@@ -489,6 +489,7 @@
         1202,
         1203,
         1204,
+        1208,
         1209,
         1225,
         1226,
@@ -563,6 +564,7 @@
         "d02worqor_zormor",
         "d03skydeep_cenote",
         "d04vanguard",
+        "d05origenics",
         "d06alexandria",
         "d07tendervalley",
         "d08strayboroughdeadwalk",
@@ -627,8 +629,8 @@
       "id": "duties/bucket-ew",
       "expansion": "ew",
       "path": "index/duties/bucket-ew.index.json",
-      "sha256": "5ebe1d5fa0415b8cdaaf38aebdd59feadc8f4d9ea7d6f3e6af0f43433cb41db4",
-      "entryCount": 93,
+      "sha256": "c3e5c0cef2a0bd0da00836ac5905fe878490faa28c359770e44c8634be29adcb",
+      "entryCount": 91,
       "roles": [
         "encounterScript",
         "flow"
@@ -712,8 +714,7 @@
         1176,
         1178,
         1179,
-        1180,
-        1208
+        1180
       ],
       "dutyKeys": [
         "a10lions",
@@ -732,7 +733,6 @@
         "d03vanaspati",
         "d04ktisis_hyperboreia",
         "d05aitiascope",
-        "d05origenics",
         "d06dead_ends",
         "d07smileton",
         "d08stigma",

@@ -334,34 +334,6 @@
       "cfcId": 786
     },
     {
-      "dutyKey": "d05origenics",
-      "role": "encounterScript",
-      "variant": "main",
-      "root": "bundle",
-      "path": "duties/d05origenics/scripts",
-      "sha256": "37d60f706924936ead6d34321fedbace464c51e0e40abbeb15b9b7bfa33bef3d",
-      "sourceId": "_official",
-      "territoryId": 1208,
-      "scriptDirectory": "duties/d05origenics/scripts",
-      "files": [
-        {
-          "path": "duties/d05origenics/scripts/D05OrigenicsEncounterScript.cs",
-          "sha256": "4da2905a51610264e39445a6666c758087e51db89554c74df6b7f31626fe7719"
-        }
-      ]
-    },
-    {
-      "dutyKey": "d05origenics",
-      "role": "flow",
-      "variant": "default",
-      "root": "bundle",
-      "path": "duties/d05origenics/flow.json",
-      "sha256": "c437e08b32b09967ccfeba61a82ff0bf22a355bacd03d01eeca0a0c4c8e03d82",
-      "sourceId": "_official",
-      "territoryId": 1208,
-      "cfcId": 825
-    },
-    {
       "dutyKey": "d06dead_ends",
       "role": "encounterScript",
       "variant": "main",

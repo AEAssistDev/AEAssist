@@ -1,6 +1,9 @@
 using System.Numerics;
 using AEAssist4.CombatReplay;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Mechanics;
+using AEAssist4.Simulator.Mocks;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
@@ -186,5 +189,98 @@ public sealed class MechanicsDossierPrereqTests
         Assert.Equal(125000L, tethers[1].AtMs);
         Assert.Equal(30001u, tethers[1].ActionId);
         Assert.Equal(164u, tethers[1].AuxValue);
+    }
+
+    [Fact]
+    public void BuildFromFflogs_HeadmarkerWithNegativeSourceId_FallsBackToPositiveTargetId()
+    {
+        const string json = """
+        {
+          "cacheSchemaVersion": 2,
+          "reportCode": "TESTRPT",
+          "fightId": 1,
+          "encounterId": 100,
+          "startTime": 10000,
+          "endTime": 180000,
+          "kill": true,
+          "actors": [
+            { "id": 5, "gameID": 0, "name": "Carol", "type": "Player", "subType": "Sage" },
+            { "id": 10, "gameID": 12345, "name": "Boss", "type": "NPC", "subType": "Boss" }
+          ],
+          "events": [
+            { "timestamp": 20000, "type": "headmarker", "sourceID": -1, "targetID": 5, "abilityGameID": 0, "markerID": 93 },
+            { "timestamp": 21000, "type": "headmarker", "sourceID": -1, "targetID": -1, "abilityGameID": 0, "markerID": 93 }
+          ]
+        }
+        """;
+
+        var timeline = ReplayInputLoader.LoadFromFflogsJson(json);
+
+        var headmarkers = timeline.Events.Where(e => e.Kind == ReplayTimelineEventKind.Headmarker).ToArray();
+        Assert.Equal(2, headmarkers.Length);
+        Assert.Equal(5L, headmarkers[0].TargetActorId);
+        Assert.Equal(93u, headmarkers[0].ActionId);
+        Assert.Null(headmarkers[1].TargetActorId);
+    }
+
+    [Fact]
+    public void AutoHazardSensor_ExemptsTowerOmens638To640_WhileKeepingRegularCircleHazard()
+    {
+        var map = new Dictionary<uint, ActionGeometryInfo>
+        {
+            [43106u] = new(CastType: 2, EffectRange: 3, XAxisModifier: 0, Range: 0, TargetArea: false, OmenId: 638),
+            [43107u] = new(CastType: 2, EffectRange: 3, XAxisModifier: 0, Range: 0, TargetArea: false, OmenId: 639),
+            [43108u] = new(CastType: 2, EffectRange: 3, XAxisModifier: 0, Range: 0, TargetArea: false, OmenId: 640),
+            [43092u] = new(CastType: 2, EffectRange: 4, XAxisModifier: 0, Range: 0, TargetArea: false, OmenId: 20)
+        };
+        var data = DispatchProxyStub.Create<IMemApiData>((method, args) =>
+        {
+            if (method.Name == nameof(IMemApiData.TryGetActionGeometry) && args is { Length: 2 } && args[0] is uint aid)
+            {
+                if (map.TryGetValue(aid, out var info))
+                {
+                    args[1] = info;
+                    return true;
+                }
+                args[1] = default(ActionGeometryInfo);
+                return false;
+            }
+            return DispatchProxyStub.Default(method.ReturnType);
+        });
+
+        var sensor = new AutoHazardSensor(data);
+        static EntitySnapshot MakeCaster(ulong id, uint aid, Vector3 pos) =>
+            new(id, 9020u, CombatEntityCategory.Hostile, pos, 0.5f, 0f,
+                false, true, aid, 3000L, false, true, false, true,
+                100u, 100u, 0u, 0u, null)
+            { ObjectKind = EntityObjectKind.BattleNpc };
+
+        var frame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(10_000L, 1270u, 1UL),
+            Player = new PlayerSnapshot(1UL, JobId.Paladin, 100, new Vector3(100f, 0f, 108f), 0f, 150_000u, 150_000u, 10_000u, 10_000u, InCombat: true)
+            { Role = JobRole.Tank },
+            Entities = new[]
+            {
+                MakeCaster(10UL, 43106u, new Vector3(95f, 0f, 100f)),
+                MakeCaster(11UL, 43107u, new Vector3(100f, 0f, 100f)),
+                MakeCaster(12UL, 43108u, new Vector3(105f, 0f, 100f)),
+                MakeCaster(13UL, 43092u, new Vector3(100f, 0f, 94f))
+            },
+            Party = new PartyMemberSnapshot[]
+            {
+                new(0, 1UL, JobId.Paladin, 100, 150_000u, 150_000u, 10_000u, 10_000u, false)
+                { Role = JobRole.Tank, PositionYalms = new Vector3(100f, 0f, 108f) }
+            }
+        };
+
+        Span<HazardPrimitive> dest = new HazardPrimitive[8];
+        Span<HazardMetadata> meta = new HazardMetadata[8];
+        var count = sensor.SenseHazards(in frame, dest, meta, nowSec: 10.0f);
+
+        Assert.Equal(1, count);
+        Assert.Equal(43092u, meta[0].ActionId);
+        Assert.Equal(HazardKind.Circle, dest[0].Kind);
+        Assert.Equal(4f, dest[0].Param1);
     }
 }

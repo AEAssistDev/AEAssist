@@ -27,6 +27,8 @@ const NON_HAZARD_HEADMARKERS = new Set([136, 225]);
 const UNIVERSAL_CIRCLE_STACK_MARKERS = new Set([62, 93, 100, 161, 305, 316, 317, 318, 542, 543, 545, 590, 608, 659]);
 const UNIVERSAL_LINE_STACK_MARKERS = new Set([525, 527, 568, 719]);
 const AUTO_CAST_TYPES = new Set([2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14]);
+const TOWER_TRAP_OMEN_IDS = new Set([638, 639, 640]);
+const TOWER_TRAP_OMEN_REGEX = /(?:trap|tower)/i;
 
 function parseArgs(argv) {
   const opts = {
@@ -769,8 +771,15 @@ function classifyAction(row, inScriptSet, observedStats) {
   const er = row.effectRange;
   const xa = row.xAxisModifier;
   const oid = row.omenId;
-  const hasOmen = oid !== 0 || Boolean(row.omenPath);
+  const omenPath = String(row.omenPath || '');
+  const hasOmen = oid !== 0 || Boolean(omenPath);
   const castSec = row.castSec || 0;
+
+  // Trap/tower omens (including 638/639/640 hori_*trap_o1v) must never be assumed avoidable circles.
+  const isTowerOrTrapOmen = TOWER_TRAP_OMEN_IDS.has(oid) || TOWER_TRAP_OMEN_REGEX.test(omenPath);
+  if (isTowerOrTrapOmen) {
+    reasons.push(`Tower/trap omen detected (omen=${oid}:${omenPath || 'none'}): verify if 1/2/3-player soak tower rather than avoidable circle`);
+  }
 
   if (observedStats && observedStats.beginCastCount === 0 && observedStats.castCount > 0 && castSec === 0) {
     reasons.push('Instant/no-begincast event (AutoHazardSensor only sees active casts)');
@@ -893,8 +902,17 @@ function buildMarkdown(dossier) {
 
   lines.push('## 4. Action 全表（Lumina 几何 + `AutoHazardSensor` 预分类）');
   const counts = { ALREADY_IN_SCRIPT: 0, AUTO_SENSED_LIKELY: 0, NEEDS_SCRIPT_REVIEW: 0 };
-  for (const a of dossier.actions) counts[a.classification] = (counts[a.classification] || 0) + 1;
+  const towerTrapItems = [];
+  for (const a of dossier.actions) {
+    counts[a.classification] = (counts[a.classification] || 0) + 1;
+    if (a.classification === 'NEEDS_SCRIPT_REVIEW' && a.reasons.some(r => r.startsWith('Tower/trap omen detected'))) {
+      towerTrapItems.push(`${a.actionId}(${a.omenId}:${a.omenPath || ''})`);
+    }
+  }
   lines.push(`- 合计 ${dossier.actions.length} 条：\`ALREADY_IN_SCRIPT=${counts.ALREADY_IN_SCRIPT}\` ｜ \`AUTO_SENSED_LIKELY=${counts.AUTO_SENSED_LIKELY}\` ｜ \`NEEDS_SCRIPT_REVIEW=${counts.NEEDS_SCRIPT_REVIEW}\``);
+  if (towerTrapItems.length > 0) {
+    lines.push(`- **踩塔/陷阱 Omen 复核提示 (${towerTrapItems.length})**：\`${towerTrapItems.join(', ')}\`（可能是 1/2/3 人踩塔，切勿默认当避让圆）`);
+  }
   lines.push('');
   lines.push('| ID | 中文名 | Cast(s) | CT | ER | XA | Omen | 实录(bg/c) | 分类 | 备注 |');
   lines.push('|---|---|---|---|---|---|---|---|---|---|');

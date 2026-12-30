@@ -267,7 +267,7 @@
         "fr": "La Tour de Cristal - Monde des Ténèbres"
       },
       "contentType": "Raid",
-      "partySize": 8,
+      "partySize": 24,
       "isHighEnd": false,
       "defaultArena": {
         "shape": 1,
@@ -515,7 +515,7 @@
         "fr": "L'Arche du néant"
       },
       "contentType": "Raid",
-      "partySize": 8,
+      "partySize": 24,
       "isHighEnd": false,
       "defaultArena": {
         "shape": 1,
@@ -2945,7 +2945,7 @@
       },
       "contentType": "Special",
       "partySize": 4,
-      "isHighEnd": true,
+      "isHighEnd": false,
       "defaultArena": {
         "shape": 2,
         "centerX": 272.09,
@@ -3015,7 +3015,7 @@
         "de": "Die kuriose Unterstadt von Sil'dih (episch)",
         "fr": "Les canalisations sildiennes annexes - Donjon alternatif (sadique)"
       },
-      "contentType": "DeepDungeon",
+      "contentType": "Dungeon",
       "partySize": 4,
       "isHighEnd": true,
       "defaultArena": {
@@ -3675,7 +3675,7 @@
       },
       "contentType": "Special",
       "partySize": 4,
-      "isHighEnd": true,
+      "isHighEnd": false,
       "defaultArena": {
         "shape": 2,
         "centerX": 709.33,
@@ -4023,7 +4023,7 @@
         "de": "Aloalo",
         "fr": "L'île d'Aloalo - Donjon à embranchements"
       },
-      "contentType": "DeepDungeon",
+      "contentType": "Special",
       "partySize": 4,
       "isHighEnd": false,
       "defaultArena": {
@@ -4333,12 +4333,11 @@
         "cutoutRadiusOrHalfWidth": null,
         "cutoutHalfLength": null
       },
-      "bmrCategory": "Unreal",
-      "expansion": "Endwalker",
-      "groupType": "RemovedUnreal",
+      "bmrCategory": "Dungeon",
+      "expansion": "Dawntrail",
+      "groupType": "CFC",
       "maturity": "Verified",
-      "primaryActorOid": 14427,
-      "isRemovedUnreal": true
+      "primaryActorOid": 14427
     },
     {
       "dutyKey": "m1s",
@@ -5596,7 +5595,7 @@
       },
       "contentType": "Special",
       "partySize": 4,
-      "isHighEnd": true,
+      "isHighEnd": false,
       "defaultArena": {
         "shape": 3,
         "centerX": 150.655,
@@ -8828,7 +8827,7 @@
       },
       "contentType": "Dungeon",
       "partySize": 4,
-      "isHighEnd": false,
+      "isHighEnd": true,
       "defaultArena": null,
       "bmrCategory": "Criterion",
       "expansion": "Endwalker",
@@ -9050,7 +9049,7 @@
       },
       "contentType": "Dungeon",
       "partySize": 4,
-      "isHighEnd": false,
+      "isHighEnd": true,
       "defaultArena": null,
       "bmrCategory": "Criterion",
       "expansion": "Endwalker",
@@ -9140,7 +9139,7 @@
       },
       "contentType": "Dungeon",
       "partySize": 4,
-      "isHighEnd": false,
+      "isHighEnd": true,
       "defaultArena": null,
       "bmrCategory": "Criterion",
       "expansion": "Endwalker",

@@ -612,8 +612,8 @@ public static class ReplayInputLoader
                 var markerId = e.MarkerId ?? e.ResolvedAbilityId;
                 if (markerId != 0u)
                 {
-                    // FFLogs v2 headmarker 事件将被点名玩家放在 sourceID（targetID 常为 -1）。
-                    var headmarkerTargetId = effSourceId ?? (effTargetId is > 0 ? effTargetId : null);
+                    // FFLogs v2 headmarker 事件将被点名玩家放在 sourceID（targetID 常为 -1）；sourceID<=0 时回退至有效 targetID。
+                    var headmarkerTargetId = effSourceId is > 0 ? effSourceId : (effTargetId is > 0 ? effTargetId : null);
                     timelineEvents.Add(WithHp(new ReplayTimelineEvent
                     {
                         Sequence = ++seq,
