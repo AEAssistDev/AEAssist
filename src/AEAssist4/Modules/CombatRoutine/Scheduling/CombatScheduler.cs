@@ -3065,8 +3065,9 @@ public sealed class CombatScheduler
         }
         var exactId = 0u;
         var exactHost = host as IExactActionExecutionHost;
-        if (decision.Source == DecisionSource.Resolver && !intent.PrePull
-            && intent.Lane == ActionLane.Gcd && intent.Kind == ActionKind.Gcd
+        if (decision.Source is DecisionSource.Resolver or DecisionSource.Pull && !intent.PrePull
+            && ((intent.Lane == ActionLane.Gcd && intent.Kind == ActionKind.Gcd)
+                || (intent.Lane == ActionLane.Ogcd && intent.Kind == ActionKind.Ogcd))
             && rotation?.ActionCatalog.TryGetEntry(intent.ActionKey, out var exactEntry) == true
             && exactEntry.RequiresExactActionId)
         {
