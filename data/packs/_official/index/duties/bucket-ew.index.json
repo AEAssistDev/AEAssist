@@ -915,14 +915,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/p12nathena/scripts",
-      "sha256": "c1ce4a58639f2eb2568375a86ffa61672527a3b4d6c88d05b322687a0b4f9a4b",
+      "sha256": "f84cf2fc6499372b9d4f4231018fb78a57f60129de88fef656a5a71dd18f6688",
       "sourceId": "_official",
       "territoryId": 1153,
       "scriptDirectory": "duties/p12nathena/scripts",
       "files": [
         {
           "path": "duties/p12nathena/scripts/P12nathenaEncounterScript.cs",
-          "sha256": "9c6b4f60ee4ecf7540b4dc2d29f5a32acf5f5e85b729c9b72aa82497f8d284fd"
+          "sha256": "6143b046f57f25c04271ef44061b963b378411d4d7b53464ad8ccc827dee4e54"
         }
       ]
     },
