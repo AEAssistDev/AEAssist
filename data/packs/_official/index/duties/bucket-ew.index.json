@@ -311,14 +311,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d05aitiascope/scripts",
-      "sha256": "a105626794486512e2f0a1d9ee181ea5c477c91f1dd602d44413901612a113e2",
+      "sha256": "e64cadc7eca7f588345e4f6275651fcf1353763fed0318fb64b8b7d11ae62aff",
       "sourceId": "_official",
       "territoryId": 978,
       "scriptDirectory": "duties/d05aitiascope/scripts",
       "files": [
         {
           "path": "duties/d05aitiascope/scripts/D05aitiascopeEncounterScript.cs",
-          "sha256": "244e75a9ca6b90adb70d842348ad2471f42db8f95c9a1b9b924ee486d37ba02d"
+          "sha256": "bc76a3df4ff503a78e3dd5ef805c2bbb9fd44f39cba414e083482d77b46b3cb8"
         }
       ]
     },
