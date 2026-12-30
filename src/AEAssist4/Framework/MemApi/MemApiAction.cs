@@ -745,21 +745,21 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var adjustedCharges = adjusted == actualId ? currentCharges : am->GetCurrentCharges(adjusted);
         var nextChargeMs = ComputeNextChargeMs(am, adjusted, mainGroup, chargeCap, adjustedCharges);
 
-        if (!includeConditionChecks)
+        // 切图期间本地角色为空，原生 GetActionStatus 查自身状态会解引用空角色而崩溃；此时只返回冷却/充能读数。
+        var local = _objectTable.LocalPlayer;
+        if (!includeConditionChecks || local == null)
             return new HotkeyActionUiSnapshot(actualId, cooldownMs, nextChargeMs, currentCharges, chargeCap, false, false, false, false);
 
         var unlocked = am->GetActionStatus(ActionType.Action, actualId) != 559
             && IsActionUnlockedByLinks(actualId, spellId, ReadActionMeta(actualId));
-        var local = _objectTable.LocalPlayer;
-        var levelEnough = local != null && IsLevelEnoughForLevel(actualId, effectiveLevel);
+        var levelEnough = IsLevelEnoughForLevel(actualId, effectiveLevel);
         var resourceOk = unlocked && am->CheckActionResources(ActionType.Action, adjusted) == 0;
         var targetId = 0xE000_0000UL;
         bool conditionsMet;
         if (targetSelfForConditions)
         {
-            conditionsMet = local != null
-                && am->GetActionStatus(ActionType.Action, adjusted, local.EntityId,
-                    checkRecastActive: false, checkCastingActive: false) == 0;
+            conditionsMet = am->GetActionStatus(ActionType.Action, adjusted, local.EntityId,
+                checkRecastActive: false, checkCastingActive: false) == 0;
         }
         else
         {
