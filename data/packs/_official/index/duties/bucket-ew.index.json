@@ -401,14 +401,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d09alzadaals_legacy/scripts",
-      "sha256": "9a27f950e18e09273bec117cbbd5c85146af16670ba3bd3914b044ead037da3a",
+      "sha256": "4f8e52ca1927b1f157b2c2b1f6f331f14c23c97eadb62fdf9ac379782e13f2e0",
       "sourceId": "_official",
       "territoryId": 1050,
       "scriptDirectory": "duties/d09alzadaals_legacy/scripts",
       "files": [
         {
           "path": "duties/d09alzadaals_legacy/scripts/D09alzadaalsLegacyEncounterScript.cs",
-          "sha256": "122f3d377099c45786f4937a6968cfa56c9358e4bb045e646d104f0cdc78a700"
+          "sha256": "ff751bdbc27d951f5b45b3d366d5ac1de771bcc8964f5b879cba28ddb965675a"
         }
       ]
     },
@@ -728,14 +728,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex2hydaelyn/scripts",
-      "sha256": "6ab94bd78ddef17a3b312f5f4ccf2eb9b405a5fda37c3fa2a86066e26ef1399f",
+      "sha256": "35a30799ab0bd26f8a1d07473bfbb8aaeed938111b10755dba44ec70225ef0fb",
       "sourceId": "_official",
       "territoryId": 996,
       "scriptDirectory": "duties/ex2hydaelyn/scripts",
       "files": [
         {
           "path": "duties/ex2hydaelyn/scripts/Ex2hydaelynEncounterScript.cs",
-          "sha256": "69db5c046130bf2eddcfbec4a014012ab22704d2df382270028287b468d6b2a6"
+          "sha256": "a5c7b630de980402576ee1384933f21c34e11c8e176459074ef2596126e30669"
         }
       ]
     },

@@ -1159,14 +1159,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t02bismarck/scripts",
-      "sha256": "060e22afb831d7a03bb57c56f94f0460377b3c1eadf11b01a079d0591540527b",
+      "sha256": "baf3b6caf44d4cec5783d3bc662df9ba05ef3ae8473892c55b44a8b71875c25e",
       "sourceId": "_official",
       "territoryId": 436,
       "scriptDirectory": "duties/t02bismarck/scripts",
       "files": [
         {
           "path": "duties/t02bismarck/scripts/T02bismarckEncounterScript.cs",
-          "sha256": "9766f702db94e8807591d23cb63e88574d1be23eb86ed166db1ac82ab5cca732"
+          "sha256": "245eee92d7a45a505987f347b0f5f793438895feef90bd0d69976d8655be6bcf"
         }
       ]
     },

@@ -846,6 +846,14 @@ public sealed partial class EncounterPerceptionPipeline : IPreTargetFrameConsume
                 _encounterHost.ActiveDutyKey,
                 curStageId,
                 _baseHazards.AsSpan(0, baseCount));
+
+            if (activeFloorGrid is { HasData: true, HasCompletedInitialScan: true }
+                && !arena.IsUnbounded
+                && _arenaPhysicsValidator is { IsScriptBoundsFallbackActive: true })
+            {
+                domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), activeCorridorPatch, activeFloorGrid, learnedDeathwall);
+                _lastDomain = domain;
+            }
         }
 
         // 6. 读取玩家免疫/冲刺状态、通用空间驻留锚点/增益阵与队友运动学快照。

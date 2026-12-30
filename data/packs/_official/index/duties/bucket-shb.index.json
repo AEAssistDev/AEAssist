@@ -269,14 +269,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d06amaurot/scripts",
-      "sha256": "66b63d7fb5d8f006696fec13da4b71f3e3697fd67de95a4d19596fa037e39c31",
+      "sha256": "df9ebb907f77d89fc4655aa0f82009721624f95913205c3d3d7b84b3652761e0",
       "sourceId": "_official",
       "territoryId": 838,
       "scriptDirectory": "duties/d06amaurot/scripts",
       "files": [
         {
           "path": "duties/d06amaurot/scripts/D06amaurotEncounterScript.cs",
-          "sha256": "9c34af09eb69a15b094e70781f74c8318e15518712a4ed513d35d40e93bd6722"
+          "sha256": "f01a68f69b59a13e68c37fe58b1cc56eac535495ff9cfbdeed168f36d87790fb"
         }
       ]
     },

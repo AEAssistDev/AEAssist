@@ -499,4 +499,39 @@ public sealed class NavigationAndTopologyAuditTests
             [new ScriptSource("P10sLike.cs", "P10sLike.cs", coupledSource)]);
         Assert.True(coupledFeatures.UsesMapEffectInArenaModifier);
     }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "AEAssist4.sln")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Unable to locate repository root (AEAssist4.sln).");
+    }
+
+    [Fact]
+    public void OfficialPack_NavigationAudit_EnforcesZeroHighRiskAndBaselineCaps()
+    {
+        var packRoot = Path.Combine(FindRepoRoot(), "data", "packs", "_official");
+        var report = NavigationAuditCommand.AuditPack(packRoot);
+
+        Assert.Empty(report.Errors);
+        Assert.Equal(428, report.ScriptGroupsAudited);
+
+        // Zero-tolerance invariants.
+        Assert.Equal(0, report.FlowFindingsByCode.GetValueOrDefault("FLOW_TRANSITION_MISSING_DEST_NO_DIRECT"));
+        Assert.Equal(0, report.FlowFindingsByCode.GetValueOrDefault("FLOW_TRANSITION_LARGE_DROP_NO_BYPASS"));
+        Assert.Equal(0, report.FlowFindingsByCode.GetValueOrDefault("FLOW_DIRECT_MOVE_WITHOUT_BYPASS"));
+        Assert.Equal(0, report.ScriptFindingsByCode.GetValueOrDefault("NAV_ARENA_MODIFIER_SINGLE_CAST_RECOVERY"));
+        Assert.Equal(0, report.ScriptFindingsByCode.GetValueOrDefault("NAV_TIGHT_POINT_ANCHOR_MISSING_EXACT"));
+
+        // Non-regression baseline caps.
+        Assert.True(report.ScriptFindingsByCode.GetValueOrDefault("NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP") <= 3);
+        Assert.True(report.ScriptFindingsByCode.GetValueOrDefault("NAV_ISLAND_WITHOUT_AFFORDANCE") <= 7);
+        Assert.True(report.ScriptFindingsByCode.GetValueOrDefault("NAV_UNBOUNDED_BOSS_ARENA") <= 6);
+        Assert.True(report.ScriptFindingsByCode.GetValueOrDefault("NAV_ARENA_MODIFIER_NEVER_RESTORED_IN_FIGHT") <= 29);
+    }
 }

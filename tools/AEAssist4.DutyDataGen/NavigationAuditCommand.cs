@@ -159,6 +159,14 @@ internal static class NavigationAuditCommand
         Console.WriteLine("  audit-navigation --data <data/packs/_official> [--duty <k1,k2>] [--out <report.json>] [--catalog-out <arena-catalog.json>] [--cache-dir <dir>] [--no-script-cache]");
     }
 
+    /// <summary>对官方内容包执行全量离线寻路与动态地形静态审计（供 CLI 与门禁测试直调）。</summary>
+    internal static NavigationAuditReport AuditPack(
+        string dataDir,
+        string? cacheDir = null,
+        IReadOnlyCollection<string>? dutyFilter = null,
+        bool bypassCache = false) =>
+        AuditPackWithCatalog(dataDir, cacheDir, dutyFilter, bypassCache).Report;
+
     /// <summary>CLI 执行入口。</summary>
     public static int Run(string[] args)
     {
@@ -170,14 +178,54 @@ internal static class NavigationAuditCommand
             return 1;
         }
 
-        var fullRoot = ResolvePackRoot(dataDir);
         var outPath = opts.GetValueOrDefault("out");
         var catalogOutPath = opts.GetValueOrDefault("catalog-out");
-        var cacheDir = ResolveDefaultCacheDir(fullRoot, opts.GetValueOrDefault("cache-dir"));
-        var bypassCache = opts.ContainsKey("no-script-cache");
+        var (report, sortedCatalog) = AuditPackWithCatalog(
+            dataDir,
+            opts.GetValueOrDefault("cache-dir"),
+            dutyFilter.Count > 0 ? dutyFilter : null,
+            opts.ContainsKey("no-script-cache"));
+
+        if (!string.IsNullOrWhiteSpace(catalogOutPath))
+        {
+            var catalogDoc = new ArenaCatalogDocument(
+                SchemaVersion: 1,
+                GeneratedAtUtc: report.GeneratedAtUtc,
+                DataDir: report.DataDir,
+                EntryCount: sortedCatalog.Count,
+                Entries: sortedCatalog);
+            Program.WriteTextAtomic(catalogOutPath, JsonSerializer.Serialize(catalogDoc, WriteOptions) + "\n");
+            Console.WriteLine($"[audit-navigation] Catalog written: {Path.GetFullPath(catalogOutPath)} ({sortedCatalog.Count} arena entries)");
+        }
+
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            Program.WriteTextAtomic(outPath, JsonSerializer.Serialize(report, WriteOptions) + "\n");
+            var mdPath = Path.ChangeExtension(outPath, ".md");
+            Program.WriteTextAtomic(mdPath, BuildMarkdownReport(report));
+            Console.WriteLine($"[audit-navigation] Report written : {Path.GetFullPath(outPath)} (+ {Path.GetFileName(mdPath)})");
+        }
+
+        Console.WriteLine($"[audit-navigation] Done in {report.ElapsedSeconds:F2}s | flows={report.FlowFilesAudited}, scriptGroups={report.ScriptGroupsAudited} (compiled={report.CompiledScriptGroups}, cached={report.CachedScriptGroups}), arenas={report.ArenaCatalogCount}");
+        Console.WriteLine($"[audit-navigation] ScriptFindings={report.ScriptFindingCount} ({FormatCounts(report.ScriptFindingsByCode)})");
+        Console.WriteLine($"[audit-navigation] FlowFindings  ={report.FlowFindingCount} ({FormatCounts(report.FlowFindingsByCode)})");
+        if (report.Errors.Count > 0)
+            Console.Error.WriteLine($"[audit-navigation] Errors={report.Errors.Count} (first: {report.Errors[0]})");
+
+        return 0;
+    }
+
+    private static (NavigationAuditReport Report, List<ArenaCatalogEntry> Catalog) AuditPackWithCatalog(
+        string dataDir,
+        string? explicitCacheDir,
+        IReadOnlyCollection<string>? dutyFilter,
+        bool bypassCache)
+    {
+        var fullRoot = ResolvePackRoot(dataDir);
+        var cacheDir = ResolveDefaultCacheDir(fullRoot, explicitCacheDir);
 
         HashSet<string>? filterSet = null;
-        if (dutyFilter.Count > 0)
+        if (dutyFilter is { Count: > 0 })
             filterSet = new HashSet<string>(dutyFilter, StringComparer.OrdinalIgnoreCase);
 
         var sw = Stopwatch.StartNew();
@@ -453,33 +501,7 @@ internal static class NavigationAuditCommand
             FlowFindings: sortedFlowFindings,
             Errors: [.. sortedErrors]);
 
-        if (!string.IsNullOrWhiteSpace(catalogOutPath))
-        {
-            var catalogDoc = new ArenaCatalogDocument(
-                SchemaVersion: 1,
-                GeneratedAtUtc: report.GeneratedAtUtc,
-                DataDir: report.DataDir,
-                EntryCount: sortedCatalog.Count,
-                Entries: sortedCatalog);
-            Program.WriteTextAtomic(catalogOutPath, JsonSerializer.Serialize(catalogDoc, WriteOptions) + "\n");
-            Console.WriteLine($"[audit-navigation] Catalog written: {Path.GetFullPath(catalogOutPath)} ({sortedCatalog.Count} arena entries)");
-        }
-
-        if (!string.IsNullOrWhiteSpace(outPath))
-        {
-            Program.WriteTextAtomic(outPath, JsonSerializer.Serialize(report, WriteOptions) + "\n");
-            var mdPath = Path.ChangeExtension(outPath, ".md");
-            Program.WriteTextAtomic(mdPath, BuildMarkdownReport(report));
-            Console.WriteLine($"[audit-navigation] Report written : {Path.GetFullPath(outPath)} (+ {Path.GetFileName(mdPath)})");
-        }
-
-        Console.WriteLine($"[audit-navigation] Done in {report.ElapsedSeconds:F2}s | flows={flowFilesAudited}, scriptGroups={groups.Count} (compiled={compiledCount}, cached={cachedCount}), arenas={sortedCatalog.Count}");
-        Console.WriteLine($"[audit-navigation] ScriptFindings={sortedScriptFindings.Count} ({FormatCounts(scriptByCode)})");
-        Console.WriteLine($"[audit-navigation] FlowFindings  ={sortedFlowFindings.Count} ({FormatCounts(flowByCode)})");
-        if (sortedErrors.Length > 0)
-            Console.Error.WriteLine($"[audit-navigation] Errors={sortedErrors.Length} (first: {sortedErrors[0]})");
-
-        return 0;
+        return (report, sortedCatalog);
     }
 
     /// <summary>对内存 C# 源码执行全部 Roslyn 导航/动态地形静态规则（供单测直调）。</summary>
@@ -792,7 +814,7 @@ internal static class NavigationAuditCommand
             foreach (var inv in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var invokedName = GetInvokedMemberName(inv);
-                if (invokedName is "ClearArenaModifier" or "ClearArenaModifierSynced")
+                if (invokedName is "ClearArenaModifier" or "ClearArenaModifierSynced" or "ClearAllArenaModifiers" or "ClearAllArenaModifiersSynced")
                 {
                     hasRecovery = true;
                     recoveryCallsByMethod[methodName] = recoveryCallsByMethod.GetValueOrDefault(methodName) + 1;
@@ -818,7 +840,12 @@ internal static class NavigationAuditCommand
         if (modifyCalls.Count == 0)
             return;
 
-        // 检查是否在 Reset/ResetRun/OnReset 之外的方法直接或通过 helper 调用恢复
+        // 若组件自身 Reset() 包含恢复调用，则在非 Reset 方法（如 Update/OnEventCast）中调用 Reset() 也计入恢复路径。
+        var resetRecovers = recoveryCallsByMethod.ContainsKey("Reset")
+            || helperRecoveryMethods.Count > 0 && ownMethods.Any(m => m.Identifier.Text == "Reset"
+                && m.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(inv => helperRecoveryMethods.Contains(GetInvokedMemberName(inv))));
+
+        // 检查是否在 Reset/ResetRun/OnReset 之外的方法直接或通过 helper/Reset 调用恢复
         var hasNonResetRecovery = false;
         var hasSafeLifecycleRecovery = false;
         var hasOnCastFinishedRecovery = recoveryCallsByMethod.ContainsKey("OnCastFinished");
@@ -830,11 +857,12 @@ internal static class NavigationAuditCommand
                 continue;
 
             var methodRecovers = recoveryCallsByMethod.ContainsKey(methodName);
-            if (!methodRecovers && helperRecoveryMethods.Count > 0)
+            if (!methodRecovers && (helperRecoveryMethods.Count > 0 || resetRecovers))
             {
                 foreach (var inv in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (helperRecoveryMethods.Contains(GetInvokedMemberName(inv)))
+                    var name = GetInvokedMemberName(inv);
+                    if (helperRecoveryMethods.Contains(name) || (resetRecovers && name == "Reset"))
                     {
                         methodRecovers = true;
                         break;
