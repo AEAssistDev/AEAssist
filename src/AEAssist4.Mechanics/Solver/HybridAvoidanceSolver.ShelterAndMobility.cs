@@ -273,7 +273,11 @@ public sealed partial class HybridAvoidanceSolver
         if (isDirectional)
         {
             var pushVec = kbHazard.Origin * kbHazard.Param1;
-            var landing = selfPos + pushVec;
+            var landing = KnockbackPreImage.ComputeLandingPointFromPrimitive(in kbHazard, selfPos);
+            var slideVec = landing - selfPos;
+            var slideLen = slideVec.Length();
+            var slideDir = slideLen > 1e-5f ? slideVec / slideLen : kbHazard.Origin;
+            var perp = new Vector2(-slideDir.Y, slideDir.X);
             Span<Vector2> proj = stackalloc Vector2[8];
             for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
             {
@@ -286,6 +290,31 @@ public sealed partial class HybridAvoidanceSolver
                     var n = atImpact.EmitEscapeProjections(landing, escapeMargin, proj);
                     for (var k = 0; k < n && count < dest.Length; k++)
                         dest[count++] = domain.ClampWalkable(proj[k] - pushVec, kbHazard.StartSec);
+                }
+                else if (slideLen > 1e-5f
+                    && KnockbackPreImage.BlocksTransitDuringKnockback(in other, kbHazard.StartSec)
+                    && KnockbackPreImage.EvaluateTransitMinSdf(in other, selfPos, landing, kbHazard.StartSec) < escapeMargin)
+                {
+                    var t = Math.Clamp(Vector2.Dot(atImpact.Origin - selfPos, slideDir), 0f, slideLen);
+                    var closestOnSlide = selfPos + (slideDir * t);
+                    var n = atImpact.EmitEscapeProjections(closestOnSlide, escapeMargin, proj);
+                    for (var k = 0; k < n && count < dest.Length; k++)
+                    {
+                        var offset = proj[k] - closestOnSlide;
+                        var lateral = Vector2.Dot(offset, perp);
+                        if (MathF.Abs(lateral) > 0.1f)
+                            dest[count++] = domain.ClampWalkable(selfPos + (perp * lateral), kbHazard.StartSec);
+                        if (count < dest.Length)
+                            dest[count++] = domain.ClampWalkable(selfPos + offset, kbHazard.StartSec);
+                    }
+
+                    var halfSpan = MathF.Max(atImpact.Param1, atImpact.Param2) + escapeMargin + 0.25f;
+                    var signedSide = Vector2.Dot(selfPos - atImpact.Origin, perp);
+                    var centerShift = selfPos - (perp * signedSide);
+                    if (count < dest.Length)
+                        dest[count++] = domain.ClampWalkable(centerShift + (perp * halfSpan), kbHazard.StartSec);
+                    if (count < dest.Length)
+                        dest[count++] = domain.ClampWalkable(centerShift - (perp * halfSpan), kbHazard.StartSec);
                 }
             }
             return count;

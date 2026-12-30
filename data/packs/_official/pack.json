@@ -173,7 +173,7 @@
       "cfcId": 1006,
       "encounterId": "fru",
       "path": "index/duties/fru.index.json",
-      "sha256": "0628d9c7cb2106d7c6de8311d46f905139ad12b9b01a23512642e0af9bf1ddd0",
+      "sha256": "df03009742db7c8760aa6ad4873cf638dc6b0c1cc2983bd8b647a493406627f2",
       "entryCount": 8,
       "jobShardCount": 21,
       "roles": [
@@ -486,7 +486,7 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "650c8f9d3b5cc4075a06412fcc442ca418fd94f03801d4d4a928b3eaaaf38bb9",
+      "sha256": "60f5cc2f4bc68f925fc7cb1e766d8435ab595c9e022c343dd4d562089f622c4a",
       "entryCount": 170,
       "roles": [
         "encounterScript",
