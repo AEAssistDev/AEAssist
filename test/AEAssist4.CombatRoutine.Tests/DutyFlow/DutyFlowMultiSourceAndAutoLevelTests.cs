@@ -283,6 +283,67 @@ public sealed class DutyFlowMultiSourceAndAutoLevelTests : IDisposable
         _duty.StopCycle();
     }
 
+    [Fact]
+    public void AutoLevelingModeRunsUntilLevelCapIgnoringFreeModeTargetRunCount()
+    {
+        _duty.GetAvailableFlows(forceReload: true);
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.AutoByLevel;
+        plan.AutoLevelTargetLevel = DutyRunPlan.DefaultMaxLevel;
+        plan.TargetRunCount = 1; // 自由模式默认 1 次，不得限制自动升级模式
+
+        _duty.StartCycle();
+        Assert.Equal(0, _duty.GetDebugSnapshot().TargetRuns);
+        _duty.StopCycle();
+
+        // 切回自由模式后应严格遵循 TargetRunCount
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = 1040u;
+        plan.TargetConditionId = 6u;
+        plan.TargetDutyKey = "d06haukke";
+        plan.TargetRunCount = 5;
+        _duty.StartCycle();
+        Assert.Equal(5, _duty.GetDebugSnapshot().TargetRuns);
+        _duty.StopCycle();
+    }
+
+    [Fact]
+    public void PreviewAutoLevelNextMatchRespectsCapAndLiveLevel()
+    {
+        _duty.GetAvailableFlows(forceReload: true);
+        _control.LevelingDungeons.Add(6u);
+        _control.LevelingDungeons.Add(676u);
+
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.AutoByLevel;
+        plan.AutoLevelTargetLevel = DutyRunPlan.DefaultMaxLevel;
+        plan.AutoLevelCandidates.Clear();
+        // 1) 外部 TP 仓库覆写了 837/1040 且当前为 Navex -> 提示需要 SetPos，不误匹配不可执行的 TP 流程
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.Navex;
+        _world.SetPlayer(_world.Player with { Level = 72 });
+        var docNavex = _duty.PreviewAutoLevelNextMatch(plan, out var lvNavex, out _, out _, out var capNavex, out var needsSetPos);
+        Assert.Equal(72, lvNavex);
+        Assert.False(capNavex);
+        Assert.True(needsSetPos);
+        Assert.Null(docNavex);
+
+        // 2) 切换为 SetPos 后，Lv 72 立即预览匹配 Lv 71 霍尔敏斯特
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.SetPos;
+        var doc72 = _duty.PreviewAutoLevelNextMatch(plan, out var lv72, out _, out _, out var cap72, out var needsSetPosAfter);
+        Assert.Equal(72, lv72);
+        Assert.False(cap72);
+        Assert.False(needsSetPosAfter);
+        Assert.NotNull(doc72);
+        Assert.Equal(837u, doc72!.TerritoryId);
+
+        // 3) Lv 100 -> 已达满级上限
+        _world.SetPlayer(_world.Player with { Level = 100 });
+        var doc100 = _duty.PreviewAutoLevelNextMatch(plan, out var lv100, out _, out _, out var cap100, out _);
+        Assert.Equal(100, lv100);
+        Assert.True(cap100);
+        Assert.Null(doc100);
+    }
+
     public void Dispose()
     {
         _duty.StopCycle();
