@@ -764,14 +764,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/o10nmidgardsormr/scripts",
-      "sha256": "f20309604bd2ec36cd924b8eae4acd6badd8ff261dbb3fab3c9f2a193eb47a2b",
+      "sha256": "bf46cd90a544d5d21b2c596cd036e4e14231994268c228573f8e9520a4a16256",
       "sourceId": "_official",
       "territoryId": 799,
       "scriptDirectory": "duties/o10nmidgardsormr/scripts",
       "files": [
         {
           "path": "duties/o10nmidgardsormr/scripts/O10nmidgardsormrEncounterScript.cs",
-          "sha256": "5293018efdabb147c017c88177d7ccf2735e05b7988df2f257cc4f1f09fb2b2a"
+          "sha256": "d462d055bfa5c9b211dcb1fdeddb8a01c6ffa33d10d5bdb11f69e21acc52685b"
         }
       ]
     },

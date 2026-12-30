@@ -1159,14 +1159,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t02bismarck/scripts",
-      "sha256": "a21a7a38683981dca596872d52a03753015feab669f102d313329c3938c77372",
+      "sha256": "060e22afb831d7a03bb57c56f94f0460377b3c1eadf11b01a079d0591540527b",
       "sourceId": "_official",
       "territoryId": 436,
       "scriptDirectory": "duties/t02bismarck/scripts",
       "files": [
         {
           "path": "duties/t02bismarck/scripts/T02bismarckEncounterScript.cs",
-          "sha256": "e93e1ea11da9df80eb3a1132d98d1d49935bd8fab5fcc85756376ba0e84db5b4"
+          "sha256": "9766f702db94e8807591d23cb63e88574d1be23eb86ed166db1ac82ab5cca732"
         }
       ]
     },
@@ -1176,14 +1176,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/t03thordan/scripts",
-      "sha256": "9b68b2640a7d74e26d82a7f9745f02cf1f3e4d1a7287038924f287dea85621d3",
+      "sha256": "9c92df59a79898f495c995b6cec33acce891fca91d86cd86860f9d83e95122c8",
       "sourceId": "_official",
       "territoryId": 437,
       "scriptDirectory": "duties/t03thordan/scripts",
       "files": [
         {
           "path": "duties/t03thordan/scripts/T03thordanEncounterScript.cs",
-          "sha256": "c7399d6219ae4e71b2e01df077e86a0b55ac77cf9004b39cb6510c19c89c1b0b"
+          "sha256": "ca3c742fd8297f73645bf226e6bf99b448359ca96b2f35d23678355177989de7"
         }
       ]
     },
