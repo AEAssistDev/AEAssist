@@ -17,6 +17,8 @@ using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 namespace AEAssist4.NativeLayout.Tests;
 
 // 验证真机帧与 MemApiAction.SampleActionState 的替换解析、多充能复唱、附加复唱组及队列读数行为。
+// WithNativeStub 临时替换全局 ActionManager 和 UIState 地址，不能与读取伙伴列表的帧快照测试并发。
+[Collection("NativeActionManagerStubs")]
 public sealed class MemApiActionStateTests
 {
     private static readonly object NativeAddressesGate = new();
