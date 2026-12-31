@@ -335,11 +335,11 @@ public readonly record struct DutyCycleStepResult(
     DutyPrepStatus PrepStatus,
     DutyFlowStepResult FlowResult)
 {
-    /// <summary>当帧唯一有效的移动请求：战备阶段来自战备，副本内来自流程，其余阶段为空。</summary>
+    /// <summary>当帧唯一有效的移动请求：战备阶段来自战备，副本推进与通关后开箱来自流程，其余阶段为空。</summary>
     public DutyFlowMoveRequest MoveRequest => State switch
     {
         DutyCycleState.Preparing => PrepStatus.MoveRequest,
-        DutyCycleState.RunningDuty => FlowResult.MoveRequest,
+        DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting => FlowResult.MoveRequest,
         _ => DutyFlowMoveRequest.None
     };
 }
@@ -399,6 +399,8 @@ public sealed class DutyCycleOrchestrator
     private int _consecutiveAbortedRuns;
     private float _flowCompletedSec = float.NegativeInfinity;
     private float _lastFlowCompletedTickSec = float.NegativeInfinity;
+    private float _postDutyLootRollStartSec = float.NegativeInfinity;
+    private float _postDutyPauseTickSec = float.NegativeInfinity;
     private string _errorDetail = string.Empty;
     private float _stateEnteredSec;
     private float _lastQueueAttemptSec = float.NegativeInfinity;
@@ -467,6 +469,8 @@ public sealed class DutyCycleOrchestrator
         _abortedCurrentRun = false;
         _flowCompletedSec = float.NegativeInfinity;
         _lastFlowCompletedTickSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
+        _postDutyPauseTickSec = float.NegativeInfinity;
         _errorDetail = string.Empty;
         _lastQueueAttemptSec = float.NegativeInfinity;
         _lastConfirmAttemptSec = float.NegativeInfinity;
@@ -493,7 +497,7 @@ public sealed class DutyCycleOrchestrator
         _isPaused = true;
         _pausedAtSec = float.IsFinite(nowSec) ? nowSec : 0f;
         _lastPrepStatus = ClearPrepMoveRequest(in _lastPrepStatus);
-        if (_state == DutyCycleState.RunningDuty)
+        if (_state is DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting)
             _flowEngine.Pause(_pausedAtSec);
         else if (_state == DutyCycleState.Preparing)
             _prepPlanner.Pause(_pausedAtSec);
@@ -514,6 +518,10 @@ public sealed class DutyCycleOrchestrator
                 _flowCompletedSec += delta;
             if (!float.IsNegativeInfinity(_lastFlowCompletedTickSec))
                 _lastFlowCompletedTickSec += delta;
+            if (!float.IsNegativeInfinity(_postDutyLootRollStartSec))
+                _postDutyLootRollStartSec += delta;
+            if (!float.IsNegativeInfinity(_postDutyPauseTickSec))
+                _postDutyPauseTickSec += delta;
             if (!float.IsNegativeInfinity(_lastQueueAttemptSec))
                 _lastQueueAttemptSec += delta;
             if (!float.IsNegativeInfinity(_lastConfirmAttemptSec))
@@ -524,7 +532,7 @@ public sealed class DutyCycleOrchestrator
 
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
-        if (_state == DutyCycleState.RunningDuty)
+        if (_state is DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting)
             _flowEngine.Resume(flowCtx.PlayerPosition, safeNow);
         else if (_state == DutyCycleState.Preparing)
             _prepPlanner.Resume(safeNow);
@@ -608,6 +616,8 @@ public sealed class DutyCycleOrchestrator
         _abortedCurrentRun = false;
         _flowCompletedSec = float.NegativeInfinity;
         _lastFlowCompletedTickSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
+        _postDutyPauseTickSec = float.NegativeInfinity;
         _lastQueueAttemptSec = float.NegativeInfinity;
         _lastConfirmAttemptSec = float.NegativeInfinity;
         _enteringIdleSinceSec = float.NegativeInfinity;
@@ -1144,6 +1154,7 @@ public sealed class DutyCycleOrchestrator
                 if (flowCtx.IsDutyOver)
                 {
                     _abortedCurrentRun = false;
+                    _flowEngine.BeginPostDutyChestLoot(flowCtx.NowSec);
                     TransitionTo(DutyCycleState.PostDutyLooting, nowSec);
                     return BuildResult(flowOut);
                 }
@@ -1191,12 +1202,35 @@ public sealed class DutyCycleOrchestrator
             {
                 if (!inDuty)
                 {
+                    _flowEngine.CancelPostDutyChestLoot();
                     OnDutyExited(nowSec, ctx.PlayerLevel);
                     return BuildResult(default);
                 }
 
                 var hasPending = RollPendingLoot(nowSec);
-                if (!hasPending || (nowSec - _stateEnteredSec) >= LootTimeoutSec)
+                if (_flowEngine.TickPostDutyChestLoot(in flowCtx, out var chestFlowOut))
+                {
+                    _postDutyPauseTickSec = float.NegativeInfinity;
+                    return BuildResult(chestFlowOut);
+                }
+
+                if (flowCtx.IsCutscene || flowCtx.IsBetweenAreas)
+                {
+                    if (!float.IsNegativeInfinity(_postDutyPauseTickSec) && float.IsFinite(nowSec))
+                    {
+                        var pauseDelta = MathF.Max(0f, nowSec - _postDutyPauseTickSec);
+                        if (!float.IsNegativeInfinity(_postDutyLootRollStartSec))
+                            _postDutyLootRollStartSec += pauseDelta;
+                    }
+                    _postDutyPauseTickSec = nowSec;
+                    return BuildResult(default);
+                }
+                _postDutyPauseTickSec = float.NegativeInfinity;
+
+                if (float.IsNegativeInfinity(_postDutyLootRollStartSec))
+                    _postDutyLootRollStartSec = nowSec;
+
+                if (!hasPending || (nowSec - _postDutyLootRollStartSec) >= LootTimeoutSec)
                     TransitionTo(DutyCycleState.WaitingExitDelay, nowSec);
 
                 return BuildResult(default);
@@ -1490,6 +1524,8 @@ public sealed class DutyCycleOrchestrator
         _state = next;
         _stateEnteredSec = nowSec;
         _enteringIdleSinceSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
+        _postDutyPauseTickSec = float.NegativeInfinity;
         if (next is not (DutyCycleState.Queueing or DutyCycleState.WaitingForMatch or DutyCycleState.EnteringDuty))
             _lastConfirmAttemptSec = float.NegativeInfinity;
     }
