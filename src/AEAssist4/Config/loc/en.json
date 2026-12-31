@@ -1433,6 +1433,8 @@
   "mechanics.radar_show_boss_hitbox_rings_hint": "Draws hitbox rings for bosses and elite targets on the 2D tactical radar.",
   "mechanics.radar_show_range_rings": "Show Distance Rings",
   "mechanics.radar_show_range_rings_hint": "Draws 5y and 10y concentric range rings with crosshairs around the radar center (or around the player when unbounded).",
+  "mechanics.radar_show_field_waymarks": "Show Waymarks",
+  "mechanics.radar_show_field_waymarks_hint": "Shows active waymarks on the radar. Circles mark A–D and squares mark 1–4.",
   "mechanics.radar_click_through": "Click-through",
   "mechanics.radar_click_through_hint": "Passes mouse clicks through the radar window, disabling dragging, resizing, and radar buttons (temporarily interactive in HUD Edit Mode).",
   "mechanics.radar_lock_position": "Lock Position",

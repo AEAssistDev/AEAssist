@@ -1433,6 +1433,8 @@
   "mechanics.radar_show_boss_hitbox_rings_hint": "在 2D 战术雷达上显示首领与精英目标的判定范围圈。",
   "mechanics.radar_show_range_rings": "显示距离参考环",
   "mechanics.radar_show_range_rings_hint": "在雷达中心（无场地边界时为主角周围）显示 5 米与 10 米同心距离参考环及十字准线。",
+  "mechanics.radar_show_field_waymarks": "显示场地标点",
+  "mechanics.radar_show_field_waymarks_hint": "在雷达上显示已放置的标点。圆形为 A–D，方形为 1–4。",
   "mechanics.radar_click_through": "鼠标穿透",
   "mechanics.radar_click_through_hint": "鼠标点击直接穿透雷达窗口，无法拖动、缩放或点击雷达按钮（HUD 布局编辑模式下临时恢复操作）。",
   "mechanics.radar_lock_position": "锁定位置",
