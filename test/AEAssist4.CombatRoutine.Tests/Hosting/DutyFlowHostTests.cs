@@ -212,6 +212,9 @@ public sealed class DutyFlowHostTests : IDisposable
     {
         var plan = _configuration.DutyFlow.GetActiveRunPlan();
         plan.EntryMode = DutyEntryMode.DutyFinder;
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = Territory;
+        plan.TargetConditionId = 6u;
         plan.TargetRunCount = 2;
         plan.AutoEquipRecommendedGear = true;
         plan.LoopOptions.EquipPhases = DutyLoopPhase.Before | DutyLoopPhase.Between | DutyLoopPhase.After;
