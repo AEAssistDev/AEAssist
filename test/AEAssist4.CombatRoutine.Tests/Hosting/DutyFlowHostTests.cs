@@ -643,20 +643,38 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), s => s.StatusId == buff);
     }
 
-    [Fact]
-    public void TheChosenFoodIsEatenOnceBeforeQueueing()
+    [Theory]
+    [InlineData(49248u, 0, 300, 1)]
+    [InlineData(4751u, 0, 300, 1)] // 矿泉水
+    [InlineData(4751u, 299, 300, 1)]
+    [InlineData(4751u, 300, 300, 0)]
+    [InlineData(4751u, 900, 300, 0)]
+    [InlineData(4751u, 299, 120, 0)]
+    public void FoodIsUsedOnceOnlyWhenMissingOrBelowTheRefreshThreshold(
+        uint food, int remainingSec, int thresholdSec, int expectedUses)
     {
-        const uint Food = 49248u;
-        _world.Declare(SimulatedActionSpec.Item(Food, recastMs: 5_000f, animationLockMs: 600f) with
+        _world.Declare(SimulatedActionSpec.Item(food, recastMs: 5_000f, animationLockMs: 600f) with
         {
             AppliedStatuses = [new SimulatedAppliedStatus(48u, 1_800_000L, Side: SimulatedStatusSide.Self)]
         });
-        _configuration.DutyFlow.GetActiveRunPlan().FoodItemId = Food;
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.FoodItemId = food;
+        plan.FoodRefreshRemainingSec = thresholdSec;
         _duty.StartCycle();
+        if (remainingSec > 0)
+        {
+            // Equipment 步骤先结束战备，随后轮到 Supplies 步骤的进食判断。
+            RunUntil(() => _duty.GetDebugSnapshot().LastPrepStatus.State == DutyPrepState.Completed, "equipment prep");
+            RunUntil(() => _duty.GetDebugSnapshot().LastPrepStatus.State == DutyPrepState.MaintainingConsumables, "food prep");
+            // 下一帧先推进 50 毫秒再判断进食，让采样时刻正好落在指定的剩余时间。
+            _world.ApplyPlayerStatus(48u, remainingSec * 1000L + 50L);
+        }
         RunUntil(DutyCycleState.EnteringDuty);
 
         Assert.Equal(DutyFoodIssue.None, _duty.FoodIssue);
-        Assert.Equal(Food, _world.LastActionId);
+        Assert.Equal(expectedUses, _world.UsedActionCount(food));
+        if (expectedUses > 0)
+            Assert.Equal(food, _world.LastActionId);
         Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), status => status.StatusId == 48u);
     }
 
