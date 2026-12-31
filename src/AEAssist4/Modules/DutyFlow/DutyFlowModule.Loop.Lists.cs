@@ -9,6 +9,7 @@ namespace AEAssist4.DutyFlow;
 
 internal sealed partial class DutyFlowModule
 {
+    private static readonly string[] CollectionSources = ["GlamourLog", "CrossSort"];
     private int _blueSpellNumber = 1;
     private readonly Dictionary<uint, string> _blueSpellLabels = [];
 
@@ -22,8 +23,18 @@ internal sealed partial class DutyFlowModule
         options.StopNoRestedXp = LoopFlag("dutyflow.loop.stop_rested", options.StopNoRestedXp);
         var slots = LoopFlag("dutyflow.loop.stop_slots", options.StopFreeSlots >= 0);
         options.StopFreeSlots = slots ? LoopNumber("dutyflow.loop.stop_slots_at", Math.Max(0, options.StopFreeSlots), 0, 139) : -1;
-        options.StopCollectionComplete = LoopFlag("dutyflow.loop.stop_collection", options.StopCollectionComplete, _hasGlamourLog);
-        if (!_hasGlamourLog) UiText.Wrapped(App.Loc("dutyflow.loop.collection_missing_hint")); // 缺少 GlamourLog
+        options.StopCollectionComplete = LoopFlag("dutyflow.loop.stop_collection", options.StopCollectionComplete,
+            _hasGlamourLog || _hasCrossSortCollection);
+        if (options.StopCollectionComplete && _hasGlamourLog && _hasCrossSortCollection)
+        {
+            // 只有一个来源时自动使用，不覆盖两个插件同时可用时的选择。
+            var source = options.CollectionProvider == DutyCollectionProvider.CrossSort ? 1 : 0;
+            if (SegmentedTabs.Draw("##df-collection-source", CollectionSources, ref source))
+            {
+                options.CollectionProvider = (DutyCollectionProvider)source;
+                _changed = true;
+            }
+        }
         UiLayout.Divider();
         UiText.Label(App.Loc("dutyflow.loop.stop_items")); // 主背包物品
         if (options.StopItems.Count > 1)
