@@ -34,13 +34,13 @@ public enum DutyRosterStrategy : byte
 /// <summary>副本目标选择方式。</summary>
 public enum DutySelectionMode : byte
 {
-    /// <summary>按等级段规则或当前等级自动匹配。</summary>
+    /// <summary>自动升级模式：自动匹配当前可进的最高等级副本并持续升级至目标等级（默认 100 级）；配置自定义候选池时按候选池择优。</summary>
     AutoByLevel = 0,
 
-    /// <summary>显式指定单个目标副本。</summary>
+    /// <summary>自由模式：显式指定单个目标副本并按设定次数重复运行。</summary>
     SpecificDuty = 1,
 
-    /// <summary>自动升级模式：从用户自选候选列表中按等级、装等与准入条件自动择优。</summary>
+    /// <summary>兼容旧版配置值：等同于 <see cref="AutoByLevel"/>，规范化时自动合并迁移。</summary>
     AutoLevelCandidates = 2
 }
 
@@ -154,6 +154,9 @@ public readonly struct DutyQueueOptions
 /// <summary>外层自动进退本循环方案。</summary>
 public sealed class DutyCyclePlan
 {
+    /// <summary>自动升级模式默认满级上限（FFXIV 7.x 当前满级 100 级）。</summary>
+    public const int DefaultMaxLevel = 100;
+
     /// <summary>入口模式。</summary>
     public DutyEntryMode EntryMode { get; set; } = DutyEntryMode.DutySupport;
 
@@ -190,8 +193,8 @@ public sealed class DutyCyclePlan
     /// <summary>指定副本模式的配置来源标识（空串表示沿用默认分层覆盖优先级）。</summary>
     public string TargetSourceId { get; set; } = string.Empty;
 
-    /// <summary>自动升级模式的目标等级上限（0 表示不设上限，1..100 表示达到该等级后自动结束循环）。</summary>
-    public int AutoLevelTargetLevel { get; set; }
+    /// <summary>自动升级模式的目标等级上限（0 或未设时按默认满级 100 级处理；1..100 达到后自动结束循环）。</summary>
+    public int AutoLevelTargetLevel { get; set; } = DefaultMaxLevel;
 
     /// <summary>自动升级模式的用户自选候选副本列表。</summary>
     public List<DutyFlowCandidateSpec> AutoLevelCandidates { get; set; } = [];
@@ -842,31 +845,24 @@ public sealed class DutyCycleOrchestrator
             return true;
         }
 
-        if (plan.SelectionMode == DutySelectionMode.AutoLevelCandidates)
+        var effectiveTargetLevel = ResolveEffectiveAutoLevelCap(plan.AutoLevelTargetLevel);
+        if (ReachedLevelCap(plan, playerLevel))
         {
-            if (ReachedLevelCap(plan, playerLevel))
-            {
-                document = null!;
-                conditionId = 0u;
-                errorDetail = $"Automatic leveling reached target level {plan.AutoLevelTargetLevel} (player level {playerLevel}).";
-                return false;
-            }
+            document = null!;
+            conditionId = 0u;
+            errorDetail = $"Automatic leveling reached target level {effectiveTargetLevel} (player level {playerLevel}).";
+            return false;
+        }
 
-            if (plan.AutoLevelCandidates.Count == 0)
-            {
-                document = null!;
-                conditionId = 0u;
-                errorDetail = "No auto-leveling candidates configured.";
-                return false;
-            }
-
+        if (plan.AutoLevelCandidates.Count > 0)
+        {
             if (DutyFlowCandidateEvaluator.SelectBestCandidate(
                     plan.AutoLevelCandidates,
                     ResolveFromCatalogOrDelegate,
                     plan.EntryMode,
                     playerLevel,
                     playerItemLevel,
-                    plan.AutoLevelTargetLevel,
+                    effectiveTargetLevel,
                     _flowEngine.HostCapabilities,
                     dutyItemLevelRequired,
                     isDutyUnlocked,
@@ -883,14 +879,6 @@ public sealed class DutyCycleOrchestrator
             document = null!;
             conditionId = 0u;
             errorDetail = $"No eligible candidate in auto-leveling list for level {playerLevel}, average item level {playerItemLevel} and entry mode '{plan.EntryMode}'.";
-            return false;
-        }
-
-        if (ReachedLevelCap(plan, playerLevel))
-        {
-            document = null!;
-            conditionId = 0u;
-            errorDetail = $"Automatic leveling stops at the level cap (player level {playerLevel}).";
             return false;
         }
 
@@ -940,11 +928,14 @@ public sealed class DutyCycleOrchestrator
 
         DutyFlowDocument? best = null;
         var all = _catalog.Documents;
+        var canDirectTeleport = _flowEngine.HostCapabilities.HasFlag(DutyFlowCapabilities.DirectTeleport);
         for (var i = 0; i < all.Count; i++)
         {
             var doc = all[i];
             if (playerLevel < doc.MinLevel || !SupportsEntryMode(doc, plan.EntryMode)
                 || !IsLevelingDuty(doc, doc.ContentFinderConditionId))
+                continue;
+            if (doc.RequiresDirectTeleport && !canDirectTeleport)
                 continue;
             // 装等不够进不去的副本跳过，避免自动匹配选到最高等却卡在入口。
             if (playerItemLevel > 0 && dutyItemLevelRequired is not null
@@ -1482,7 +1473,8 @@ public sealed class DutyCycleOrchestrator
             {
                 _selectedSourceId = _plan.TargetSourceId.Trim();
             }
-            else if (_plan.SelectionMode == DutySelectionMode.AutoLevelCandidates)
+            else if (_plan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates
+                && _plan.AutoLevelCandidates.Count > 0)
             {
                 for (var i = 0; i < _plan.AutoLevelCandidates.Count; i++)
                 {
@@ -1560,10 +1552,16 @@ public sealed class DutyCycleOrchestrator
         return bestIdx;
     }
 
+    /// <summary>解析自动升级模式的有效目标等级上限（0 或未配置时回退至默认满级 100）。</summary>
+    public static int ResolveEffectiveAutoLevelCap(int configuredTargetLevel) =>
+        configuredTargetLevel > 0
+            ? Math.Clamp(configuredTargetLevel, 1, DutyCyclePlan.DefaultMaxLevel)
+            : DutyCyclePlan.DefaultMaxLevel;
+
     private static bool ReachedLevelCap(DutyCyclePlan plan, byte playerLevel) => plan.SelectionMode switch
     {
-        DutySelectionMode.AutoByLevel => playerLevel >= (plan.AutoLevelTargetLevel > 0 ? plan.AutoLevelTargetLevel : 100),
-        DutySelectionMode.AutoLevelCandidates => plan.AutoLevelTargetLevel > 0 && playerLevel >= plan.AutoLevelTargetLevel,
+        DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates
+            => playerLevel >= ResolveEffectiveAutoLevelCap(plan.AutoLevelTargetLevel),
         _ => false
     };
 

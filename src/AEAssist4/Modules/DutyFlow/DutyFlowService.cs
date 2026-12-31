@@ -209,7 +209,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                 IsBossArena: anchor.IsBossArena,
                 IsInsideBossArena: anchor.IsInsideBossArena,
                 AnchorPosition: anchor.AnchorPosition,
-                LeashRadiusYalms: anchor.LeashRadiusYalms);
+                LeashRadiusYalms: anchor.LeashRadiusYalms)
+            {
+                IsMacroMovementActive = LatestMacroRequest.IsActive
+            };
         }
     }
 
@@ -1388,11 +1391,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         }
         else if (!world.InDuty && _cycle.State == DutyCycleState.SelectingDuty)
         {
-            if ((_cycle.Plan.SelectionMode == DutySelectionMode.AutoByLevel
-                    && !_catalogFullLoaded
-                    && !TryEnsureMatchingLevelBandRuleLoaded(_cycle.Plan, world.PlayerLevel))
-                || (_cycle.Plan.SelectionMode == DutySelectionMode.AutoLevelCandidates
-                    && !_previewCatalogFullLoaded))
+            if ((_cycle.Plan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates)
+                && ((_cycle.Plan.AutoLevelCandidates.Count > 0 && !_previewCatalogFullLoaded)
+                    || (_cycle.Plan.AutoLevelCandidates.Count == 0
+                        && !_catalogFullLoaded
+                        && !TryEnsureMatchingLevelBandRuleLoaded(_cycle.Plan, world.PlayerLevel))))
             {
                 if (!_pendingAutoLevelFullLoad)
                     EnsureFullCatalogForAutoLevel();
@@ -2151,7 +2154,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return;
         }
 
-        if (runPlan.SelectionMode == DutySelectionMode.AutoLevelCandidates)
+        if (runPlan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates
+            && runPlan.AutoLevelCandidates.Count > 0)
         {
             EnsureFullCatalogForAutoLevel();
             return;
@@ -3268,16 +3272,17 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
     internal static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)
     {
+        var isAutoLevel = runPlan.SelectionMode != DutySelectionMode.SpecificDuty;
         var cyclePlan = new DutyCyclePlan
         {
             EntryMode = runPlan.EntryMode,
-            SelectionMode = runPlan.SelectionMode,
+            SelectionMode = isAutoLevel ? DutySelectionMode.AutoByLevel : DutySelectionMode.SpecificDuty,
             TargetTerritoryId = runPlan.TargetTerritoryId,
             TargetConditionId = runPlan.TargetConditionId,
             TargetDutyKey = runPlan.TargetDutyKey,
             TargetSourceId = runPlan.TargetSourceId,
-            AutoLevelTargetLevel = runPlan.AutoLevelTargetLevel,
-            TargetRunCount = runPlan.TargetRunCount,
+            AutoLevelTargetLevel = DutyCycleOrchestrator.ResolveEffectiveAutoLevelCap(runPlan.AutoLevelTargetLevel),
+            TargetRunCount = isAutoLevel ? 0 : runPlan.TargetRunCount,
             ExitDutyDelaySec = runPlan.ExitDutyDelaySec,
             LoopOptions = runPlan.LoopOptions.Clone(),
             RosterStrategy = runPlan.RosterStrategy,

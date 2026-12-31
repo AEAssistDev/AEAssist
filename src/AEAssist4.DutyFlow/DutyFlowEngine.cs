@@ -977,6 +977,9 @@ public sealed partial class DutyFlowEngine
 
             if (inCombatNow && !allowWallToWallPush)
             {
+                if (TryRunSetPosPullNpcCombatLanding(in ctx, out var combatLandingResult))
+                    return combatLandingResult;
+
                 AbortActiveSetPosPullNpcIfNeeded();
                 _engageWaitStartSec = float.NegativeInfinity;
                 _wasPullCombatActive = true;
@@ -1043,6 +1046,7 @@ public sealed partial class DutyFlowEngine
 
             if (IsWithin(ctx.PlayerPosition, target, node.ToleranceYalms))
             {
+                ClearSetPosPullNpcLandingState();
                 _lastReachedAnchorPos = target;
                 _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
                 if (!isFinalAnchor)
@@ -2435,7 +2439,6 @@ public sealed partial class DutyFlowEngine
         var inArena = _arrivedAtNode || IsPlayerSafelyInsideBossArena(node, ctx.PlayerPosition);
         if (ctx.InCombat)
         {
-            AbortActiveSetPosPullNpcIfNeeded();
             if (effectiveBossDataId != 0u)
             {
                 if ((bossAlive && (bossInCombat || ctx.EncounterInBossBattle))
@@ -2455,6 +2458,10 @@ public sealed partial class DutyFlowEngine
                 _bossEngaged = true;
             }
 
+            if (TryRunSetPosPullNpcCombatLanding(in ctx, out var bossCombatLandingResult))
+                return bossCombatLandingResult;
+
+            AbortActiveSetPosPullNpcIfNeeded();
             _arrivedAtNode = inArena;
             _bossGoneSinceSec = float.NegativeInfinity;
             _engageWaitStartSec = float.NegativeInfinity;
@@ -2481,6 +2488,9 @@ public sealed partial class DutyFlowEngine
             // NPC 坦克已率先接战（即使本地玩家 InCombat 尚未翻真）：立即解除自动选敌挂起并进入战斗保持；有界场地仍在场外时先跨过紫线。
             if (npcTankLeads && npcTankEngaged)
             {
+                if (TryRunSetPosPullNpcCombatLanding(in ctx, out var npcTankCombatLandingResult))
+                    return npcTankCombatLandingResult;
+
                 AbortActiveSetPosPullNpcIfNeeded();
                 _npcTankWaitStartSec = float.NegativeInfinity;
                 if (inArena || (isUnboundedArena && _arrivedAtStaging))
@@ -4013,6 +4023,8 @@ public sealed partial class DutyFlowEngine
         Shift(ref _waitStartSec, delta);
         Shift(ref _setPosPullNpcStartSec, delta);
         Shift(ref _setPosPullNpcLastPauseTickSec, delta);
+        Shift(ref _setPosPullNpcLandingStartSec, delta);
+        Shift(ref _setPosPullNpcLandingLastPauseTickSec, delta);
         Shift(ref _scriptStartSec, delta);
         Shift(ref _scriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);

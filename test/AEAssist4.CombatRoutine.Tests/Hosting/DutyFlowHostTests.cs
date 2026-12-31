@@ -89,6 +89,12 @@ public sealed class DutyFlowHostTests : IDisposable
     [Fact]
     public void OneFullRunSurvivesAWipeAndStopsAfterTheDefaultSingleClear()
     {
+        // 单次通关停机验证走自由模式（默认 1 次）；自动升级模式持续练级至 100 级上限。
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = Territory;
+        plan.TargetConditionId = 6u;
+
         _duty.StartCycle();
         RunUntil(DutyCycleState.EnteringDuty);
         Assert.Equal(6u, _control.LastQueuedDutySupportConditionId);
