@@ -982,6 +982,8 @@ public sealed partial class DutyFlowEngine
                     return combatLandingResult;
 
                 AbortActiveSetPosPullNpcIfNeeded();
+                _hadCombatOnCurrentNode = true;
+                ClearSetPosPullNpcPostLandingTimer();
                 _engageWaitStartSec = float.NegativeInfinity;
                 _wasPullCombatActive = true;
                 _combatClearSinceSec = float.NegativeInfinity;
@@ -1060,6 +1062,8 @@ public sealed partial class DutyFlowEngine
                 // WallToWall 到达终锚点时若处于战斗中，停下清怪（IgnoreCombat 节点直接推进）。
                 if (inCombatNow)
                 {
+                    _hadCombatOnCurrentNode = true;
+                    ClearSetPosPullNpcPostLandingTimer();
                     _engageWaitStartSec = float.NegativeInfinity;
                     _wasPullCombatActive = true;
                     _combatClearSinceSec = float.NegativeInfinity;
@@ -1069,10 +1073,19 @@ public sealed partial class DutyFlowEngine
                 // 到点后清怪半径内仍有存活敌人则等待开怪；限时未进入战斗说明这些敌人不会参战，继续推进。
                 if (!ignoreCombat && HasHostileWithin(in ctx, target, node.ClearRadiusYalms))
                 {
+                    ClearSetPosPullNpcPostLandingTimer();
                     if (float.IsNegativeInfinity(_engageWaitStartSec))
                         _engageWaitStartSec = ctx.NowSec;
                     if ((ctx.NowSec - _engageWaitStartSec) < PullEngageTimeoutSec)
                         return HoldForCombat(in ctx);
+                }
+
+                if (ShouldWaitAfterSetPosPullAnchorLanding(in ctx, node, target))
+                {
+                    ApplyCombatState(active: !ignoreCombat, suspendAutoTarget: ignoreCombat);
+                    _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                    SetState(DutyFlowState.RunningNode);
+                    return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
                 }
 
                 AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
@@ -1184,7 +1197,7 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvanceIntoEnteredBossArena(in DutyFlowContext ctx)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _nodeIndex + 1 >= _document.Nodes.Count)
+        if (_document is null || _document.RequiresDirectTeleport || _setPosPullNpcActive || _setPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count)
             return false;
 
         for (var j = _nodeIndex + 1; j < _document.Nodes.Count; j++)
@@ -1225,7 +1238,7 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvancePassedPullNodes(in DutyFlowContext ctx, DutyFlowNode currentNode, Vector3 currentTarget)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _nodeIndex + 1 >= _document.Nodes.Count)
+        if (_document is null || _document.RequiresDirectTeleport || _setPosPullNpcActive || _setPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count)
             return false;
 
         var currPos = currentNode.Position.ToVector3();
@@ -3976,6 +3989,7 @@ public sealed partial class DutyFlowEngine
         _sawBetweenAreasOnNode = false;
         ResetAutoSlopeSegmentState();
         ResetSetPosPullNpcState();
+        _hadCombatOnCurrentNode = false;
         _waitStartSec = float.NegativeInfinity;
         _waitStartTerritoryId = 0u;
         _scriptStartSec = float.NegativeInfinity;
@@ -4027,6 +4041,8 @@ public sealed partial class DutyFlowEngine
         Shift(ref _setPosPullNpcLastPauseTickSec, delta);
         Shift(ref _setPosPullNpcLandingStartSec, delta);
         Shift(ref _setPosPullNpcLandingLastPauseTickSec, delta);
+        Shift(ref _setPosPullNpcPostLandingStartSec, delta);
+        Shift(ref _setPosPullNpcPostLandingLastPauseTickSec, delta);
         Shift(ref _scriptStartSec, delta);
         Shift(ref _scriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);
