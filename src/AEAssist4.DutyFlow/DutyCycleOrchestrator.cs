@@ -590,6 +590,7 @@ public sealed partial class DutyCycleOrchestrator
             // 不重置已经使用过的食物或修理请求。进行中的修理、换装改变策略时停止。
             var updated = plan.PrepOptions.ForPhase(LoopPhase, plan.LoopOptions.Resolve(LoopPhase), _maintenanceStep == DutyMaintenanceStep.Supplies);
             if (updated.AutoEquipRecommendedGear != _phasePrep.AutoEquipRecommendedGear ||
+                updated.EquipFromBags != _phasePrep.EquipFromBags ||
                 updated.RepairMode != _phasePrep.RepairMode ||
                 updated.RepairThresholdPercent != _phasePrep.RepairThresholdPercent ||
                 updated.RepairNpcSearchRangeYalms != _phasePrep.RepairNpcSearchRangeYalms ||
@@ -1123,7 +1124,7 @@ public sealed partial class DutyCycleOrchestrator
                 // 自动选本只有在目录匹配后才知道图鉴应检查哪个副本。
                 if (_plan.LoopOptions is { StopEnabled: true, StopCollectionComplete: true })
                 {
-                    if (_selectedConditionId == 0) return EnterError("Missing duty ID for GlamourLog.");
+                    if (_selectedConditionId == 0) return EnterError("Missing duty ID for collection check.");
                     if (_selectedConditionId != previousCondition && CheckStopConditions(in ctx)) return BuildResult(default);
                 }
                 _itemLevelBeforeGear = checkGear ? ctx.PlayerItemLevel : null;
