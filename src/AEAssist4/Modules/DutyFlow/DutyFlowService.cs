@@ -149,10 +149,12 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         DutyFlowRepositoryService? repositoryService = null,
         IContentPackRuntime? contentPackRuntime = null,
         IPlayerState? loopPlayer = null,
-        IToastGui? loopToast = null)
+        IToastGui? loopToast = null,
+        IMemApiCollision? collision = null)
     {
         _loopPlayer = loopPlayer;
         _loopToast = loopToast;
+        _editorCollision = collision;
         _configuration = configuration;
         _catalog = catalog;
         _flowEngine = flowEngine;
@@ -1255,6 +1257,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
         _dutyControl.ContinueSelfRepairCleanup();
         PumpPendingPreviewFlows();
+        UpdateWaypointEditor();
 
         if (_running && _loopPlayer != null && _loopPlayer.ContentId != _loopOwner)
         {
