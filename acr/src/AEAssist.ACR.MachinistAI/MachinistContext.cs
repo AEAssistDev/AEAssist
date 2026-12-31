@@ -662,9 +662,7 @@ internal readonly ref struct MachinistContext
 
     public bool PairWithWildfire =>
         CanPrepareWildfire && !HoldWildfireForSupport && Frame.ExecutionWindow.GcdRemainingMs is > 0
-        && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
-            || Frame.ExecutionWindow.SecondHalfOpen
-            || ShouldHoldForCrossCycleWildfire)
+        && (HasSecondWeave || Frame.ExecutionWindow.SecondHalfOpen || ShouldHoldForCrossCycleWildfire)
         && CanFundHyperchargeAt(NextWeaveDelayMs(forWildfire: false));
 
     // 当前仅剩跨拍晚插能力（含实测原版 RTT 锁膨胀使同拍双插已放不下、后半窗尚未开启的死区，
@@ -687,7 +685,7 @@ internal readonly ref struct MachinistContext
             }
 
             var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
-            if (!window.SecondHalfOpen && Tracker.ObservedWeaveLockMs <= lockMs)
+            if (!window.SecondHalfOpen && Tracker.ObservedWeaveLockMs <= lockMs && !IsLastWildfireOpportunity)
                 return false;
 
             var crossDelayMs = CrossCycleWildfireDelayMs;
@@ -700,7 +698,7 @@ internal readonly ref struct MachinistContext
 
             var crossTargetMs = TimelineNowMs + crossDelayMs;
             var heatAtMs = NextWeaveDelayMs(forWildfire: false, afterGcd: true);
-            return TargetRemainingMs > DowntimeWildfireMinMs + crossDelayMs + WildfireWaitTailMarginMs
+            return TargetRemainingMs >= DowntimeWildfireMinMs + crossDelayMs
                 && MachinistBurstForecast.Allows(in this, crossTargetMs)
                 && CanFundHyperchargeAt(heatAtMs)
                 && (!FreeHeat || FreeHeatRemainingMs > heatAtMs);
@@ -764,16 +762,15 @@ internal readonly ref struct MachinistContext
             || (!HasSecondWeave && WildfireReady && !HoldWildfireForSupport && CanHeat && WildfireWeaveSlot is { WaitMs: 0 }));
 
     // 整备会锁住超荷，枪管会改变全金属顺序。即使普通清层后还来得及插入野火，也不能先用这两招。
-    public bool SetupWouldBlockWildfire =>
-        WildfireWeaveSlot is { WaitMs: > 0 }
-        || (IsHoldingCrossCycleWildfireSlot && IsLastWildfireOpportunity);
+    public bool SetupWouldBlockWildfire => WildfireWeaveSlot is { WaitMs: > 0 };
 
     public bool WaitForWildfireWeave
     {
         get
         {
+            // 无时间轴开窗时，最后一次野火也要在人偶防溢、枪管和整备之前留位。
             if (WildfireWeaveSlot is not { WaitMs: > 0 } slot)
-                return false;
+                return IsHoldingCrossCycleWildfireSlot && IsLastWildfireOpportunity;
 
             // 本窗仍有余量时，只要清层后能同拍开野火并保住后续轮次，就允许先清层。
             return !HasReliableSecondWeave
@@ -795,8 +792,7 @@ internal readonly ref struct MachinistContext
                 || MachinistBurstForecast.FindWildfireWeave(in this, Math.Max(wildfireMs, heatMs)) is not { } slot)
                 return null;
 
-            var lateMs = Frame.ExecutionWindow.SecondHalfOpen ? 0
-                : AtSample(Math.Max(0L, gcdMs - (NormalGcdMs - EstimatedGcdLockMs) / 2));
+            var lateMs = CrossCycleWildfireDelayMs;
             if (slot.WaitMs < lateMs)
             {
                 // 等后半拍会丢掉本轮或下一轮。能双插则立即配对，否则只等到第六发来得及落地。
@@ -806,14 +802,18 @@ internal readonly ref struct MachinistContext
                 {
                     if (slot.WaitMs > 0 && CanPairBeforeGcd(slot.WaitMs))
                         return slot;
-                    // 等待可能跨过禁止段。后续允许窗仍有安全插槽时，优先保留完整结算余量。
+                    // 比较两个实际能提交的插槽。窄窗早插须能挽回本轮或后续野火，才值得缩短结算余量。
                     var earlyMs = Math.Max(slot.WaitMs, WildfireDelayForLanding());
-                    if (MachinistBurstForecast.FindWildfireWeave(in this, earlyMs) is { } early
-                        && CanOpenWildfireBeforeGcd(early))
-                        return early;
+                    var early = MachinistBurstForecast.FindWildfireWeave(in this, earlyMs);
+                    if (early is { } candidate && !CanOpenWildfireBeforeGcd(candidate))
+                        early = null;
                     if (Policy.TimelineSource is { Current.PhaseGraph: null, BurstState.IsLive: false }
-                        && TightWildfireSlot(slot.WaitMs, lateMs) is { } tight)
+                        && TightWildfireSlot(slot.WaitMs, lateMs) is { } tight
+                        && (early is not { } normal
+                            || !MachinistBurstForecast.CanDelayWildfire(in this, normal.WaitMs, tight.WaitMs)))
                         return tight;
+                    if (early.HasValue)
+                        return early;
                 }
 
                 if (MachinistBurstForecast.FindWildfireWeave(in this, lateMs) is not { } late)
@@ -850,7 +850,7 @@ internal readonly ref struct MachinistContext
         && (Tracker.SampleGapMs > 0 || OgcdNextGcdMs > TwoLockBudgetMs + PairFrameMarginMs);
 
     private bool CanPairBeforeGcd(long waitMs) =>
-        HasSecondWeave && OgcdNextGcdMs - waitMs > TwoLockBudgetMs
+        HasSecondWeave && OgcdNextGcdMs - waitMs >= TwoLockBudgetMs
         && !OgcdFullMetal && !ComboDuringHeat
         && TargetRemainingMs >= waitMs + DowntimeWildfireMinMs
         && CanFundHyperchargeAt(waitMs + AtSample(EffectiveFirstWeaveLockMs))
@@ -1009,13 +1009,12 @@ internal readonly ref struct MachinistContext
         Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs,
         Tracker.ObservedWeaveLockMs);
 
-    // 两次锁之间至少要等到下一次采样。宿主的插槽计数只能说明当前周期的上限。
-    private long TwoLockBudgetMs => EffectiveFirstWeaveLockMs
-        + (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs)
-        + TimingMarginMs + Math.Clamp(Tracker.SampleGapMs, 0L, 100L);
+    // 首插解锁后在第一个采样帧复核宿主的第二插门槛。剩余时间恰好够锁、延迟和安全余量时仍可提交。
+    private long TwoLockBudgetMs => AtSample(EffectiveFirstWeaveLockMs)
+        + (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs) + TimingMarginMs;
 
     public bool HasSecondWeave => Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
-        && OgcdNextGcdMs > TwoLockBudgetMs;
+        && OgcdNextGcdMs >= TwoLockBudgetMs;
 
     // 当前插入后，配对超荷可以在解锁后立即提交，野火只剩一插时还要等后半窗。
     internal long NextWeaveDelayMs(bool forWildfire, bool afterGcd = false)
@@ -1034,7 +1033,7 @@ internal readonly ref struct MachinistContext
             }
 
             var nextMs = AtSample(waitMs);
-            if (gcdMs > nextMs + lockMs + TimingMarginMs)
+            if (gcdMs >= nextMs + lockMs + TimingMarginMs)
                 return nextMs;
         }
 
@@ -1157,7 +1156,7 @@ internal readonly ref struct MachinistContext
 
             // 团辅能在第二插开始前到来时，先让枪管占第一插；若爆发药将占满整个插入窗则保住人偶。
             if (projectedBattery > MachinistJobFacts.GaugeMax
-                && HasSecondWeave
+                && HasReliableSecondWeave
                 && Burst && mini.TimelineBurstAllowed
                 && support.TimeToNextSupportMs is > 0
                 && support.TimeToNextSupportMs <= (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs)

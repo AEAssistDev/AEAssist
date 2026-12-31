@@ -69,7 +69,11 @@ internal static class MachinistBurstForecast
         if (ctx.Timeline.HasBurstWindows && schedule?.PhaseGraph is not null)
             return false;
 
-        const long recast = MachinistJobFacts.BurstRecastMs;
+        // 静态轴按复唱转好后首个可出手的采样帧比较两条时序，窗尾本身已经不能提交。
+        var recast = schedule is { PhaseGraph: null, BurstWindows.Count: > 0 }
+            && ctx.Policy.TimelineSource?.BurstState.IsLive == false
+            ? ctx.AtSample(MachinistJobFacts.BurstRecastMs)
+            : MachinistJobFacts.BurstRecastMs;
         // 两个候选都相对本帧计时。冷却或许可尚未满足时，不能把本帧算作一次可用机会。
         var now = ctx.TimelineNowMs;
         var early = now + earliestMs;

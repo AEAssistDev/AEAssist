@@ -269,6 +269,7 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(1_250, 3_750, true, 16, 450)]
     [InlineData(1_250, 3_750, true, 16, 550)]
     [InlineData(1_250, 3_750, true, 16, 650)]
+    [InlineData(1_250, 3_750, true, 18, 620)]
     public void WorldHintsAutoAntiKnockbackWeavesAroundWildfireWithoutStalling(
         int hintMs, int knockbackMs, bool betweenActions, int stepMs, int? lockMs = null)
     {

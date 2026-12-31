@@ -1162,10 +1162,17 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             var measuredLockMs = ctx.EffectiveFirstWeaveLockMs;
             var measuredMarginMs = PairTailMargin(measuredLockMs, sampleGapMs);
             var measuredLeadMs = measuredLockMs + lockMs + ctx.TimingMarginMs + measuredMarginMs;
-            if (measuredLeadMs + ctx.NormalGcdMs + FirstToLastHeatShotMs < MachinistJobFacts.WildfireDurationMs
-                && Ready(ctx.Frame, MachinistActions.ArmsLength))
+            const long lastShotMs = MachinistJobFacts.WildfireDurationMs - 1;
+            var latestLeadMs = lastShotMs - ctx.NormalGcdMs - FirstToLastHeatShotMs;
+            if (measuredLeadMs <= latestLeadMs && Ready(ctx.Frame, MachinistActions.ArmsLength))
             {
+                // 保留防击退后跨拍六发的余地。实测锁超过宿主预算时，只用剩余的完整采样帧吸收抖动。
                 pairLeadMs = measuredLeadMs;
+                if (observedLockMs > lockMs && sampleGapMs is > 0 and <= 100)
+                {
+                    var sampledLeadMs = latestLeadMs - lastShotMs % sampleGapMs;
+                    pairLeadMs += Math.Clamp(sampledLeadMs - measuredLeadMs, 0L, PairLockJitterMarginMs);
+                }
                 waitTailMarginMs = measuredMarginMs;
             }
         }

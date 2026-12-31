@@ -478,7 +478,7 @@ public sealed partial class MachinistCombatRunTests
     }
 
     // 740 ms 原版锁下无时间轴残血收尾（最后一轮野火机会），即使枪管加热与双将/人偶同在死区就绪，
-    // SetupWouldBlockWildfire 与 LastWildfireWeave 也须协同保住跨拍晚插而不被枪管抢槽。
+    // WaitForWildfireWeave 与 LastWildfireWeave 也须协同保住跨拍晚插而不被枪管抢槽。
     [Fact]
     public void WildfireDeadZoneBlocksBarrelOnLastOpportunityUnderVanillaLock()
     {
@@ -595,10 +595,7 @@ public sealed partial class MachinistCombatRunTests
         {
             var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
                 id => id is Wildfire or Hypercharge or HeatBlast or SplitShot);
-            rotation.OnUpdate(WildfireLockFrame(states, now - 1_300, 0, 0, 10), 1);
-            rotation.OnUpdate(WildfireLockFrame(states, now - 1_284, 2_484, 724, 11), 1);
-            rotation.OnUpdate(WildfireLockFrame(states, now - 544, 1_744, 0, 11), 1);
-            rotation.OnUpdate(WildfireLockFrame(states, now - 16, remain + 16, 0, 11), 1);
+            ObserveVanillaWildfireLock(rotation, states, now, remain);
 
             for (var offset = 0; offset <= submitMs; offset += 16)
             {
@@ -613,6 +610,17 @@ public sealed partial class MachinistCombatRunTests
                         result.Intent.ActionKey);
             }
         }, schedule);
+    }
+
+    private static void ObserveVanillaWildfireLock(IRotationCallbackHost rotation, ActionStateSnapshot[] states,
+        long now, int remain, int lockMs = 740, int stepMs = 16)
+    {
+        var start = now - (BaseGcdMs - remain);
+        var unlockedMs = (lockMs + stepMs - 1) / stepMs * stepMs;
+        rotation.OnUpdate(WildfireLockFrame(states, start, 0, 0, 10), 1);
+        rotation.OnUpdate(WildfireLockFrame(states, start + stepMs, (int)BaseGcdMs - stepMs, lockMs - stepMs, 11), 1);
+        rotation.OnUpdate(WildfireLockFrame(states, start + unlockedMs, (int)BaseGcdMs - unlockedMs, 0, 11), 1);
+        rotation.OnUpdate(WildfireLockFrame(states, now - stepMs, remain + stepMs, 0, 11), 1);
     }
 
     private static CombatFrame WildfireLockFrame(ActionStateSnapshot[] states, long nowMs, int gcdRemainMs,
