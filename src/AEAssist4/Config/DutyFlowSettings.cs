@@ -108,8 +108,11 @@ public sealed class DutyRunPlan
     /// <summary>Target source identifier when SelectionMode is SpecificDuty (empty uses default layered precedence).</summary>
     public string TargetSourceId { get; set; } = string.Empty;
 
-    /// <summary>Target level cap for auto-leveling (0 means no cap; 1..100 stops when player level reaches this value).</summary>
-    public int AutoLevelTargetLevel { get; set; }
+    /// <summary>自动升级模式默认满级上限（当前为 100 级）。</summary>
+    public const int DefaultMaxLevel = DutyCyclePlan.DefaultMaxLevel;
+
+    /// <summary>Target level cap for auto-leveling (1..100, default 100; legacy 0 migrates to 100).</summary>
+    public int AutoLevelTargetLevel { get; set; } = DefaultMaxLevel;
 
     /// <summary>User-curated candidate list for AutoLevelCandidates mode.</summary>
     public List<DutyFlowAutoLevelCandidate> AutoLevelCandidates { get; set; } = [];
@@ -189,7 +192,7 @@ public sealed class DutyRunPlan
             EntryMode = DutyEntryMode.DutySupport;
         if (!Enum.IsDefined(RosterStrategy))
             RosterStrategy = DutyRosterStrategy.GameDefault;
-        if (!Enum.IsDefined(SelectionMode))
+        if (!Enum.IsDefined(SelectionMode) || SelectionMode == DutySelectionMode.AutoLevelCandidates)
             SelectionMode = DutySelectionMode.AutoByLevel;
         if (!Enum.IsDefined(LootRule))
             LootRule = DutyLootRule.NeedThenGreed;
@@ -197,7 +200,9 @@ public sealed class DutyRunPlan
             RepairMode = DutyRepairMode.SelfThenNpc;
         TargetDutyKey ??= string.Empty;
         TargetSourceId = string.IsNullOrWhiteSpace(TargetSourceId) ? string.Empty : TargetSourceId.Trim();
-        AutoLevelTargetLevel = Math.Clamp(AutoLevelTargetLevel, 0, 100);
+        AutoLevelTargetLevel = AutoLevelTargetLevel <= 0
+            ? DefaultMaxLevel
+            : Math.Clamp(AutoLevelTargetLevel, 1, DefaultMaxLevel);
         AutoLevelCandidates ??= [];
         var seenCandidates = new HashSet<(string SourceId, uint TerritoryId, string DutyKey)>();
         var uniqueCandidates = new List<DutyFlowAutoLevelCandidate>(AutoLevelCandidates.Count);
