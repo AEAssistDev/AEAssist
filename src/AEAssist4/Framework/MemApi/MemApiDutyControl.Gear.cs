@@ -127,6 +127,11 @@ internal sealed unsafe partial class MemApiDutyControl
         if (candidate.Target <= 1 && (!sheet.TryGetRow(current[0].ItemId, out var weapon) ||
             weapon.EquipSlotCategory.RowId == 13 && row.EquipSlotCategory.RowId != 13))
             return false;
+        // 头、手、腿、脚的空格可能由躯干装占用，脚还可能由腿甲占用。换装前须核对原装备。
+        if (candidate.Target is 2 or 4 or 6 or 7 && !CanKeepArmor(3, current[3].ItemId))
+            return false;
+        if (candidate.Target == 7 && !CanKeepArmor(6, current[6].ItemId))
+            return false;
         if (candidate.Target == 0 && (dataManager.GameData.GetExcelSheet<ClassJob>() is not { } jobsSheet ||
             !jobsSheet.TryGetRow(_gearJob, out var job) ||
             row.ClassJobUse.RowId == 0 || row.ClassJobUse.RowId != _gearJob && row.ClassJobUse.RowId != job.ClassJobParent.RowId))
@@ -140,5 +145,9 @@ internal sealed unsafe partial class MemApiDutyControl
         }
         return candidate.Propose(current,
             new GearPiece(item->ItemId, level, (item->Flags & InventoryItem.ItemFlags.HighQuality) != 0), _gearExpected);
+
+        bool CanKeepArmor(int slot, uint id) =>
+            id == 0 || sheet.TryGetRow(id, out var worn) && worn.EquipSlotCategory.TryGetValue(out var slots) &&
+            candidate.CanKeepArmor(slot, slots.Head, slots.Body, slots.Gloves, slots.Legs, slots.Feet);
     }
 }

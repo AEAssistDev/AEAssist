@@ -66,4 +66,34 @@ public sealed class DutyGearCandidateTests
         Assert.False(move.Fits(13, current, false));
         Assert.True(move.Fits(1, current, false));
     }
+
+    [Theory]
+    // 躯干连头（15）、连手腿脚（16）、全身（19）、连手腿（20）、连腿脚（21）、连手（22）、连腿（23）。
+    [InlineData(-1,  0,  0,  0)]
+    [InlineData( 0, -1, -1, -1)]
+    [InlineData(-1, -1, -1, -1)]
+    [InlineData( 0, -1, -1,  0)]
+    [InlineData( 0,  0, -1, -1)]
+    [InlineData( 0, -1,  0,  0)]
+    [InlineData( 0,  0, -1,  0)]
+    [InlineData( 0,  0,  0,  0)]
+    public void EmptyArmorSlotMustNotDisplaceBodyGear(int head, int gloves, int legs, int feet)
+    {
+        foreach (var (target, occupied) in new[] { (2, head), (4, gloves), (6, legs), (7, feet) })
+        {
+            Assert.True(DutyGearCandidate.TryParse($"0|0|{target}|201|0|0|650", out var move));
+            Assert.Equal(occupied == 0, move.CanKeepArmor(3, head, 1, gloves, legs, feet));
+            Assert.False(move.CanKeepArmor(3, 0, 0, 0, 0, 0));
+        }
+    }
+
+    [Fact]
+    public void BootsMustNotDisplaceLegArmorThatAlsoOccupiesFeet()
+    {
+        Assert.True(DutyGearCandidate.TryParse("0|0|7|201|0|0|650", out var boots));
+        Assert.True(boots.CanKeepArmor(3, -1, 1, 0, 0, 0));
+        Assert.False(boots.CanKeepArmor(6, 0, 0, 0, 1, -1));
+        Assert.True(boots.CanKeepArmor(6, 0, 0, 0, 1, 0));
+        Assert.False(boots.CanKeepArmor(6, 0, 0, 0, 0, 0));
+    }
 }

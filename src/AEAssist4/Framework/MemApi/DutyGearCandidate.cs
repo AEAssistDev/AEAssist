@@ -56,6 +56,22 @@ internal readonly record struct DutyGearCandidate(InventoryType Source, ushort S
         };
     }
 
+    // 连体装只在主部位有实物。EquipSlotCategory 的 1 表示主部位，-1 表示额外占用，只有 0 可共存。
+    internal bool CanKeepArmor(int wornSlot, int head, int body, int gloves, int legs, int feet) =>
+        wornSlot switch
+        {
+            3 when body == 1 => Target switch
+            {
+                2 => head == 0,
+                4 => gloves == 0,
+                6 => legs == 0,
+                7 => feet == 0,
+                _ => false
+            },
+            6 when legs == 1 && Target == 7 => feet == 0,
+            _ => false
+        };
+
     internal bool Propose(ReadOnlySpan<GearPiece> current, GearPiece item, Span<GearPiece> expected)
     {
         if (current.Length != RecommendedGearUpgrade.Slots || expected.Length != current.Length ||

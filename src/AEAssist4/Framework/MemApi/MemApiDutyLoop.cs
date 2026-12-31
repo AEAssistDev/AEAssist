@@ -499,7 +499,8 @@ internal sealed unsafe partial class MemApiDutyLoop(
                 $"{id}|{owner}|{company}|1|{options.ExchangeItemId}|{options.KeepSeals}|{options.MaxExchangeQuantity}|{options.ExchangeAbove}|0|1|1|9999|");
         if (action != DutyLoopAction.TurnIn || options.TurnInProvider != DutyTurnInProvider.CrossSort ||
             options.TurnInBelowSlots is < 1 or > 140 || rules == null || !rules.ValidTurnInRules()) return "";
-        var excluded = string.Join(',', rules.TurnInBlacklist);
+        var excluded = string.Join(',', rules.TurnInBlacklist.Select(
+            static itemId => itemId.ToString(CultureInfo.InvariantCulture)));
         return FormattableString.Invariant(
             $"{id}|{owner}|{company}|0|0|0|1|0|{options.TurnInBelowSlots}|{rules.TurnInLimit}|{rules.TurnInMinLevel}|{rules.TurnInMaxLevel}|{excluded}");
     }

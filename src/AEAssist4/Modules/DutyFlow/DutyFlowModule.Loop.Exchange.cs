@@ -41,7 +41,7 @@ internal sealed partial class DutyFlowModule
         _offerLabels.Clear();
         _resetOfferScroll = true;
         foreach (var item in _offers)
-            _offerLabels[item.ItemId] = (item.Name, App.Loc("dutyflow.loop.offer_price", item.Price)); // 单价
+            _offerLabels[item.ItemId] = (item.Name, App.Loc("dutyflow.loop.offer_price", item.Price)); // {0:N0} 军票 / 件
     }
 
     private void DrawExchangePicker(DutyLoopPhaseSettings settings)
@@ -53,7 +53,7 @@ internal sealed partial class DutyFlowModule
         {
             var available = _offerLabels.TryGetValue(settings.ExchangeItemId, out var label);
             var name = label.Name ?? _data.GetItemName(settings.ExchangeItemId) ??
-                App.Loc("dutyflow.loop.offer_unknown"); // 无法识别已选商品
+                App.Loc("dutyflow.loop.offer_unknown"); // 已选商品名称不可用
             var clear = App.Loc("dutyflow.loop.offer_clear"); // 清除选择
             InlineLoopControl(name);
             RuleItem(name, label.Price, clear, IslandButtonKind.Ghost, selected: true);
@@ -63,11 +63,11 @@ internal sealed partial class DutyFlowModule
                 _changed = true;
             }
             else if (!available && _offers.Length > 0)
-                UiBanner.Warning(App.Loc("dutyflow.loop.offer_unavailable_hint")); // 已选商品当前无法兑换
+                UiBanner.Warning(App.Loc("dutyflow.loop.offer_unavailable_hint")); // 当前军团或军衔无法兑换已选物品，请重新选择。
         }
         else
         {
-            var empty = App.Loc("dutyflow.loop.offer_empty"); // 尚未选择商品
+            var empty = App.Loc("dutyflow.loop.offer_empty"); // 尚未选择
             InlineLoopControl(empty);
             RuleNote(empty);
         }
@@ -75,18 +75,15 @@ internal sealed partial class DutyFlowModule
         if (!_hasCrossSortCompany) return;
         if (_offers.Length == 0)
         {
-            RuleNote(App.Loc("dutyflow.loop.offers_missing_hint")); // 当前无可用军票商品
+            RuleNote(App.Loc("dutyflow.loop.offers_missing_hint")); // 未读到可兑换商品。请确认已加入军团，并加载支持商品查询的 CrossSort。
             return;
         }
-        if (IslandSearchBox.Draw("##df-offer-search", App.Loc("dutyflow.loop.offer_search"), // 商品名、拼音或首字母
-                ref _offerQuery, ImGui.GetContentRegionAvail().X))
-            _resetOfferScroll = true;
-        if (!_offerSearch.Update(_offers, _offerQuery)) return;
-        _offerMatches = string.IsNullOrWhiteSpace(_offerQuery) ? _offers : _offerSearch.Results;
-        if (_offerMatches.Count == 0)
-            UiText.Disabled(App.Loc("dutyflow.loop.offer_no_match")); // 无匹配商品
-        else
-            RuleList("##df-offers", _offerMatches.Count, 5, _drawOfferList ??= DrawOfferList, _offerRow ??= DrawCompanyOffer);
+        var filter = RuleSearch("##df-offer-search", App.Loc("dutyflow.loop.offer_search"), // 搜索军票商品名称、拼音或首字母
+            ref _offerQuery, ref _resetOfferScroll);
+        if (filter && !HasRuleMatches(_offerSearch, _offers, _offerQuery,
+                App.Loc("dutyflow.loop.offer_no_match"))) return; // 没有匹配的军票商品
+        _offerMatches = filter ? _offerSearch.Results : _offers;
+        RuleList("##df-offers", _offerMatches.Count, 5, _drawOfferList ??= DrawOfferList, _offerRow ??= DrawCompanyOffer);
     }
 
     private void DrawOfferList() =>

@@ -1740,6 +1740,7 @@
   "dutyflow.loop.stop_slots": "Stop when bag space is low",
   "dutyflow.loop.stop_slots_at": "Stop with this many free slots or fewer",
   "dutyflow.loop.stop_collection": "Stop when all duty gear is collected",
+  "dutyflow.loop.collection_missing_hint": "Needs GlamourLog or CrossSort with collection support.",
   "dutyflow.loop.any": "Match any",
   "dutyflow.loop.all": "Match all",
   "dutyflow.loop.stop_items": "Items in main inventory",

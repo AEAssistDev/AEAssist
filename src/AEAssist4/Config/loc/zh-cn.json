@@ -1740,6 +1740,7 @@
   "dutyflow.loop.stop_slots": "背包空格不足时停止",
   "dutyflow.loop.stop_slots_at": "停止时剩余空格 ≤",
   "dutyflow.loop.stop_collection": "副本装备收齐时停止",
+  "dutyflow.loop.collection_missing_hint": "需要 GlamourLog 或支持收藏查询的 CrossSort。",
   "dutyflow.loop.any": "满足任一项",
   "dutyflow.loop.all": "满足全部",
   "dutyflow.loop.stop_items": "主背包物品达到目标数量",

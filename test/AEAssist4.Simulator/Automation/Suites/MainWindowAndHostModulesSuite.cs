@@ -239,8 +239,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             loop.StopCollectionComplete = false;
             loop.CollectionProvider = DutyCollectionProvider.GlamourLog;
             Refresh(false, false);
-            Require(!stop.ScrollIntoView().Enabled, "Loaded plugins without collection IPC must not enable the stop rule");
+            var unavailable = stop.ScrollIntoView();
+            Require(!unavailable.Enabled, "Loaded plugins without collection IPC must not enable the stop rule");
             source.ExpectCount(0);
+            session.Input.MoveMouse(unavailable.Center);
+            session.StepFrame(26);
+            session.CaptureWindow(MainWin, "05d_dutyflow_collection_unavailable.png");
             Refresh(false, true);
             stop.Click();
             Require(loop.StopCollectionComplete && loop.CollectionProvider == DutyCollectionProvider.GlamourLog,

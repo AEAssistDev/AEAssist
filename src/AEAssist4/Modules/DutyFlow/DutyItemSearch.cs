@@ -6,7 +6,7 @@ namespace AEAssist4.DutyFlow;
 internal sealed class DutyItemSearch<T>(Func<T, string> nameOf)
 {
     private IReadOnlyList<T>? _catalog;
-    private (string Full, string Initials)[]? _keys;
+    private (string Full, string Initials)?[]? _keys;
     private int _indexed;
     private string? _lastQuery;
     private readonly List<T> _results = [];
@@ -33,20 +33,10 @@ internal sealed class DutyItemSearch<T>(Func<T, string> nameOf)
 
         var latin = text.AsSpan().IndexOfAnyInRange('a', 'z') >= 0 ||
                     text.AsSpan().IndexOfAnyInRange('A', 'Z') >= 0;
-        if (latin)
+        if (latin && _indexed < catalog.Count && !IndexPinyin(catalog))
         {
-            _keys ??= new (string, string)[catalog.Count];
-            var end = Math.Min(_indexed + 1024, catalog.Count);
-            for (; _indexed < end; _indexed++)
-            {
-                var name = nameOf(catalog[_indexed]);
-                _keys[_indexed] = (PinyinHelper.GetPinyin(name, ""), PinyinHelper.GetPinyinInitials(name));
-            }
-            if (_indexed < catalog.Count)
-            {
-                _lastQuery = null;
-                return false;
-            }
+            _lastQuery = null;
+            return false;
         }
 
         var phonetic = latin ? text.Replace(" ", "").Replace("'", "") : "";
@@ -54,11 +44,35 @@ internal sealed class DutyItemSearch<T>(Func<T, string> nameOf)
         {
             var item = catalog[i];
             if (nameOf(item).Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                latin && (_keys![i].Full.Contains(phonetic, StringComparison.OrdinalIgnoreCase) ||
-                          _keys[i].Initials.Contains(phonetic, StringComparison.OrdinalIgnoreCase)))
+                latin && _keys?[i] is { } key &&
+                (key.Full.Contains(phonetic, StringComparison.OrdinalIgnoreCase) ||
+                 key.Initials.Contains(phonetic, StringComparison.OrdinalIgnoreCase)))
                 _results.Add(item);
         }
         _lastQuery = query;
         return true;
+    }
+
+    // 每个目录只判断一次哪些名称需要拼音。纯西文目录不分配索引，也不占用转写预算。
+    private bool IndexPinyin(IReadOnlyList<T> catalog)
+    {
+        var remaining = 1024;
+        for (; _indexed < catalog.Count; _indexed++)
+        {
+            var name = nameOf(catalog[_indexed]);
+            if (!HasChinese(name)) continue;
+            if (remaining == 0) return false;
+            remaining--;
+            _keys ??= new (string, string)?[catalog.Count];
+            _keys[_indexed] = (PinyinHelper.GetPinyin(name, ""), PinyinHelper.GetPinyinInitials(name));
+        }
+        return true;
+    }
+
+    private static bool HasChinese(string name)
+    {
+        foreach (var ch in name)
+            if (!char.IsAscii(ch) && PinyinHelper.IsChinese(ch)) return true;
+        return false;
     }
 }

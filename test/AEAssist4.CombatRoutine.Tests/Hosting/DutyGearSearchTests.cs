@@ -4,6 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Hosting;
 
+/// <summary>验证装备与军票商品按名称、拼音和当前目录筛选。</summary>
 public sealed class DutyGearSearchTests
 {
     private static readonly GearItemInfo[] Gear =
@@ -36,6 +37,35 @@ public sealed class DutyGearSearchTests
         Assert.True(search.Update(Gear, "治愈"));
         Assert.Equal(34818u, Assert.Single(search.Results).ItemId);
         Assert.True(search.Update(Gear, "  "));
+        Assert.Empty(search.Results);
+    }
+
+    [Fact]
+    public void LatinCatalogReturnsNameMatchesOnFirstFrameEvenAfterAnUnfinishedPinyinSearch()
+    {
+        var search = new DutyItemSearch<string>(static name => name);
+        var chinese = Enumerable.Repeat("御敌项环", 3000).ToArray();
+        string[] english = [..Enumerable.Repeat("Healer's Ring", 3000), "Réplica Choker"];
+        Assert.False(search.Update(chinese, "choker"));
+        Assert.True(search.Update(english, "choker"));
+        Assert.Equal("Réplica Choker", Assert.Single(search.Results));
+        Assert.True(search.Update(english, "RÉPLICA"));
+        Assert.Equal("Réplica Choker", Assert.Single(search.Results));
+    }
+
+    [Fact]
+    public void MixedCatalogOnlySpendsTheIndexingBudgetOnChineseNames()
+    {
+        var search = new DutyItemSearch<string>(static name => name);
+        string[] english = [..Enumerable.Repeat("Venture", 3000), "TXB Token"];
+        string[] mixed = ["探险币", ..english, "活动探险币"];
+        Assert.True(search.Update(english, "txb"));
+        Assert.Equal("TXB Token", Assert.Single(search.Results));
+        Assert.True(search.Update(mixed, "txb"));
+        Assert.Equal(["探险币", "TXB Token", "活动探险币"], search.Results);
+        Assert.True(search.Update(mixed, "tan xian bi"));
+        Assert.Equal(["探险币", "活动探险币"], search.Results);
+        Assert.True(search.Update(english, "tan xian bi"));
         Assert.Empty(search.Results);
     }
 
