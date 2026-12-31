@@ -26,6 +26,8 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
     private const uint VariantRaiseII = 29734;
     private const uint RaisePendingStatus = 148;
     private const uint RaisePendingSpecialStatus = 1140;
+    private const uint CannotBeRaisedStatus = 4263;
+    private const float DefaultOccultRaiseRange = 30f;
     private const uint SwiftcastStatus = 167;
     private const uint ResurrectionRestrictedStatus = 3380;
     private const uint ThinAirStatus = 1217;
@@ -82,6 +84,36 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         if (HostActionDisruptionGuard.IsActionDisruptive(in frame))
             return null;
 
+        var gcdRemaining = window.GcdRemainingMs ?? 0;
+        var isHealer = IsHealerPlayer(frame.Player);
+
+        // 新月岛辅助复活（苏生/魔复活）：瞬发且不消耗 MP，可用时优先于常规复活与即刻准备，并保留血线门控。
+        if (TrySelectOccultRaise(frame, gcdRemaining, out var occultRaiseId, out var occultCooldown))
+        {
+            var occultRange = actions.GetActionRange(occultRaiseId);
+            if (occultRange <= 0f)
+                occultRange = DefaultOccultRaiseRange;
+
+            if (isHealer ? HasHealerEmergency(in frame, occultRange) : !PartyHealthy(frame, occultRange, EmergencyHp))
+                return null;
+
+            // GCD 尚未打开时先确认存在合法目标：若下个 GCD 即可交出辅助复活，直接返回 null 阻止常规复活提前抢交即刻/无中生有。
+            var occultTarget = ChooseTarget(frame, occultRaiseId, occultRange,
+                window.CanSubmitGcd ? occultCooldown : null, isHardcast: false);
+            if (occultTarget is { } resolvedOccultTarget)
+            {
+                if (mode == RaiseSelectionMode.HardcastOnly || !window.CanSubmitGcd)
+                    return null;
+
+                return new(
+                    new(RaiseKey, ContractActionKind.Gcd, ActionLane.Gcd,
+                        ActionTarget.ForObjectId(resolvedOccultTarget.ObjectId), Source: "host.action"),
+                    occultRaiseId,
+                    0L,
+                    resolvedOccultTarget);
+            }
+        }
+
         var normalRaiseId = ActionFor(job);
         var resurrectionRestricted = HasStatus(frame, frame.Player.ObjectId, ResurrectionRestrictedStatus);
         var normalRaiseAllowed = !suppressNormalRaise && normalRaiseId != 0 && Learned(normalRaiseId)
@@ -99,13 +131,11 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         else
             return null;
 
-        var gcdRemaining = window.GcdRemainingMs ?? 0;
         var cooldown = actions.GetCooldownMs(raiseId);
         if (!(cooldown <= gcdRemaining + 1))
             return null;
 
         var range = actions.GetActionRange(raiseId);
-        var isHealer = IsHealerPlayer(frame.Player);
         if (isHealer ? HasHealerEmergency(in frame, range) : !PartyHealthy(frame, range, EmergencyHp))
             return null;
 
@@ -167,6 +197,33 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         if (!variantRaise && job == JobId.WhiteMage && !thinAir && (instant || swiftReady || hardcast) && Ready(ThinAir))
             return Preparation(ThinAirKey, ThinAir);
         return swiftReady && enoughMp ? Preparation(SwiftcastKey, Swiftcast) : null;
+    }
+
+    // 蜃景幻界新月岛的辅助复活（苏生/魔复活）：瞬发且不消耗 MP；仅在冷却于当前 GCD 结束前转好时命中，否则允许回退常规复活。
+    private bool TrySelectOccultRaise(in CombatFrame frame, float gcdRemaining, out uint raiseId, out float cooldown)
+    {
+        raiseId = 0;
+        cooldown = 0;
+        if (!OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId)
+            || dutyActions is not { AutoUseOccultCrescentActions: true } occultSettings)
+            return false;
+
+        var active = OccultCrescentActionRules.ReadActions(actions, frame);
+        for (var index = 0; index < PhantomActionSlots.Count; index++)
+        {
+            var id = active[index];
+            if (!OccultCrescentCatalog.Actions.TryGetValue(id, out var rule)
+                || !rule.TargetsDead
+                || !occultSettings.IsActionEnabled(id, rule.OptInOnly))
+                continue;
+            var cd = actions.GetCooldownMs(id);
+            if (!(cd <= gcdRemaining + 1))
+                continue;
+            raiseId = id;
+            cooldown = cd;
+            return true;
+        }
+        return false;
     }
 
     // 特殊迷宫探索的多变复活：只读取当前槽位里实际存在的复活动作。
@@ -233,7 +290,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
                 || !TargetSelection.TryFindEntity(frame, member.ObjectId, out var entity)
                 || !ActionTargetResolver.IsDeadPartyPlayer(frame, entity))
                 continue;
-            var priority = ActionTargetResolver.RaiseTargetPriority(member.Role, RaiseTargetScope.PartyOnly);
+            var priority = ActionTargetResolver.RaiseTargetPriority(member.Role ?? entity.Role, RaiseTargetScope.PartyOnly);
             if (priority >= bestPriority
                 || ResolveCandidate(frame, entity, raiseId, range, castingCooldown, isHardcast, ref priority, bestPriority) is not { } resolved)
                 continue;
@@ -265,7 +322,8 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         float? castingCooldown, bool isHardcast, ref int priority, int bestPriority)
     {
         if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance || !(distance <= range)
-            || HasPendingRaiseStatus(in frame, entity.ObjectId))
+            || HasPendingRaiseStatus(in frame, entity.ObjectId)
+            || HasCannotBeRaisedStatus(in frame, entity.ObjectId))
             return null;
         if (IsAnotherPlayerCastingRaiseOn(in frame, entity.ObjectId, out var otherRemainMs))
         {
@@ -284,6 +342,9 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
     internal static bool HasPendingRaiseStatus(in CombatFrame frame, ulong targetId) =>
         HasStatus(frame, targetId, RaisePendingStatus)
         || HasStatus(frame, targetId, RaisePendingSpecialStatus);
+
+    internal static bool HasCannotBeRaisedStatus(in CombatFrame frame, ulong targetId) =>
+        HasStatus(frame, targetId, CannotBeRaisedStatus);
 
     internal static bool IsAnotherPlayerCastingRaiseOn(in CombatFrame frame, ulong targetId, out long minRemainingMs)
     {
