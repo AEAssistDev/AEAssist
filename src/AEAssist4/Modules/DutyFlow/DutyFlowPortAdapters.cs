@@ -269,7 +269,7 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
     public DutyFlowPortResult RequestSelfRepair()
         => _dutyControl.TrySelfRepairEquipped()
             ? DutyFlowPortResult.Succeeded
-            : _dutyControl.SelfRepairPending
+            : _dutyControl.SelfRepairPending || _dutyControl.SelfRepairCancelling
                 ? DutyFlowPortResult.Waiting("SelfRepairPending")
                 : DutyFlowPortResult.Failed("SelfRepairUnavailable");
 

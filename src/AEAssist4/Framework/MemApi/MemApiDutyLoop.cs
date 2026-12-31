@@ -41,23 +41,32 @@ internal sealed unsafe partial class MemApiDutyLoop(
     public bool TryRead(out DutyLoopSnapshot snapshot)
     {
         snapshot = default;
-        if (!player.IsLoaded || player.ContentId == 0 || UnsafeState || InventoryManager.StaticAddressPointers.pInstance == null)
+        if (!player.IsLoaded || player.ContentId == 0 || UnsafeState
+            || InventoryManager.StaticAddressPointers.pInstance == null
+            || PlayerState.StaticAddressPointers.pInstance == null)
             return false;
-        var inv = InventoryManager.Instance();
-        var state = PlayerState.Instance();
-        if (inv == null || state == null) return false;
-        for (var i = 0; i < 4; ++i)
+        try
         {
-            var bag = inv->GetInventoryContainer((InventoryType)i);
-            if (bag == null || !bag->IsLoaded || bag->Items == null || bag->Size != 35) return false;
+            var inv = InventoryManager.Instance();
+            var state = PlayerState.Instance();
+            if (inv == null || state == null) return false;
+            for (var i = 0; i < 4; ++i)
+            {
+                var bag = inv->GetInventoryContainer((InventoryType)i);
+                if (bag == null || !bag->IsLoaded || bag->Items == null || bag->Size != 35) return false;
+            }
+            var gc = state->GrandCompany;
+            var free = inv->GetEmptySlotsInBag();
+            if (free > 140) return false;
+            snapshot = gc is >= 1 and <= 3
+                ? new((int)free, (int)inv->GetCompanySeals(gc), (int)inv->GetMaxCompanySeals(gc))
+                : new((int)free, 0, 0);
+            return true;
         }
-        var gc = state->GrandCompany;
-        var free = inv->GetEmptySlotsInBag();
-        if (free > 140) return false;
-        snapshot = gc is >= 1 and <= 3
-            ? new((int)free, (int)inv->GetCompanySeals(gc), (int)inv->GetMaxCompanySeals(gc))
-            : new((int)free, 0, 0);
-        return true;
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     public bool TryCount(uint itemId, out int count)
@@ -114,10 +123,17 @@ internal sealed unsafe partial class MemApiDutyLoop(
         learned = false;
         if (!player.IsLoaded || UnsafeState || number is < 1 or > 255 ||
             UIState.Addresses.IsUnlockLinkUnlockedOrQuestCompleted.Value == 0) return false;
-        var state = UIState.Instance();
-        if (state == null || !(_blueSpellLinks ??= ReadBlueSpellLinks()).TryGetValue(number, out var link)) return false;
-        learned = state->IsUnlockLinkUnlockedOrQuestCompleted(link);
-        return true;
+        try
+        {
+            var state = UIState.Instance();
+            if (state == null || !(_blueSpellLinks ??= ReadBlueSpellLinks()).TryGetValue(number, out var link)) return false;
+            learned = state->IsUnlockLinkUnlockedOrQuestCompleted(link);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private const string CollectionCheck = "GlamourLog.IsContentComplete";
@@ -240,7 +256,11 @@ internal sealed unsafe partial class MemApiDutyLoop(
             Begin(Stage.Travel);
             return Waiting("Lifestream · gc");
         }
-        catch (Exception e) { return Failed($"Duty IPC · {e.Message}"); }
+        catch (Exception e)
+        {
+            _stage = Stage.Idle;
+            return Failed($"Duty IPC · {e.Message}");
+        }
     }
 
     private bool UsesCrossSort => _action == DutyLoopAction.Exchange || _options.TurnInProvider == DutyTurnInProvider.CrossSort;
@@ -352,9 +372,8 @@ internal sealed unsafe partial class MemApiDutyLoop(
     private DutyFlowPortResult CrossResult(string result)
     {
         if (result == "running") return Waiting("CrossSort · " + _action);
-        if (result != "succeeded") return Failed("CrossSort · " + result);
         _stage = Stage.Idle;
-        return Succeeded;
+        return result == "succeeded" ? Succeeded : Failed("CrossSort · " + result);
     }
 
     public DutyFlowPortResult Poll()
@@ -386,7 +405,11 @@ internal sealed unsafe partial class MemApiDutyLoop(
             return _busyObserved && (current.FreeSlots > _initial.FreeSlots || current.Seals > _initial.Seals)
                 ? Succeeded : Failed("AutoRetainer delivery was not confirmed.");
         }
-        catch (Exception e) { return Failed($"Duty IPC · {e.Message}"); }
+        catch (Exception e)
+        {
+            _stage = Stage.Idle;
+            return Failed($"Duty IPC · {e.Message}");
+        }
     }
 
     public void Cancel()

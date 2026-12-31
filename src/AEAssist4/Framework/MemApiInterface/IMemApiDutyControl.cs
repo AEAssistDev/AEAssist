@@ -131,6 +131,9 @@ public interface IMemApiDutyControl
     /// <summary>本次自修仍在等待修理界面或确认框，下一帧继续推进。</summary>
     bool SelfRepairPending => false;
 
+    /// <summary>上一次自修仍在收尾关闭原生修理窗口，重启前应等待清理完成。</summary>
+    bool SelfRepairCancelling => false;
+
     /// <summary>冻结或恢复已提交的自修计时，不影响取消后的窗口清理。</summary>
     void SetSelfRepairPaused(bool paused) { }
 
@@ -148,6 +151,9 @@ public interface IMemApiDutyControl
 
     /// <summary>已经提交换装但尚未核实，不能按无升级处理。</summary>
     bool RecommendedGearSubmitted => false;
+
+    /// <summary>冻结或恢复进行中的推荐换装计时，避免长暂停后误判超时。</summary>
+    void SetRecommendedGearPaused(bool paused) { }
 
     /// <summary>清除当前角色的换装观察状态，不再使用旧的推荐结果。</summary>
     void CancelRecommendedGear() { }

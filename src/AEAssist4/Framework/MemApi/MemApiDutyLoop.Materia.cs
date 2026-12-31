@@ -95,7 +95,11 @@ internal sealed unsafe partial class MemApiDutyLoop
         var agent = AgentMaterialize.Instance();
         if (agent == null || agent->IsAgentActive()) return Failed("Materia extraction window is already in use.");
         Begin(Stage.DrMateria);
-        return TryRunCommand(DrExtract) ? Waiting("Daily Routines · materialize") : Failed("Materia command rejected.");
+        if (TryRunCommand(DrExtract))
+            return Waiting("Daily Routines · materialize");
+        _stage = Stage.Idle;
+        _bonded.Clear();
+        return Failed("Materia command rejected.");
     }
 
     // 装备精炼度和背包中的魔晶石可能分帧更新。命令已接收不等于所有物品已精炼。

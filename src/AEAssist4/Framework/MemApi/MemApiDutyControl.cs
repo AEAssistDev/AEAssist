@@ -853,6 +853,8 @@ internal sealed unsafe class MemApiDutyControl(
 
     public bool SelfRepairPending => _repairStep is not (RepairStep.Idle or RepairStep.Cancelling);
 
+    public bool SelfRepairCancelling => _repairStep == RepairStep.Cancelling;
+
     public void CancelSelfRepair()
     {
         if (!SelfRepairPending) return;
@@ -886,17 +888,23 @@ internal sealed unsafe class MemApiDutyControl(
         if (clock.ElapsedMs >= _repairNext || !playerState.IsLoaded || _repairOwner != playerState.ContentId ||
             !CanOpenDutyAgent())
         {
-            _repairStep = RepairStep.Idle;
+            ResetUnavailableSelfRepair();
             return;
         }
         var agent = AgentRepair.Instance();
+        var open = TryGetReadyAddon("Repair", out var window);
+        // 已观察过的自修窗口若已关闭，立即结束清理，避免重启被 2.5 秒清理窗口阻塞。
+        if (_repairWindow != 0 && (agent == null || (!open && !agent->IsAgentActive())))
+        {
+            ResetUnavailableSelfRepair();
+            return;
+        }
         // GeneralAction 6 已提交时窗口可能还没创建。只在有界清理期内等待当前角色的自修窗口。
-        if (agent == null || !TryGetReadyAddon("Repair", out var window) ||
-            !agent->IsAgentActive() || agent->IsAddonRefreshPending) return;
+        if (agent == null || !open || !agent->IsAgentActive() || agent->IsAddonRefreshPending) return;
         if (!CanCloseSelfRepairWindow(_repairWindow, window->Id, agent->GetAddonId(),
                 agent->IsSelfRepairOpen, agent->NpcRepairCallback != null))
         {
-            _repairStep = RepairStep.Idle;
+            ResetUnavailableSelfRepair();
             return;
         }
         _repairWindow = window->Id;
@@ -911,8 +919,7 @@ internal sealed unsafe class MemApiDutyControl(
             return;
         }
         agent->Hide();
-        _repairWindow = 0;
-        _repairStep = RepairStep.Idle;
+        ResetUnavailableSelfRepair();
     }
 
     internal static bool CanCloseSelfRepairWindow(ushort expected, ushort current, uint agentId, bool self, bool npc)
@@ -922,7 +929,11 @@ internal sealed unsafe class MemApiDutyControl(
     // 已装备页，每一步只发送一次，只确认本次修理关联的对话框，再由战备层复核耐久。
     public bool TrySelfRepairEquipped()
     {
-        if (_repairStep == RepairStep.Cancelling) return false;
+        if (_repairStep == RepairStep.Cancelling)
+        {
+            ContinueSelfRepairCleanup();
+            if (_repairStep == RepairStep.Cancelling) return false;
+        }
         try
         {
             return AdvanceSelfRepair();
@@ -1011,11 +1022,17 @@ internal sealed unsafe class MemApiDutyControl(
 
     private readonly GearPiece[] _gearBefore = new GearPiece[RecommendedGearUpgrade.Slots];
     private readonly GearPiece[] _gearExpected = new GearPiece[RecommendedGearUpgrade.Slots];
+    private readonly SelfRepairTimer _gearTimer = new();
     private ulong _gearOwner;
     private uint _gearJob;
-    private long _gearStarted, _gearNext;
+    private long _gearNext;
     public bool RecommendedGearPending { get; private set; }
     public bool RecommendedGearSubmitted { get; private set; }
+
+    public void SetRecommendedGearPaused(bool paused)
+    {
+        if (RecommendedGearPending) _gearTimer.SetPaused(paused, clock.ElapsedMs);
+    }
 
     public void CancelRecommendedGear()
     {
@@ -1033,12 +1050,15 @@ internal sealed unsafe class MemApiDutyControl(
                 condition[ConditionFlag.InDutyQueue] || condition[ConditionFlag.OccupiedInEvent] ||
                 condition[ConditionFlag.Crafting] || condition[ConditionFlag.Gathering])
                 return SkipGearCheck("player unavailable");
+            var timedOut = false;
             if (RecommendedGearPending)
             {
-                if (_gearOwner != playerState.ContentId || _gearJob != playerState.ClassJob.RowId ||
-                    now - _gearStarted >= 9000)
-                    return SkipGearCheck("character or job changed, or timed out");
-                if (now < _gearNext) return false;
+                if (_gearOwner != playerState.ContentId || _gearJob != playerState.ClassJob.RowId)
+                    return SkipGearCheck("character or job changed");
+                timedOut = _gearTimer.Expired(now);
+                if (!RecommendedGearSubmitted && timedOut)
+                    return SkipGearCheck("timed out");
+                if (!timedOut && now < _gearNext) return false;
             }
 
             _gearNext = now + 200;
@@ -1053,16 +1073,19 @@ internal sealed unsafe class MemApiDutyControl(
                 _gearBefore[0] = default;
                 _gearOwner = playerState.ContentId;
                 _gearJob = playerState.ClassJob.RowId;
-                _gearStarted = now;
+                _gearTimer.Start(now);
                 RecommendedGearPending = true;
             }
-            if (recommend->IsUpdating) return false;
+            if (recommend->IsUpdating)
+                return timedOut ? SkipGearCheck("timed out") : false;
 
             Span<GearPiece> current = stackalloc GearPiece[RecommendedGearUpgrade.Slots];
-            if (!ReadGearPieces(current, null)) return false;
+            if (!ReadGearPieces(current, null))
+                return timedOut ? SkipGearCheck("timed out") : false;
             if (RecommendedGearSubmitted)
             {
-                if (!RecommendedGearUpgrade.Matches(_gearExpected, current)) return false;
+                if (!RecommendedGearUpgrade.Matches(_gearExpected, current))
+                    return timedOut ? SkipGearCheck("timed out") : false;
                 _averageItemLevelCache = 0;
                 CoreLogger.Info($"[DutyFlow] Verified recommended gear upgrade for job {_gearJob}, average item level={ReadAverageItemLevel()}");
                 CancelRecommendedGear();

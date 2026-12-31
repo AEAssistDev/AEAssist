@@ -416,6 +416,48 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void RestartingWhilePreviousSelfRepairIsClosingWaitsForCleanup()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.SelfDarkMatter;
+        _control.Durability = new EquipmentDurabilitySummary(10, 14, 1, false);
+        _control.DelaySelfRepair = true;
+        _control.DelaySelfRepairCleanup = true;
+        _duty.StartCycle();
+        RunUntil(() => _control.SelfRepairPending, "self repair");
+        _duty.StopCycle();
+        Assert.True(_control.SelfRepairClosing);
+
+        _control.DelaySelfRepair = false;
+        _duty.StartCycle();
+        RunSeconds(1f);
+        Assert.Equal(DutyCycleState.Preparing, _duty.CycleState);
+        Assert.Equal(0, _control.SelfRepairCount);
+
+        _control.DelaySelfRepairCleanup = false;
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Equal(1, _control.SelfRepairCount);
+        Assert.False(_control.SelfRepairClosing);
+    }
+
+    [Fact]
+    public void LongPauseSuspendsPendingRecommendedGearCheck()
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.AutoEquipRecommendedGear = true;
+        _control.DelayRecommendedGear = true;
+        _duty.StartCycle();
+        RunUntil(() => _control.RecommendedGearPending, "gear recommendation");
+        _duty.PauseCycle();
+        RunSeconds(12f);
+        Assert.True(_control.RecommendedGearPaused);
+        _duty.ResumeCycle();
+        Assert.False(_control.RecommendedGearPaused);
+        _control.DelayRecommendedGear = false;
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Equal(1, _control.EquipRecommendedGearCount);
+    }
+
+    [Fact]
     public void WornGearIsRepairedAtTheRepairNpcBeforeQueueing()
     {
         _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
