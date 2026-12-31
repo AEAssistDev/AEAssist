@@ -42,6 +42,7 @@ public sealed partial class DutyFlowEngine
     private ulong _postDutyChestActiveTargetId;
     private uint _postDutyChestActiveTargetDataId;
     private bool _postDutyChestInteractSubmitted;
+    private float _postDutyChestMissingSince = float.NegativeInfinity;
     private float _postDutyChestInteractStartSec = float.NegativeInfinity;
     private float _postDutyChestLastAttemptSec = float.NegativeInfinity;
     private bool _postDutyChestApproached;
@@ -107,7 +108,12 @@ public sealed partial class DutyFlowEngine
     {
         stepResult = default;
         if (!_postDutyChestActive)
-            return false;
+        {
+            // 正常等待结束后保留本轮已处理的对象。仅有新箱子出现时才在退本延迟内恢复，不重启总计时。
+            if (float.IsNegativeInfinity(_postDutyChestStartSec) || !CanLoot(in ctx) ||
+                !TryFindPostDutyChestActor(in ctx, out _, out _)) return false;
+            _postDutyChestActive = true;
+        }
 
         if (!ctx.InDuty || ctx.IsDead || ctx.ForceAbort)
         {
@@ -147,6 +153,9 @@ public sealed partial class DutyFlowEngine
             return false;
         }
 
+        if (ctx.InCombat || ctx.IsYesNoOpen || ctx.IsRevivePromptOpen)
+            return WaitForChest(out stepResult);
+
         // 阶段 A：已提交开箱交互，等待宝箱消失或变为不可交互。
         if (_postDutyChestInteractSubmitted)
         {
@@ -158,18 +167,31 @@ public sealed partial class DutyFlowEngine
                 return true;
             }
 
-            if (!TryFindActor(in ctx, _postDutyChestActiveTargetId, out var pendingChest) || !pendingChest.IsInteractable)
+            var visible = TryFindActor(in ctx, _postDutyChestActiveTargetId, out var pendingChest);
+            // 单帧丢失不能确认开箱。重新出现时继续等原目标，避免重复提交或漏开。
+            if (!visible && float.IsNegativeInfinity(_postDutyChestMissingSince))
+            {
+                _postDutyChestMissingSince = ctx.NowSec;
+                return WaitForChest(out stepResult);
+            }
+            if (!visible || !pendingChest.IsInteractable)
             {
                 _postDutyChestSkippedIds.Add(_postDutyChestActiveTargetId);
                 _postDutyChestOpenedAny = true;
-                _postDutyChestLastOpenedSec = ctx.NowSec;
+                _postDutyChestLastOpenedSec = visible ? ctx.NowSec : _postDutyChestMissingSince;
                 MarkMatchingTrailingChestCompleted(pendingChest.GameObjectId != 0UL ? pendingChest.Position : ctx.PlayerPosition);
                 ResetActivePostDutyChestInteraction();
                 _emittedMoveRequestLastTick = false;
-                stepResult = BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
-                return true;
+                if (ctx.NowSec - _postDutyChestLastOpenedSec >= PostDutyChestPostOpenLootGraceSec &&
+                    !TryFindPostDutyChestActor(in ctx, out _, out _))
+                {
+                    _postDutyChestActive = false;
+                    return false;
+                }
+                return WaitForChest(out stepResult);
             }
 
+            _postDutyChestMissingSince = float.NegativeInfinity;
             var interactTimeout = ResolvePostDutyChestInteractTimeout();
             if ((ctx.NowSec - _postDutyChestInteractStartSec) >= interactTimeout)
             {
@@ -300,7 +322,7 @@ public sealed partial class DutyFlowEngine
             if (!float.IsNegativeInfinity(_postDutyChestLastOpenedSec)
                 && (ctx.NowSec - _postDutyChestLastOpenedSec) >= PostDutyChestPostOpenLootGraceSec)
             {
-                ResetPostDutyChestState();
+                _postDutyChestActive = false;
                 return false;
             }
 
@@ -357,7 +379,7 @@ public sealed partial class DutyFlowEngine
                 return true;
             }
 
-            ResetPostDutyChestState();
+            _postDutyChestActive = false;
             return false;
         }
 
@@ -384,6 +406,7 @@ public sealed partial class DutyFlowEngine
 
     private void ResetActivePostDutyChestInteraction()
     {
+        _postDutyChestMissingSince = float.NegativeInfinity;
         _postDutyChestActiveTargetId = 0UL;
         _postDutyChestActiveTargetDataId = 0u;
         _postDutyChestInteractSubmitted = false;
@@ -394,11 +417,12 @@ public sealed partial class DutyFlowEngine
         _postDutyChestSettleUntilSec = float.NegativeInfinity;
     }
 
-    private void ShiftPostDutyChestTimers(float delta)
+    internal void ShiftPostDutyChestTimers(float delta)
     {
         if (delta <= 0f || !float.IsFinite(delta))
             return;
 
+        Shift(ref _postDutyChestMissingSince, delta);
         Shift(ref _postDutyChestStartSec, delta);
         Shift(ref _postDutyChestWaitStartSec, delta);
         Shift(ref _postDutyChestLastOpenedSec, delta);
@@ -565,6 +589,7 @@ public sealed partial class DutyFlowEngine
             if (!actor.IsInteractable
                 || actor.GameObjectId == 0UL
                 || actor.Kind != DutyFlowActorKind.Chest
+                || _handledChests.Contains(actor.GameObjectId)
                 || _postDutyChestSkippedIds.Contains(actor.GameObjectId))
             {
                 continue;
@@ -578,8 +603,9 @@ public sealed partial class DutyFlowEngine
 
             if (restrictToBossBounds)
             {
+                // 玩家站位沿用场边余量，自动发现的箱子按实际场地分类，避免把场外沿途箱当作尾王箱。
                 if (_postDutyBossArenaBounds is null
-                    || !IsWithinExpandedArenaBounds(_postDutyBossArenaBounds, actor.Position, PostDutyChestArenaBoundsMarginYalms))
+                    || !IsWithinExpandedArenaBounds(_postDutyBossArenaBounds, actor.Position, 0f))
                 {
                     continue;
                 }
