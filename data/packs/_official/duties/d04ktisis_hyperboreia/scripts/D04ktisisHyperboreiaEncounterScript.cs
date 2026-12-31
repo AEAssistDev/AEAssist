@@ -764,8 +764,11 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var e = ref _entries[i];
-                    var start = MathF.Max(world.NowSec, e.EndSec - 0.35f);
-                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, start, e.EndSec, ownerEntityId: e.CasterId, id: 25375u, actionId: 25375u);
+                    var endSec = e.EndSec;
+                    if (endSec <= world.NowSec)
+                        continue;
+                    var start = MathF.Max(world.NowSec, endSec - 0.35f);
+                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, start, endSec, ownerEntityId: e.CasterId, id: HazardSpec.InstanceId(25375u, e.CasterId), actionId: 25375u);
                     sink.SubmitHazard(in spec);
                 }
             }
