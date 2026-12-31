@@ -421,12 +421,11 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.windurst_alexander.name")).ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.meso_terminal.name")).ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.pilgrims_traverse.name")).ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.mandragora_crew.name")).ExpectVisible();
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(12);
             session.CaptureWindow(MainWin, "03_target_selector_duty_rules.png");
 
-            // 若底部卡片超出首屏，滚动右窗格确认泰坦歼灭战与恩欧歼殛战规则也已渲染。
+            // 七条规则中蔓德拉战队位于第五张卡片，滚动后再检查底部三条。
             var mainWin = session.RequireWindow(MainWin);
             session.Input.MoveMouse(mainWin.Pos + new System.Numerics.Vector2(mainWin.Size.X * 0.6f, mainWin.Size.Y * 0.5f));
             session.StepFrame(2);
@@ -435,6 +434,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.Input.MouseWheel(-3f);
                 session.StepFrame(4);
             }
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.mandragora_crew.name")).ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.titan_hard.name")).ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.enuo_extreme.name")).ExpectVisible();
             for (var i = 0; i < 8; i++)
@@ -1040,7 +1040,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 var runPlan = dutyFlow.GetActiveRunPlan();
                 var coreCardNode = session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
                 session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_plan_card").ExpectVisible();
-                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_options_card").ExpectVisible();
 
                 var startBtn = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-start");
                 session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("dutyflow.navex_missing")).ExpectNotVisible();
@@ -1084,12 +1083,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.StepFrame(4);
                 Require(runPlan.AutoLevelTargetLevel == 100, $"Expected AutoLevelTargetLevel 100 after cap chip click, got {runPlan.AutoLevelTargetLevel}");
 
-                var foodCombo = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("dutyflow.food"));
-                foodCombo.SelectCombo("Clam Chowder (mock)");
-                Require(runPlan.FoodItemId == MockMemApiData.DefaultFoodItemId, "DutyFlow food selection did not persist");
-                foodCombo.SelectCombo(App.Loc("dutyflow.food_off"));
-                Require(runPlan.FoodItemId == 0u, "DutyFlow food selection did not clear back to none");
-
                 session.Input.MoveMouse(new Vector2(1400f, 880f));
                 session.StepFrame(8);
                 session.CaptureWindow(MainWin, "05d_dutyflow_autolevel.png");
@@ -1123,6 +1116,126 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 runCountInput.Fill(initialRunCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 Require(runPlan.TargetRunCount == initialRunCount, $"DutyFlow run count failed to restore to {initialRunCount}, got {runPlan.TargetRunCount}");
 
+                // 副本内开箱的两类开关互相独立，每次点击后从磁盘验证，最后恢复初值。
+                var bossChests = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.chests.boss")); // Boss 宝箱
+                var nonBossChests = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.chests.non_boss")); // 非 Boss 宝箱
+                var initialBoss = runPlan.OpenBossChests;
+                var initialNonBoss = runPlan.OpenNonBossChests;
+                var initialLootRule = runPlan.LootRule;
+                var initialRestock = runPlan.LoopOptions.RestockPhases;
+                void CheckDutyChests(bool boss, bool nonBoss)
+                {
+                    bossChests.ExpectChecked(boss);
+                    nonBossChests.ExpectChecked(nonBoss);
+                    var saved = SavedConfiguration().DutyFlow.GetActiveRunPlan();
+                    Require(runPlan.OpenBossChests == boss && runPlan.OpenNonBossChests == nonBoss &&
+                        saved.OpenBossChests == boss && saved.OpenNonBossChests == nonBoss,
+                        "Duty chest settings did not persist independently");
+                    Require(saved.LootRule == initialLootRule && saved.LoopOptions.RestockPhases == initialRestock,
+                        "Duty chest settings changed rolling or restocking");
+                }
+
+                bossChests.ScrollIntoView();
+                session.StepFrame(4);
+                Require(MathF.Abs(bossChests.ExpectVisible().Center.Y - nonBossChests.ExpectVisible().Center.Y) < 2f,
+                    "Duty chest switches should share a row at the standard window width");
+                bossChests.Click();
+                CheckDutyChests(!initialBoss, initialNonBoss);
+                nonBossChests.Click();
+                CheckDutyChests(!initialBoss, !initialNonBoss);
+                bossChests.Click();
+                CheckDutyChests(initialBoss, !initialNonBoss);
+                nonBossChests.Click();
+                CheckDutyChests(initialBoss, initialNonBoss);
+                session.Input.MoveMouse(new Vector2(1400f, 880f));
+                session.StepFrame(12);
+                session.CaptureWindow(MainWin, "05d_dutyflow_chests.png");
+
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_maintenance_card").ScrollIntoView();
+                session.StepFrame(6);
+                // 食物随阶段独立设置。通过补给行展开，而非直接操作配置。
+                var loop = runPlan.LoopOptions;
+                var betweenFood = loop.Settings(DutyLoopPhase.Between).FoodItemId;
+                session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-pick-food").Click();
+                session.StepFrame(6);
+                var foodCombo = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("dutyflow.food"));
+                foodCombo.SelectCombo("Clam Chowder (mock)");
+                Require(loop.Settings(DutyLoopPhase.Before).FoodItemId == MockMemApiData.DefaultFoodItemId
+                    && (loop.FoodPhases & DutyLoopPhase.Before) != 0, "DutyFlow food selection did not enable the first phase");
+                Require(loop.Settings(DutyLoopPhase.Between).FoodItemId == betweenFood, "DutyFlow food selection affected another phase");
+                foodCombo.SelectCombo(App.Loc("dutyflow.food_off"));
+                Require(loop.Settings(DutyLoopPhase.Before).FoodItemId == 0u
+                    && (loop.FoodPhases & DutyLoopPhase.Before) == 0, "DutyFlow food selection did not clear back to none");
+
+                // 三个阶段均提供单次维护入口，模拟器没有已登录角色，不能执行真实动作。
+                var runPhase = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-run-phase");
+                Require(!runPhase.ExpectVisible().Enabled, "Maintenance must stay disabled without a logged-in character");
+                var timing = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-timing");
+                var timeout = session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.loop.timeout"));
+                var delay = session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.loop.delay"));
+                timeout.ExpectCount(0);
+                timing.Click();
+                timeout.ExpectCount(1);
+                delay.ExpectCount(0);
+                timing.Click();
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-loop-phase-1").Click();
+                session.StepFrame(6);
+                Require(!runPhase.ExpectVisible().Enabled, "Between-run maintenance should be unavailable in the simulator");
+
+                // 计时默认折叠。只有循环间可编辑两轮间隔，阶段超时彼此独立。
+                timeout.ExpectCount(0);
+                delay.ExpectCount(0);
+                timing.Click();
+                Require(loop.BetweenDelaySec == 0, "A fresh plan should not add a delay between runs");
+                delay.Fill("7");
+                Require(loop.BetweenDelaySec == 7, "Between-run delay did not update");
+                delay.Fill("0");
+                Require(loop.BetweenDelaySec == 0, "Between-run delay could not be reset to zero");
+                var initialTimeout = loop.Settings(DutyLoopPhase.Between).TimeoutSec;
+                var firstTimeout = loop.Settings(DutyLoopPhase.Before).TimeoutSec;
+                timeout.Fill("135");
+                Require(loop.Settings(DutyLoopPhase.Between).TimeoutSec == 135
+                    && loop.Settings(DutyLoopPhase.Before).TimeoutSec == firstTimeout, "Maintenance timeout leaked into another phase");
+                timeout.Fill(initialTimeout.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Require(loop.Settings(DutyLoopPhase.Between).TimeoutSec == initialTimeout, "Maintenance timeout did not restore");
+                timing.Click();
+                delay.ExpectCount(0);
+                timeout.ExpectCount(0);
+
+                // 动作名与实际执行插件分开显示，插件不可用也不改变复选框的名称。
+                foreach (var key in new[] { "dutyflow.loop.delivery", "dutyflow.loop.exchange" })
+                {
+                    var action = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc(key)).ExpectVisible();
+                    Require(!action.Label.Contains("CrossSort", StringComparison.OrdinalIgnoreCase)
+                        && !action.Label.Contains("AutoRetainer", StringComparison.OrdinalIgnoreCase),
+                        $"Provider name leaked into {key}");
+                }
+                session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("dutyflow.loop.slots")).ScrollIntoView();
+                session.Input.MoveMouse(new Vector2(1400f, 880f));
+                session.StepFrame(8);
+                session.CaptureWindow(MainWin, "05d_dutyflow_between.png");
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-loop-phase-2").Click();
+                session.StepFrame(6);
+                Require(!runPhase.ExpectVisible().Enabled, "After-run maintenance should be unavailable in the simulator");
+                timing.Click();
+                timeout.ExpectCount(1);
+                delay.ExpectCount(0);
+                timing.Click();
+                session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-pick-food").ExpectCount(0);
+                session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.loop.notify")).ExpectVisible();
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-loop-phase-3").Click();
+                session.StepFrame(6);
+                runPhase.ExpectCount(0);
+                session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.loop.stop_enabled")).ExpectVisible();
+                session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-add-blue").ScrollIntoView();
+                session.Input.MoveMouse(new Vector2(1400f, 880f));
+                session.StepFrame(8);
+                session.CaptureWindow(MainWin, "05d_dutyflow_stops.png");
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-loop-phase-0").Click();
+                session.StepFrame(6);
+
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-source-tabs-1").ScrollIntoView();
+                session.StepFrame(6);
                 // 切到「自定义」来源分组页签，验证 3 个测试副本与资料片分组筛选、搜索与选择
                 session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-source-tabs-1").Click();
                 session.StepFrame(6);
@@ -1188,16 +1301,10 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 var pickerSearch = session.Locate(MainWin, UiWidgetRole.TextInput, idContains: "##df-duty-search");
                 pickerSearch.ScrollIntoView();
                 session.StepFrame(6);
-                // 向下轻滚使候选池内嵌列表进入可视区（ImGui BeginChild 离开视口裁剪区时跳过绘制）
-                var mainWinRect = session.RequireWindow(MainWin);
-                session.Input.MoveMouse(mainWinRect.Pos + new Vector2(mainWinRect.Size.X * 0.6f, mainWinRect.Size.Y * 0.65f));
-                session.StepFrame(2);
-                for (var w = 0; w < 6; w++)
-                {
-                    session.Input.MouseWheel(-3f);
-                    session.StepFrame(3);
-                }
+                // 先切换来源，再按搜索框定位列表，避免固定滚轮步数将候选池滚出视口。
                 session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-source-tabs-1").Click();
+                session.StepFrame(6);
+                pickerSearch.ScrollIntoView();
                 session.StepFrame(6);
                 session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-cand-1040").Click();
                 session.StepFrame(4);
@@ -1233,6 +1340,9 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 poolToggle.Click();
                 session.StepFrame(6);
 
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_options_card").ScrollIntoView();
+                session.StepFrame(6);
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_options_card").ExpectVisible();
                 var initialWaypoints3D = dutyFlow.ShowWaypoints3D;
                 var waypoints3DSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.show_waypoints_3d"));
                 waypoints3DSwitch.ScrollIntoView();

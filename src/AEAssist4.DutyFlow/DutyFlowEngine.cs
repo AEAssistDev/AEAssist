@@ -516,7 +516,7 @@ public sealed partial class DutyFlowEngine
     /// <summary>原地暂停当前流程并冻结超时计时；不清空文档与节点进度。</summary>
     public void Pause(float nowSec)
     {
-        if (_isPaused || _state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed)
+        if (_isPaused || (!_postDutyChestActive && _state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed))
             return;
 
         _isPaused = true;
@@ -591,6 +591,7 @@ public sealed partial class DutyFlowEngine
             }
         }
 
+        ResumeChestSearch(document, nodeIndex, in ctx, isTerritoryChange);
         if (isTerritoryChange)
         {
             _completedNodeIds.Clear();
@@ -620,6 +621,7 @@ public sealed partial class DutyFlowEngine
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
         _recoveringFromDeath = false;
+        ResetPostDutyChestState();
         ResetRecoveryShortcutState();
         _lastReachedAnchorPos = ctx.PlayerPosition;
         _emittedMoveRequestLastTick = false;
@@ -826,6 +828,13 @@ public sealed partial class DutyFlowEngine
 
         if (ctx.IsBetweenAreas || ctx.SawBetweenAreas)
             _sawBetweenAreasOnNode = true;
+
+        if (_discoverChests && TryLootOnRoute(in ctx, out var chestResult))
+        {
+            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+            _emittedMoveRequestLastTick = chestResult.MoveRequest.IsActive;
+            return chestResult;
+        }
 
         DutyFlowStepResult stepResult = default;
         DutyFlowNode? executedNode = null;
@@ -1459,6 +1468,9 @@ public sealed partial class DutyFlowEngine
 
     private DutyFlowStepResult ExecuteInteractable(in DutyFlowContext ctx, DutyFlowNode node)
     {
+        if (node.InteractableKind == DutyInteractableKind.Chest && !WantsChest(node.Position.ToVector3()))
+            return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, "Chest disabled by duty settings.");
+
         if (!node.AllowInCombat && ctx.InCombat)
         {
             // 战斗会打断读条与确认框，战斗时长也不能计入交互超时。
@@ -1524,6 +1536,9 @@ public sealed partial class DutyFlowEngine
         // 查找真实 64 位 GameObjectId 目标。
         var anchorPos = node.Position.ToVector3();
         var hasActor = TryFindInteractTarget(in ctx, node.DataId, node.InteractableKind, anchorPos, node.SearchRadiusYalms, out var targetActor);
+
+        if (hasActor && targetActor.Kind == DutyFlowActorKind.Chest && !WantsChest(targetActor.Position))
+            return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, "Chest disabled by duty settings.");
 
         // 本局已经完成过的一次性机关/门/开关在团灭回跑后若已消失，直接跳过，避免 15s 报 InteractTargetMissing。
         if (!isTransport && !hasActor && _completedNodeIds.Contains(node.Id))
@@ -2165,6 +2180,9 @@ public sealed partial class DutyFlowEngine
             hasActor = TryFindInteractTarget(in ctx, res.TargetDataId, res.InteractableKind, fallbackPos, searchRadius, out targetActor);
 
         var targetPos = hasActor ? targetActor.Position : fallbackPos;
+        if ((res.InteractableKind == DutyInteractableKind.Chest || hasActor && targetActor.Kind == DutyFlowActorKind.Chest)
+            && !WantsChest(targetPos))
+            return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, "Script chest disabled by duty settings.");
         var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, targetPos);
 
         if (!IsWithin(ctx.PlayerPosition, targetPos, maxInteractDist))
@@ -2586,6 +2604,8 @@ public sealed partial class DutyFlowEngine
                 if (defeatedId != 0u)
                     _defeatedBossDataIds.Add(defeatedId);
                 _completedNodeIds.Add(node.Id);
+                if (_discoverChests && _openBossChests)
+                    BeginRoomLoot(node, ctx.NowSec);
                 ApplyCombatState(active: false, suspendAutoTarget: false);
                 AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
                 return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
@@ -3308,7 +3328,10 @@ public sealed partial class DutyFlowEngine
         if (ctx.IsDead)
         {
             if (!_recoveringFromDeath)
+            {
+                ResetChestSearch(clearHistory: false);
                 ResetNodeProgressAfterDeath();
+            }
             _recoveringFromDeath = true;
             ResetRecoveryShortcutState();
             ApplyCombatState(active: false, suspendAutoTarget: true);
@@ -3800,6 +3823,7 @@ public sealed partial class DutyFlowEngine
 
     private void ClearAllState()
     {
+        ResetChestSearch(clearHistory: true);
         _document = null;
         _documentHasManualSkyWait = false;
         _nodeIndexById = null;
@@ -3822,6 +3846,7 @@ public sealed partial class DutyFlowEngine
         _lastPauseTickSec = float.NegativeInfinity;
         _nextReviveAttemptSec = float.NegativeInfinity;
         _healerWaitCooldownUntilSec = float.NegativeInfinity;
+        ResetPostDutyChestState();
         ResetRecoveryShortcutState();
         ResetPerNodeState();
         _watchdog.Clear();
@@ -4010,6 +4035,7 @@ public sealed partial class DutyFlowEngine
         Shift(ref _recoveryShortcutSettleUntilSec, delta);
         Shift(ref _recoveryShortcutLastInteractSec, delta);
         Shift(ref _nextReviveAttemptSec, delta);
+        ShiftPostDutyChestTimers(delta);
     }
 
     private static void Shift(ref float value, float delta)
