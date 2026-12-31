@@ -832,6 +832,61 @@ internal sealed unsafe class MemApiDutyControl(
     }
 
     /// <inheritdoc />
+    public int? ReadJobLevel(byte jobId)
+    {
+        if (!playerState.IsLoaded) return null;
+        try
+        {
+            if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>() is not { } sheet ||
+                !sheet.TryGetRow(jobId, out var job)) return null;
+            return playerState.GetClassJobLevel(job);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool? EquipLevelJob(byte jobId)
+    {
+        if (!CanOpenDutyAgent() || !playerState.IsLoaded || playerState.ContentId == 0 ||
+            condition[ConditionFlag.InCombat] || condition[ConditionFlag.InDutyQueue] ||
+            condition[ConditionFlag.Occupied] || condition[ConditionFlag.OccupiedInEvent] ||
+            SelfRepairPending || SelfRepairCancelling || RecommendedGearPending)
+            return null;
+        try
+        {
+            if (ContentsFinder.StaticAddressPointers.pInstance == null || GetQueueState() != DutyQueueState.Idle ||
+                TryGetReadyAddon("SelectYesno", out _)) return null;
+            if (playerState.ClassJob.RowId == jobId) return true;
+            var sets = RaptureGearsetModule.Instance();
+            if (sets == null) return null;
+
+            // 同职业优先已保存的最高装等套装，同装等保留最靠前者。绝不新建或覆盖玩家套装。
+            var best = -1;
+            var bestLevel = -1;
+            for (var i = 0; i < sets->Entries.Length; i++)
+            {
+                if (!sets->IsValidGearset(i)) continue;
+                var set = sets->GetGearset(i);
+                if (set == null || set->ClassJob != jobId || set->ItemLevel <= bestLevel ||
+                    (set->Flags & (RaptureGearsetModule.GearsetFlag.Exists | RaptureGearsetModule.GearsetFlag.MainHandMissing))
+                    != RaptureGearsetModule.GearsetFlag.Exists) continue;
+                best = i;
+                bestLevel = set->ItemLevel;
+            }
+            if (best < 0 || sets->EquipGearset(best, 0) != 0) return false;
+            InvalidateItemLevelCache();
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
     public void InvalidateItemLevelCache()
     {
         _averageItemLevelCache = 0;
