@@ -1032,14 +1032,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m01nbiackcat/scripts",
-      "sha256": "85bae9113ac95962feebe9f8a0be279c948d383425dbc8f9619e938e10a88a59",
+      "sha256": "97efe83a7fb6ee133027401fac428c4758ef0456a69b5af010f1f90328cdc962",
       "sourceId": "_official",
       "territoryId": 1225,
       "scriptDirectory": "duties/m01nbiackcat/scripts",
       "files": [
         {
           "path": "duties/m01nbiackcat/scripts/M01nbiackcatEncounterScript.cs",
-          "sha256": "536634ff2c154b7bd832f6e8af40dac61d0c5594b29f0ae30e73c0aa9ff0bd4f"
+          "sha256": "14322728ef09cd1e04d942fddfa1d50c42cafe2a592a9358506288e306d6e049"
         }
       ]
     },
@@ -1185,14 +1185,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m10ndaringdevils/scripts",
-      "sha256": "aa4039a5fd6f7b89883d795cda87e44c59a3e1d2e52ef32fbe635fbb87e585c2",
+      "sha256": "3a6db0be1218cfed3f5f559f23a6ec795aa4cd7fd666ada31f5351cf89ba57f9",
       "sourceId": "_official",
       "territoryId": 1322,
       "scriptDirectory": "duties/m10ndaringdevils/scripts",
       "files": [
         {
           "path": "duties/m10ndaringdevils/scripts/M10ndaringdevilsEncounterScript.cs",
-          "sha256": "51d01a0136497477d527b9b55996d833a43d09e613dc26d0d03c8e48c8d92b61"
+          "sha256": "42a661392bfa49c23fd23687bec1d53d520c8bc6c4d1e79e8a8d51a5a87005d4"
         }
       ]
     },
