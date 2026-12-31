@@ -54,6 +54,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     private readonly AcrTimelineView _timeline = new();
     private readonly HealerPartySnapshot _party = new(HealRange);
+    private readonly HealerPartySnapshot _previewParty = new(HealRange);
     public BlueMageMitigation Mitigation { get; } = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
@@ -82,6 +83,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Reset();
         _party.Invalidate();
+        _previewParty.Invalidate();
         Mitigation.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
@@ -318,8 +320,9 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal HealerPartySnapshot GetPartySnapshot(ICombatFrame frame)
     {
-        _party.Refresh(frame);
-        return _party;
+        var party = frame is GcdPreviewFrame ? _previewParty : _party;
+        party.Refresh(frame);
+        return party;
     }
 
     internal long FightRemainingMs(long nowMs) => _timeline.FightRemainingMs(nowMs);
@@ -439,7 +442,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         if (cleanseEnabled && BlueMageHealing.SelectCleanse(frame) is { } cleanse)
         {
-            matchedRuleId = "blu.gcd.cleanse";
+            matchedRuleId = BlueMageGcdRules.CleanseRuleId;
             return cleanse;
         }
 
