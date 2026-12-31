@@ -3275,7 +3275,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             DirectMoveDirection3D: new Vector3(move.DirectMoveDirectionXZ.X, 0f, move.DirectMoveDirectionXZ.Y),
             UseSetPos: useSetPos,
             SetPosCooldownSec: setPosCooldownSec,
-            HoldPosition: move.HoldPosition);
+            HoldPosition: move.HoldPosition,
+            AllowOffMeshTransition: move.AllowOffMeshTransition);
     }
 
     internal static DutyPrepOptions BuildPrepOptions(DutyRunPlan runPlan) => new()

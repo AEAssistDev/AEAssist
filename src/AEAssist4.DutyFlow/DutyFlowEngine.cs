@@ -2889,7 +2889,7 @@ public sealed partial class DutyFlowEngine
                 SetState(DutyFlowState.RunningNode);
                 var wpDistSq = HorizontalDistanceSquared(ctx.PlayerPosition, wp);
                 var wpOrigin = ResolveWaypointSegmentOrigin(node, _waypointIndex);
-                return IssueMoveWithWatchdog(in ctx, wp, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: wpDistSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms, bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, wp, wpOrigin));
+                return IssueMoveWithWatchdog(in ctx, wp, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: wpDistSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms, bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, wp, wpOrigin), allowOffMeshTransition: IsOffMeshWalkThroughTransition(node));
             }
         }
 
@@ -2924,7 +2924,8 @@ public sealed partial class DutyFlowEngine
                 targetPos,
                 stopDist,
                 requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
-                bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, targetPos, transSegOrigin));
+                bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, targetPos, transSegOrigin),
+                allowOffMeshTransition: IsOffMeshWalkThroughTransition(node));
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -3165,7 +3166,8 @@ public sealed partial class DutyFlowEngine
                     DeflectDirectionXZ: Vector2.Zero,
                     ShouldReplan: false,
                     BypassNavmesh: true,
-                    DirectMoveDirectionXZ: heading);
+                    DirectMoveDirectionXZ: heading,
+                    AllowOffMeshTransition: true);
                 return BuildResult(directMove, default, shouldAbort: false);
             }
 
@@ -3179,7 +3181,8 @@ public sealed partial class DutyFlowEngine
                 stopDist: 0.15f,
                 requestSprint: false,
                 bypassNavmesh: true,
-                directMoveDirectionXZ: fallbackHeading);
+                directMoveDirectionXZ: fallbackHeading,
+                allowOffMeshTransition: true);
         }
 
         // 无 DataId 步行踩点转场若到位后超过 3 秒仍未进入过图读条，不再静止干等超时，重新贴近节点坐标并交替微步轻推。
@@ -3200,7 +3203,8 @@ public sealed partial class DutyFlowEngine
                 stopDist: 0.15f,
                 requestSprint: false,
                 bypassNavmesh: useDirectNudge,
-                directMoveDirectionXZ: nudgeHeading);
+                directMoveDirectionXZ: nudgeHeading,
+                allowOffMeshTransition: useDirectNudge);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -3722,7 +3726,8 @@ public sealed partial class DutyFlowEngine
         bool requestSprint,
         bool forceJump = false,
         bool bypassNavmesh = false,
-        Vector2 directMoveDirectionXZ = default)
+        Vector2 directMoveDirectionXZ = default,
+        bool allowOffMeshTransition = false)
     {
         if (ctx.IsPlayerBusy)
         {
@@ -3790,7 +3795,8 @@ public sealed partial class DutyFlowEngine
             DeflectDirectionXZ: stuck.ShouldDeflect ? stuck.DeflectDirectionXZ : Vector2.Zero,
             ShouldReplan: stuck.ShouldReplan,
             BypassNavmesh: effectiveBypass,
-            DirectMoveDirectionXZ: directMoveDirectionXZ);
+            DirectMoveDirectionXZ: directMoveDirectionXZ,
+            AllowOffMeshTransition: allowOffMeshTransition);
 
         return BuildResult(move, stuck, shouldAbort: false, in ctx);
     }
@@ -4543,6 +4549,12 @@ public sealed partial class DutyFlowEngine
 
     private static bool IsExplicitDirectWalk(DutyFlowNode node) =>
         node.BypassNavmesh || node.NavigationMode == DutyFlowNavigationMode.DirectWalk;
+
+    private static bool IsOffMeshWalkThroughTransition(DutyFlowNode node) =>
+        node.Kind == DutyFlowNodeKind.Transition
+        && node.DataId == 0u
+        && !node.UseReturnSpell
+        && IsExplicitDirectWalk(node);
 
     private bool IsCurrentNodeExplicitDirectWalk() =>
         _document is not null
