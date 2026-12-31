@@ -39,29 +39,46 @@ public readonly record struct CandidateBatch
     /// <summary>有效候选数（0..3）。</summary>
     public int Count { get; init; }
 
+    private readonly Candidate _first;
+    private readonly Candidate _second;
+    private readonly Candidate _third;
+
     /// <summary>第 0 个候选（首选）。</summary>
-    public Candidate First { get; init; }
+    public Candidate First { get => _first; init => _first = value; }
 
     /// <summary>第 1 个候选。</summary>
-    public Candidate Second { get; init; }
+    public Candidate Second { get => _second; init => _second = value; }
 
     /// <summary>第 2 个候选。</summary>
-    public Candidate Third { get; init; }
+    public Candidate Third { get => _third; init => _third = value; }
 
     /// <summary>空批次。</summary>
     public static CandidateBatch Empty => default;
 
     /// <summary>按偏好顺序读取第 index 个候选；越界抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
-    public Candidate this[int index] => TryGet(index, out var candidate)
-        ? candidate
-        : throw new ArgumentOutOfRangeException(nameof(index));
+    public Candidate this[int index] => GetReference(in this, index);
+
+    // Each candidate embeds up to eight planned steps. Keep both host passes by reference.
+    internal static ref readonly Candidate GetReference(in CandidateBatch batch, int index)
+    {
+        if (index < batch.Count)
+        {
+            switch (index)
+            {
+                case 0: return ref batch._first;
+                case 1: return ref batch._second;
+                case 2: return ref batch._third;
+            }
+        }
+        throw new ArgumentOutOfRangeException(nameof(index));
+    }
 
     /// <summary>按偏好顺序读取候选；越界返回 false。</summary>
     public bool TryGet(int index, out Candidate candidate)
     {
-        if ((uint)index < (uint)Count && index < CandidateWriter.MaxCandidates)
+        if ((uint)index < CandidateWriter.MaxCandidates && index < Count)
         {
-            candidate = index switch { 0 => First, 1 => Second, _ => Third };
+            candidate = GetReference(in this, index);
             return true;
         }
 

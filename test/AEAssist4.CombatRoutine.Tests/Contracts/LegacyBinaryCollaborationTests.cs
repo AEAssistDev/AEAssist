@@ -11,6 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 实际装载、选择、旧 resolver/command 调用、热重载、卸载与 ALC 回收、旧会话回调为零；
 /// 另验证 v3 声明但未注册新能力仍走旧回调、旧包不依赖 v3 新视图且旧 WorldHints 字段语义不变。
 /// </summary>
+[Collection("Legacy package AppDomain probes")]
 public sealed class LegacyBinaryCollaborationTests
 {
     private const string TraceKey = "AEASSIST.B04.TRACE";
