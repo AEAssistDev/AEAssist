@@ -26,10 +26,11 @@ public sealed class Issue432PersistentCleaveTests
         Vector2 bossPos,
         Vector2 tankPos,
         float nowSec,
-        float coneLength = 37.4f)
+        float coneLength = 37.4f,
+        float halfAngle = 0.785f)
     {
         var module = new TestModule(ArenaBoundsSpec.Circle(Vector2.Zero, 25f));
-        var cleave = new Cleave(module, CleaveActionId, HazardShape.Cone, coneLength, 0.785f, activeOnlyDuringCast: false, enemyOids: [BossOid]);
+        var cleave = new Cleave(module, CleaveActionId, HazardShape.Cone, coneLength, halfAngle, activeOnlyDuringCast: false, enemyOids: [BossOid]);
         var sink = new RecordingMechanicSink();
         cleave.Emit(BuildWorld(bossPos, tankPos, playerPos, nowSec), sink);
         return Assert.Single(sink.Hazards).ToPrimitive();
@@ -310,6 +311,64 @@ public sealed class Issue432PersistentCleaveTests
             playerPos = len <= 0.3f ? playerPos : playerPos + (toWp / len * MathF.Min(0.3f, len));
             now += 0.05f;
         }
+    }
+
+    [Fact]
+    public void PersistentCleave_WithConcurrentUrgentDiscreteAoE_PreservesCastBreakAndSurvivalSprint()
+    {
+        // Review round 2 must-fix: continuous cleave PlannedInstant override must NOT suppress EmergencyBreak/MustInterruptCast
+        // or survival WantSprint when a concurrent discrete AoE imposes an urgent finite deadline outside SnapshotCushionSec.
+        var insidePos = new Vector2(3.2f, 10f);
+        const float nowSec = 50f;
+        var cleave = EmitPersistentBossCleave(insidePos, Vector2.Zero, new Vector2(0f, 12f), nowSec, coneLength: 40f, halfAngle: 0.5f);
+        Assert.True(cleave.SignedDistance(insidePos) < -1f, $"Expected player inside cleave, sdf={cleave.SignedDistance(insidePos):F2}.");
+
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var aoeCirclePos = new Vector2(4.5f, 10f);
+
+        // 1. Concurrent discrete AoE starting in 0.85s (> 0.45s SnapshotCushionSec so alreadyMissedSnapshot=false): mid-cast must break & interrupt.
+        var aoeForBreak = HazardSpec.Circle(aoeCirclePos, 2.8f, nowSec + 0.85f, nowSec + 4f, id: 1201u, actionId: 9101u).ToPrimitive();
+        Assert.True(aoeForBreak.SignedDistance(insidePos) < 0f);
+        var midCast = new SolverPlayerState
+        {
+            Position = insidePos,
+            MoveSpeedYalmsPerSec = 6.0f,
+            IsCasting = true,
+            RemainingCastSec = 1.5f,
+            CurrentCastTotalSec = 1.5f
+        };
+        var aoeBreakHazards = new[] { cleave, aoeForBreak };
+        foreach (var cfg in new[] { SolverConfig.Default, SolverConfig.CasterTurret })
+        {
+            var res = new HybridAvoidanceSolver().Solve(new SolverWorkspace(), in domain, aoeBreakHazards, GoalSpec.None(), in midCast, nowSec, in cfg);
+            Assert.True(res.Tier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined, $"Expected L0/L2 escape for concurrent AoE, got {res.Tier}.");
+            Assert.Equal(CasterMovementRegime.EmergencyBreak, res.Regime);
+            Assert.True(res.MustInterruptCast, $"Expected MustInterruptCast=true (turret={cfg.TurretModeEnabled}).");
+            Assert.True(aoeForBreak.SignedDistance(res.TargetPoint) >= 0f,
+                $"Escape target {res.TargetPoint} still inside discrete AoE (sdf={aoeForBreak.SignedDistance(res.TargetPoint):F2}).");
+        }
+
+        // 2. Non-casting player with discrete deadline where walk misses budget margin but sprint saves: WantSprint=true and SprintRequired.
+        var aoeForSprint = HazardSpec.Circle(aoeCirclePos, 2.8f, nowSec + 0.95f, nowSec + 4f, id: 1202u, actionId: 9102u).ToPrimitive();
+        var standing = new SolverPlayerState { Position = insidePos, MoveSpeedYalmsPerSec = 6.0f };
+        var sprintHazards = new[] { cleave, aoeForSprint };
+        var defaultCfg = SolverConfig.Default;
+        var sprintRes = new HybridAvoidanceSolver().Solve(
+            new SolverWorkspace(), in domain, sprintHazards, GoalSpec.None(), in standing, nowSec, in defaultCfg);
+        Assert.True(aoeForSprint.SignedDistance(sprintRes.TargetPoint) >= 0f);
+        Assert.True(sprintRes.WantSprint,
+            $"Expected survival WantSprint=true, got pathLen={sprintRes.PathLengthYalms:F2}, slack={sprintRes.SlackToDeadlineSec:F2}, urgency={sprintRes.UrgencyTier}, tier={sprintRes.Tier}.");
+        Assert.Equal(GuideUrgencyTier.SprintRequired, sprintRes.UrgencyTier);
+
+        // 3. Far non-urgent finite goal (14s ice tower): still PlannedInstant immediate escape, does not fall back to TurretHold.
+        var farGoal = GoalSpec.CreatePointAnchor(new Vector2(12f, 0f), 1.0f) with { DeadlineSec = nowSec + 14f };
+        var nextCastPlayer = new SolverPlayerState { Position = insidePos, MoveSpeedYalmsPerSec = 6.0f, NextCastDurationSec = 1.5f };
+        var farHazards = new[] { cleave };
+        var turretCfg = SolverConfig.CasterTurret;
+        var farRes = new HybridAvoidanceSolver().Solve(
+            new SolverWorkspace(), in domain, farHazards, farGoal, in nextCastPlayer, nowSec, in turretCfg);
+        Assert.Equal(CasterMovementRegime.PlannedInstant, farRes.Regime);
+        Assert.True(farRes.NeedsMove && farRes.MovePermittedNow);
     }
 
     private static void AssertPlannedInstantEvacuation(in SolverResult res, in HazardPrimitive cleave, Vector2 startPos, string label)

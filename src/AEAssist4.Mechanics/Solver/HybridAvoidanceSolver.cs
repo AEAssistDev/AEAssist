@@ -1154,16 +1154,23 @@ public sealed partial class HybridAvoidanceSolver
         var slackWithSprint = float.IsFinite(effectiveDeadlineSec)
             ? effectiveDeadlineSec - nowSec - sprintTravelSec - waitReserveSec - budgetSec
             : float.PositiveInfinity;
-        var isContinuousEscapeMove = planNeedsMove
-            && tier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined
-            && IsInsideActiveContinuousAvoidance(ws, player.Position, nowSec, in config);
-        var wantSprint = !isContinuousEscapeMove
-            && (tier == SolveTier.Unavoidable
-                ? (planNeedsMove && pathLen >= 2.0f && arenaReturnThreatSec != float.PositiveInfinity)
-                : ComputeWantSprint(planNeedsMove, pathLen, arenaReturnThreatSec ?? effectiveDeadlineSec, nowSec + waitReserveSec, speed, budgetSec, in config));
+        var wantSprint = tier == SolveTier.Unavoidable
+            ? (planNeedsMove && pathLen >= 2.0f && arenaReturnThreatSec != float.PositiveInfinity)
+            : ComputeWantSprint(planNeedsMove, pathLen, arenaReturnThreatSec ?? effectiveDeadlineSec, nowSec + waitReserveSec, speed, budgetSec, in config);
 
         var slideWin = ResolveSlideWindow(in config);
         var castWaitSec = player.IsCasting ? MathF.Max(0f, player.RemainingCastSec - slideWin) : 0f;
+        // 并发紧迫离散死线（脚下限时 AoE / 紧迫硬目标 / 已学致死墙）不可被常驻顺劈的 PlannedInstant 覆写降级，
+        // 必须保留正常 EmergencyBreak/MustInterruptCast 与生存疾跑判定；纯常驻顺劈或无紧迫有限死线时仍立即 PlannedInstant 撤离。
+        var hasUrgentDiscreteDeadline = float.IsFinite(effectiveDeadlineSec)
+            && (slackSec < 0f
+                || wantSprint
+                || (player.IsCasting && !player.SlidecastWindowActive && castWaitSec > slackSec)
+                || outsideLearnedDeathwall);
+        var isContinuousEscapeMove = !hasUrgentDiscreteDeadline
+            && planNeedsMove
+            && tier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined
+            && IsInsideActiveContinuousAvoidance(ws, player.Position, nowSec, in config);
         var sCur = slackSec - castWaitSec;
         var stayedInStationAnchor = player.ValueZones.TryGetPrimarySelfAnchor(out var finalAnchor)
             && finalAnchor.Contains(target, DefaultStationStayToleranceYalms);
@@ -1309,7 +1316,7 @@ public sealed partial class HybridAvoidanceSolver
             urgencyTier = GuideUrgencyTier.None;
             urgency01 = 0f;
         }
-        else if (isContinuousEscapeMove)
+        else if (isContinuousEscapeMove && (!float.IsFinite(effectiveDeadlineSec) || slackSec > 1.5f))
         {
             urgencyTier = GuideUrgencyTier.Comfortable;
             urgency01 = 0.5f;

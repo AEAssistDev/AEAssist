@@ -378,14 +378,14 @@ public sealed class DynamicFloorSampler
                 EnqueueResampleWave(in arena, playerXZ);
                 startedNewWave = startedNewWave || _probeQueueCount > 0;
             }
-            else if (_waveInProgress)
+            else if (_waveInProgress && canImmediateResample)
             {
                 _pendingResampleAfterWave = true;
             }
             else
             {
-                // 冷却期且无活跃波次：不得置 _pendingResampleAfterWave 被同帧后续波末消费逻辑立即重扫而绕过冷却；
-                // 合并由已预约的延迟二次校验在冷却结束后统一执行，并刷新 _delayedVerifyScheduledAtSec 供时钟回退检测。
+                // 冷却期（含波次进行中处于冷却的事件与非波次冷却事件）：非波次不得置 _pendingResampleAfterWave 被同帧消费绕过冷却，
+                // 波次中冷却事件也不连锁 _pendingResampleAfterWave 造成背靠背重扫；统一由延迟二次校验在冷却后合并执行。
                 _delayedVerifyAtSec = MathF.Max(
                     nowSec + DelayedMapEffectVerifySec,
                     _lastMapEffectResampleSec + MapEffectResampleCooldownSec);
