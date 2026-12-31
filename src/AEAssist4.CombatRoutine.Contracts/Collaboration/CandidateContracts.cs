@@ -29,8 +29,12 @@ public readonly record struct Candidate(
     // 候选动作意图。
     ActionIntent Intent)
 {
+    private readonly PlannedGcdPlan? _plan;
+
     /// <summary>可选后续 GCD 计划；null 表示没有后续计划，不得据此覆盖现有安全逻辑。</summary>
-    public PlannedGcdPlan? Plan { get; init; }
+    public PlannedGcdPlan? Plan { get => _plan; init => _plan = value; }
+
+    internal bool HasInvalidPlan => _plan.HasValue && _plan.GetValueOrDefault().Count > PlannedGcdPlan.MaxSteps;
 }
 
 /// <summary>固定容量 3 的候选批次快照；顺序即偏好，Count 为 0 表示无候选。</summary>
@@ -239,7 +243,7 @@ public ref struct CandidateWriter
             return false;
         }
 
-        if (candidate.Plan is { } plan && plan.Count > PlannedGcdPlan.MaxSteps)
+        if (candidate.HasInvalidPlan)
         {
             error = CandidateWriteError.InvalidPlan;
             return false;

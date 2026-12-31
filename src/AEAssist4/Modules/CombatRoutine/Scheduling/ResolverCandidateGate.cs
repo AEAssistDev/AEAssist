@@ -91,7 +91,7 @@ internal static class ResolverCandidateGate
                 || !catalog.TryGetEntry(candidate.Intent.ActionKey, out _))
                 return CandidateWriteError.InvalidActionKey;
 
-            if (candidate.Plan is { } plan && plan.Count > PlannedGcdPlan.MaxSteps)
+            if (candidate.HasInvalidPlan)
                 return CandidateWriteError.InvalidPlan;
         }
 
