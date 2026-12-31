@@ -141,6 +141,12 @@ public sealed class DutyRunPlan
     /// <summary>Automatic loot roll rule.</summary>
     public DutyLootRule LootRule { get; set; } = DutyLootRule.NeedThenGreed;
 
+    /// <summary>在副本内开启首领场地的宝箱。</summary>
+    public bool OpenBossChests { get; set; } = true;
+
+    /// <summary>在副本内开启沿途可达的非首领宝箱。</summary>
+    public bool OpenNonBossChests { get; set; } = true;
+
     /// <summary>Whether to auto-equip recommended gear before queueing.</summary>
     public bool AutoEquipRecommendedGear { get; set; } = true;
 

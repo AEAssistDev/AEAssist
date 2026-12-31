@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Dalamud.Game.ClientState.Objects.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using NativeObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -5,19 +6,24 @@ using AEAssist4.DutyFlow;
 using AEAssist4.Framework.Services;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using AozAction = Lumina.Excel.Sheets.AozAction;
+using AozActionTransient = Lumina.Excel.Sheets.AozActionTransient;
 using static AEAssist4.DutyFlow.DutyFlowPortResult;
 
 namespace AEAssist4.Framework.MemApi;
 
 /// <summary>只在框架帧采样主背包，按任务 ID 驱动可选军团服务。</summary>
-internal sealed unsafe class MemApiDutyLoop(
-    IDalamudPluginInterface plugins, IPlayerState player, IObjectTable objects, ICondition conditions, IClock clock)
+internal sealed unsafe partial class MemApiDutyLoop(
+    IDalamudPluginInterface plugins, IPlayerState player, IObjectTable objects, ICondition conditions, IClock clock,
+    IDataManager data, ICommandManager commands)
     : IDutyLoopPort
 {
-    private enum Stage { Idle, Travel, CrossSort, AutoRetainer, Inventory }
+    private enum Stage { Idle, Travel, CrossSort, AutoRetainer, Inventory, DrMateria }
     private Stage _stage;
     private DutyLoopAction _action;
     private DutyLoopOptions _options = new();
@@ -27,7 +33,7 @@ internal sealed unsafe class MemApiDutyLoop(
     private long _submitted;
     private long _nextPoll;
     private bool _busyObserved;
-    public bool CancelOnPause => _stage is Stage.CrossSort or Stage.Inventory or Stage.Travel or Stage.AutoRetainer;
+    public bool CancelOnPause => _stage != Stage.Idle;
     private DutyLoopSnapshot _initial;
     private bool UnsafeState => conditions.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty,
         ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95, ConditionFlag.LoggingOut, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
@@ -69,6 +75,122 @@ internal sealed unsafe class MemApiDutyLoop(
         return true;
     }
 
+    public bool TryReadRested(out bool hasRestedXp)
+    {
+        hasRestedXp = false;
+        if (!player.IsLoaded || UnsafeState || objects.LocalPlayer == null) return false;
+        var hud = AgentHUD.Instance();
+        if (hud == null) return false;
+        hasRestedXp = hud->ExpRestedExperience > 0;
+        return true;
+    }
+
+    // 图鉴编号和动作表行号不同。只缓存表内解锁条件，每次都读当前角色的习得状态。
+    private Dictionary<int, uint>? _blueSpellLinks;
+
+    private Dictionary<int, uint> ReadBlueSpellLinks()
+    {
+        var result = new Dictionary<int, uint>();
+        var entries = data.GetExcelSheet<AozActionTransient>();
+        foreach (var row in data.GetExcelSheet<AozAction>())
+        {
+            if (row.Rank == 0 || !entries.TryGetRow(row.RowId, out var entry) || entry.Number == 0 ||
+                row.Action.ValueNullable is not { } action || action.UnlockLink.RowId == 0) continue;
+            result[entry.Number] = action.UnlockLink.RowId;
+        }
+        return result;
+    }
+
+    public bool TryBlueSpell(int number, out bool learned)
+    {
+        learned = false;
+        if (!player.IsLoaded || UnsafeState || number is < 1 or > 255 ||
+            UIState.Addresses.IsUnlockLinkUnlockedOrQuestCompleted.Value == 0) return false;
+        var state = UIState.Instance();
+        if (state == null || !(_blueSpellLinks ??= ReadBlueSpellLinks()).TryGetValue(number, out var link)) return false;
+        learned = state->IsUnlockLinkUnlockedOrQuestCompleted(link);
+        return true;
+    }
+
+    private const string CollectionCheck = "GlamourLog.IsContentComplete";
+
+    internal static bool HasCollectionService(IDalamudPluginInterface pluginInterface)
+    {
+        try { return pluginInterface.GetIpcSubscriber<uint, bool>(CollectionCheck) is { HasFunction: true }; }
+        catch (Exception e) when (e is NotImplementedException or ObjectDisposedException) { return false; }
+    }
+
+    public bool TryCollectionComplete(uint conditionId, out bool complete)
+    {
+        complete = false;
+        if (conditionId == 0 || !player.IsLoaded || UnsafeState) return false;
+        try
+        {
+            var query = plugins.GetIpcSubscriber<uint, bool>(CollectionCheck);
+            if (!query.HasFunction) return false;
+            complete = query.InvokeFunc(conditionId);
+            return true;
+        }
+        catch (Exception) { return false; } // 可选插件可能刚刚卸载。
+    }
+
+    internal static string CrossSortSettings(IDalamudPluginInterface pluginInterface, string page)
+    {
+        var channel = page.Length == 0 ? "CrossSort.Duty.V1.ExchangeDefaults" : "CrossSort.Duty.V1.OpenSettings";
+        try
+        {
+            var call = pluginInterface.GetIpcSubscriber<string, string>(channel);
+            return call.HasFunction ? call.InvokeFunc(page) ?? "" : "";
+        }
+        catch (Exception) { return ""; } // 兼容无快捷设置接口的旧版和热重载中的插件。
+    }
+
+    private const string SndBusy = "SomethingNeedDoing.IsAnyMacroRunning";
+
+    internal static bool HasSndService(IDalamudPluginInterface pluginInterface) => HasBusyService(pluginInterface, SndBusy);
+
+    internal static bool HasLifestreamBusyService(IDalamudPluginInterface pluginInterface) => HasBusyService(pluginInterface, "Lifestream.IsBusy");
+
+    private static bool HasBusyService(IDalamudPluginInterface pluginInterface, string channel)
+    {
+        try { return pluginInterface.GetIpcSubscriber<bool>(channel) is { HasFunction: true }; }
+        catch (Exception e) when (e is NotImplementedException or ObjectDisposedException) { return false; }
+    }
+
+    public bool TrySndBusy(out bool busy) => TryBusy(SndBusy, out busy);
+
+    public bool TryLifestreamBusy(out bool busy) => TryBusy("Lifestream.IsBusy", out busy);
+
+    private bool TryBusy(string channel, out bool busy)
+    {
+        busy = false;
+        try
+        {
+            var query = plugins.GetIpcSubscriber<bool>(channel);
+            if (!query.HasFunction) return false;
+            busy = query.InvokeFunc();
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    internal static bool IsPluginCommand(string? command)
+    {
+        if (command is not { Length: >= 2 and <= 500 } || command[0] != '/' ||
+            char.IsWhiteSpace(command[1]) || command.Any(char.IsControl)) return false;
+        var end = command.IndexOf(' ');
+        var name = end < 0 ? command : command[..end];
+        return !name.Equals(HostCommandService.MainCommand, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool TryRunCommand(string command)
+    {
+        if (!player.IsLoaded || UnsafeState || !IsPluginCommand(command)) return false;
+        // 只交给 Dalamud 已注册命令。找不到处理器时绝不回退到游戏聊天。
+        try { return commands.ProcessCommand(command); }
+        catch (Exception) { return false; }
+    }
+
     public DutyFlowPortResult Start(DutyLoopAction action, DutyLoopOptions options)
     {
         if (_stage != Stage.Idle || !TryRead(out _initial))
@@ -81,8 +203,11 @@ internal sealed unsafe class MemApiDutyLoop(
         _nextPoll = 0;
         try
         {
-            if (action is >= DutyLoopAction.ExtractMateria and <= DutyLoopAction.Restock)
+            if (action is DutyLoopAction.ExtractMateria or DutyLoopAction.Desynthesize or DutyLoopAction.Restock)
             {
+                if (action == DutyLoopAction.ExtractMateria && options.MateriaProvider == DutyMateriaProvider.DailyRoutines)
+                    return StartDrMateria();
+                if (!AvailableServices(plugins).Inventory) return Failed("CrossSort.Duty.V2 IPC is unavailable.");
                 Begin(Stage.Inventory);
                 return CrossResult(InventoryCall("Begin", FormattableString.Invariant($"{_id}|{_owner}|{(int)action}")));
             }
@@ -92,6 +217,7 @@ internal sealed unsafe class MemApiDutyLoop(
                 return Failed("Grand Company rank is too low for expert delivery.");
             if (action == DutyLoopAction.Exchange && (options.ExchangeItemId == 0 || options.ExchangeAbove <= options.KeepSeals))
                 return Failed("Invalid exchange item or seal reserve.");
+            if (MissingCompanyService() is { } reason) return Failed(reason);
             if (UsesCrossSort)
             {
                 var ready = Cross("Check", Request());
@@ -100,6 +226,7 @@ internal sealed unsafe class MemApiDutyLoop(
             else if (Busy("AutoRetainer.PluginState.IsBusy")) return Failed("AutoRetainer is busy.");
             if (Nearby()) return Dispatch();
             if (!options.TravelToCompany) return Failed("Move within reach of your Grand Company officer.");
+            if (!AvailableServices(plugins).Lifestream) return Failed("Lifestream travel IPC is unavailable.");
             if (Busy("Lifestream.IsBusy")) return Failed("Lifestream is busy.");
             plugins.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction("gc");
             Begin(Stage.Travel);
@@ -109,6 +236,14 @@ internal sealed unsafe class MemApiDutyLoop(
     }
 
     private bool UsesCrossSort => _action == DutyLoopAction.Exchange || _options.TurnInProvider == DutyTurnInProvider.CrossSort;
+
+    private string? MissingCompanyService()
+    {
+        var services = AvailableServices(plugins);
+        if (UsesCrossSort) return services.Company ? null : "CrossSort.Duty.V1 IPC is unavailable.";
+        if (_options.TurnInProvider != DutyTurnInProvider.AutoRetainer) return "Invalid delivery provider.";
+        return services.AutoRetainer ? null : "AutoRetainer delivery IPC is unavailable.";
+    }
 
     private bool Nearby()
     {
@@ -127,6 +262,47 @@ internal sealed unsafe class MemApiDutyLoop(
     {
         uint personnel = gc switch { 1 => 1002388, 2 => 1002394, 3 => 1002391, _ => 0 };
         return action == DutyLoopAction.Exchange && personnel != 0 ? personnel - 1 : personnel;
+    }
+
+    // 仅框架线程访问。按宿主缓存订阅句柄，插件热加载后重新读取注册状态。
+    private static readonly ConditionalWeakTable<IDalamudPluginInterface, Dictionary<string, ICallGateSubscriber>> ServiceGates = new();
+
+    internal static (bool Company, bool Inventory, bool AutoRetainer, bool Lifestream) AvailableServices(IDalamudPluginInterface plugins)
+    {
+        var gates = ServiceGates.GetValue(plugins, static _ => new(StringComparer.Ordinal));
+        bool Has(string channel, bool action = false)
+        {
+            try
+            {
+                if (!gates.TryGetValue(channel, out var gate))
+                {
+                    gate = channel switch
+                    {
+                        "AutoRetainer.PluginState.IsBusy" or "Lifestream.IsBusy" => plugins.GetIpcSubscriber<bool>(channel),
+                        "Lifestream.ExecuteCommand" => plugins.GetIpcSubscriber<string, object>(channel),
+                        _ when action => plugins.GetIpcSubscriber<object>(channel),
+                        _ => plugins.GetIpcSubscriber<string, string>(channel)
+                    };
+                }
+                if (gate != null && (action ? gate.HasAction : gate.HasFunction))
+                {
+                    gates[channel] = gate;
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is NotImplementedException or ObjectDisposedException)
+            {
+                // 离线模拟器不提供 IPC，插件卸载时旧句柄也可能失效。
+            }
+            gates.Remove(channel);
+            return false;
+        }
+
+        return (
+            Has("CrossSort.Duty.V1.Check") && Has("CrossSort.Duty.V1.Begin") && Has("CrossSort.Duty.V1.Poll") && Has("CrossSort.Duty.V1.Cancel"),
+            Has("CrossSort.Duty.V2.Begin") && Has("CrossSort.Duty.V2.Poll") && Has("CrossSort.Duty.V2.Cancel"),
+            Has("AutoRetainer.PluginState.IsBusy") && Has("AutoRetainer.GC.EnqueueInitiation", action: true),
+            Has("Lifestream.IsBusy") && Has("Lifestream.ExecuteCommand", action: true) && Has("Lifestream.Abort", action: true));
     }
 
     private bool Busy(string channel) => plugins.GetIpcSubscriber<bool>(channel).InvokeFunc();
@@ -153,6 +329,7 @@ internal sealed unsafe class MemApiDutyLoop(
             return Failed("Character or company changed.");
         if (_action == DutyLoopAction.TurnIn ? _initial.FreeSlots >= _options.TurnInBelowSlots : _initial.Seals < _options.ExchangeAbove)
             return Failed("Inventory changed during travel.");
+        if (MissingCompanyService() is { } reason) return Failed(reason);
         if (UsesCrossSort)
         {
             Begin(Stage.CrossSort);
@@ -181,6 +358,7 @@ internal sealed unsafe class MemApiDutyLoop(
         _nextPoll = now + 150;
         try
         {
+            if (_stage == Stage.DrMateria) return PollDrMateria();
             if (_stage == Stage.Inventory)
                 return UnsafeState ? Failed("CrossSort interrupted.") : CrossResult(InventoryCall("Poll", _id));
             if (_stage == Stage.Travel)
@@ -206,6 +384,7 @@ internal sealed unsafe class MemApiDutyLoop(
     public void Cancel()
     {
         var previous = _stage;
+        _bonded.Clear(); // 已提交的 DR 命令没有撤销接口，不重发、不切换到其他插件。
         _stage = Stage.Idle;
         try
         {

@@ -35,7 +35,10 @@ public sealed partial class DutyLoopOptions
     public int MaxExchangeQuantity { get; set; } = 99;
     public bool TravelToCompany { get; set; }
     public int TimeoutSec { get; set; } = 180;
-    public int BetweenDelaySec { get; set; } = 3;
+    /// <summary>退本落地后的额外等待秒数，默认不等待。关闭轮间阶段时保留此值。</summary>
+    public int BetweenDelaySec { get; set; }
+    public bool NotifyOnFinish { get; set; }
+    public bool PlaySoundOnFinish { get; set; }
 
     /// <summary>复制当前参数，使进行中的操作不受设置修改影响。</summary>
     public DutyLoopOptions Clone()
@@ -44,6 +47,11 @@ public sealed partial class DutyLoopOptions
         copy.BeforeOrder = NormalizeOrder(BeforeOrder);
         copy.BetweenOrder = NormalizeOrder(BetweenOrder);
         copy.AfterOrder = NormalizeOrder(AfterOrder);
+        copy.BeforeSettings = BeforeSettings?.Copy();
+        copy.BetweenSettings = BetweenSettings?.Copy();
+        copy.AfterSettings = AfterSettings?.Copy();
+        copy.StopItems = StopItems?.Where(item => item != null).Select(item => item with { }).ToList() ?? [];
+        copy.StopBlueSpells = StopBlueSpells is null ? [] : [..StopBlueSpells];
         return copy;
     }
 
@@ -52,6 +60,7 @@ public sealed partial class DutyLoopOptions
     {
         const DutyLoopPhase all = DutyLoopPhase.Before | DutyLoopPhase.Between | DutyLoopPhase.After;
         NormalizeSteps(all);
+        NormalizeStops();
         RepairPhases &= all;
         EquipPhases &= DutyLoopPhase.Before | DutyLoopPhase.Between;
         FoodPhases &= DutyLoopPhase.Before | DutyLoopPhase.Between;
@@ -60,9 +69,9 @@ public sealed partial class DutyLoopOptions
         ExchangePhases &= all;
         // 持久化参数损坏时关闭相关动作，不得自动切换交装插件或以放宽后的阈值消费。
         if (!Enum.IsDefined(TurnInProvider) || TurnInBelowSlots is < 0 or > 140)
-            TurnInPhases = DutyLoopPhase.None;
+            TurnInPhases &= IndependentPhases;
         if (ExchangeAbove is < 0 or > 99999 || KeepSeals is < 0 or > 99999 || MaxExchangeQuantity is < 1 or > 99)
-            ExchangePhases = DutyLoopPhase.None;
+            ExchangePhases &= IndependentPhases;
         if (!Enum.IsDefined(TurnInProvider))
             TurnInProvider = DutyTurnInProvider.CrossSort;
         MinimumFreeSlots = Math.Clamp(MinimumFreeSlots, 0, 140);
@@ -72,5 +81,8 @@ public sealed partial class DutyLoopOptions
         MaxExchangeQuantity = Math.Clamp(MaxExchangeQuantity, 1, 99);
         TimeoutSec = Math.Clamp(TimeoutSec, 1, 1800);
         BetweenDelaySec = Math.Clamp(BetweenDelaySec, 0, 600);
+        BeforeSettings?.Normalize(this, DutyLoopPhase.Before);
+        BetweenSettings?.Normalize(this, DutyLoopPhase.Between);
+        AfterSettings?.Normalize(this, DutyLoopPhase.After);
     }
 }

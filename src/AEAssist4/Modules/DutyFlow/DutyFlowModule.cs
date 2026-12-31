@@ -20,6 +20,7 @@ using AEAssist4.SystemData;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 
 namespace AEAssist4.DutyFlow;
 
@@ -38,6 +39,7 @@ internal sealed partial class DutyFlowModule : IModule
 
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly ICommandManager? _commandManager;
     private readonly DutyFlowService _service;
     private readonly MovementArbiter _movementArbiter;
     private readonly IMemApiData _data;
@@ -160,10 +162,12 @@ internal sealed partial class DutyFlowModule : IModule
         IMemApiNavigation? navigation = null,
         StudioToolsService? studioTools = null,
         DutyFlowRepositoryService? repositoryService = null,
-        MainWindow? mainWindow = null)
+        MainWindow? mainWindow = null,
+        ICommandManager? commandManager = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
+        _commandManager = commandManager;
         _service = service;
         _movementArbiter = movementArbiter;
         _data = data;
@@ -637,7 +641,7 @@ internal sealed partial class DutyFlowModule : IModule
             UiLayout.Spacer();
 
             using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-                UiText.Label(App.Loc("dutyflow.section_prep")); // 轮次与补给
+                UiText.Label(App.Loc("dutyflow.section_prep")); // 轮次与退本
 
             var runCount = runPlan.TargetRunCount;
             var runCountLabel = SettingSearch.Label("dutyflow.run_count"); // 运行次数（0 = 无限）
@@ -650,10 +654,16 @@ internal sealed partial class DutyFlowModule : IModule
                 }
             }
 
-            var foodLabel = SettingSearch.Label("dutyflow.food"); // 排本前自动吃食物
-            using (UiLayout.WithLabeledItemWidth(FormComboWidth, foodLabel))
-                UiSelect.Combo(foodLabel, FoodPreview(runPlan.FoodItemId, lang), _drawFoodOptions);
-            UiTooltip.ForLast(App.Loc("dutyflow.food_hint")); // 优先 HQ
+            runPlan.ExitDutyDelaySec = LoopNumber("dutyflow.loop.exit", runPlan.ExitDutyDelaySec, 0, 30);
+            UiText.Label(App.Loc("dutyflow.chests.title")); // 副本内开箱
+            var chestHint = App.Loc("dutyflow.chests_hint"); // 可分别开启首领场地内的宝箱和沿途可达的其他宝箱。无需额外插件，不影响掷骰规则。
+            UiTooltip.ForLast(chestHint);
+            InlineLoopControl(App.Loc("dutyflow.chests.boss")); // Boss 宝箱
+            runPlan.OpenBossChests = LoopFlag("dutyflow.chests.boss", runPlan.OpenBossChests);
+            UiTooltip.ForLast(chestHint);
+            InlineLoopControl(App.Loc("dutyflow.chests.non_boss")); // 非 Boss 宝箱
+            runPlan.OpenNonBossChests = LoopFlag("dutyflow.chests.non_boss", runPlan.OpenNonBossChests);
+            UiTooltip.ForLast(chestHint);
             DrawLoopSettings(runPlan, lang);
         }
 
@@ -1652,14 +1662,16 @@ internal sealed partial class DutyFlowModule : IModule
         if (!_hasRefreshedOwnedFoods || _clock.ElapsedMs >= _nextFoodRefreshMs)
             RefreshOwnedFoods();
 
-        var plan = _configuration.DutyFlow.GetActiveRunPlan();
-        if (UiSelect.Selectable(App.Loc("dutyflow.food_off"), plan.FoodItemId == 0u)) // 不吃
-            ChooseFood(plan, 0u);
+        if (_loopEditor is not { } options) return;
+        var phase = LoopPhases[_loopTab];
+        var settings = options.Settings(phase);
+        if (UiSelect.Selectable(App.Loc("dutyflow.food_off"), settings.FoodItemId == 0u)) // 不吃
+            ChooseFood(options, phase, 0u);
         for (var i = 0; i < _ownedFoods.Count; i++)
         {
             var food = _ownedFoods[i];
-            if (DrawFoodRow(food, plan.FoodItemId))
-                ChooseFood(plan, food.ItemId);
+            if (DrawFoodRow(food, settings.FoodItemId))
+                ChooseFood(options, phase, food.ItemId);
         }
     }
 
@@ -1703,9 +1715,10 @@ internal sealed partial class DutyFlowModule : IModule
         return new ImTextureID(icon.ImGuiHandle);
     }
 
-    private void ChooseFood(DutyRunPlan plan, uint itemId)
+    private void ChooseFood(DutyLoopOptions options, DutyLoopPhase phase, uint itemId)
     {
-        plan.FoodItemId = itemId;
+        options.Settings(phase).FoodItemId = itemId;
+        options.FoodPhases = itemId == 0 ? options.FoodPhases & ~phase : options.FoodPhases | phase;
         _changed = true;
     }
 

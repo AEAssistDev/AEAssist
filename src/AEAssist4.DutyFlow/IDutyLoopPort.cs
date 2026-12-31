@@ -9,9 +9,9 @@ public enum DutyLoopAction
     TurnIn,
     Exchange,
     ExtractMateria,
-    OpenCoffer,
-    Desynthesize,
-    Restock
+    // CrossSort V2 的 3 已保留给旧操作，不再发送。
+    Desynthesize = 4,
+    Restock = 5
 }
 
 /// <summary>循环战备端口。Start 仅调用一次，返回等待后只通过 Poll 验证结果。</summary>
@@ -21,6 +21,13 @@ public interface IDutyLoopPort
     bool CancelOnPause => false;
     bool TryRead(out DutyLoopSnapshot snapshot);
     bool TryCount(uint itemId, out int count) { count = 0; return false; }
+    bool TryReadRested(out bool hasRestedXp) { hasRestedXp = false; return false; }
+    bool TryBlueSpell(int number, out bool learned) { learned = false; return false; }
+    bool TryCollectionComplete(uint conditionId, out bool complete) { complete = false; return false; }
+    bool TryLifestreamBusy(out bool busy) { busy = false; return false; }
+    bool TrySndBusy(out bool busy) { busy = false; return false; }
+    /// <summary>仅调用已注册的插件命令，禁止将未匹配的输入转发至游戏聊天。</summary>
+    bool TryRunCommand(string command) => false;
     DutyFlowPortResult Start(DutyLoopAction action, DutyLoopOptions options);
     DutyFlowPortResult Poll();
     void Cancel();

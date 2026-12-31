@@ -124,7 +124,15 @@ public sealed class DutyPrepOptions
     {
         var copy = (DutyPrepOptions)MemberwiseClone();
         if (!loop.Enabled(phase)) phase = DutyLoopPhase.None;
-        copy.AutoExtractMateria = false; // 精炼由独立、可排序的 CrossSort 步骤负责。
+        if (loop.ExistingSettings(phase) is { } settings)
+        {
+            copy.RepairMode = settings.RepairMode;
+            copy.RepairThresholdPercent = settings.RepairThresholdPercent;
+            copy.RepairNpcSearchRangeYalms = settings.RepairNpcSearchRangeYalms;
+            copy.FoodItemId = settings.FoodItemId;
+            copy.FoodRefreshRemainingSec = settings.FoodRefreshRemainingSec;
+        }
+        copy.AutoExtractMateria = false; // 精炼由独立、可排序的维护步骤负责。
         if (supplies)
         {
             copy.AutoEquipRecommendedGear = false;

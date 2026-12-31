@@ -56,6 +56,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     private readonly IMemApiEventDialog _dialog;
     private readonly IClock _clock;
     private readonly IPlayerState? _loopPlayer;
+    private readonly IToastGui? _loopToast;
     private ulong _loopOwner;
     private readonly IDutyFlowPort? _flowPort;
     private readonly IDutyCyclePort? _cyclePort;
@@ -144,9 +145,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         EncounterHost? encounterHost = null,
         DutyFlowRepositoryService? repositoryService = null,
         IContentPackRuntime? contentPackRuntime = null,
-        IPlayerState? loopPlayer = null)
+        IPlayerState? loopPlayer = null,
+        IToastGui? loopToast = null)
     {
         _loopPlayer = loopPlayer;
+        _loopToast = loopToast;
         _configuration = configuration;
         _catalog = catalog;
         _flowEngine = flowEngine;
@@ -507,9 +510,33 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         return SelectNearestValidNodeIndex(document, ResolveLivePlayerPosition(), CollectMergedDefeatedBossIds(), out _);
     }
 
+    public bool CanStartMaintenanceOnly => !_running && !_configuration.DutyFlow.Enabled &&
+        _loopPlayer is { IsLoaded: true, ContentId: > 0 } && _recorder is not { IsRecording: true } &&
+        !_duty.IsBoundByDuty() && !_duty.IsOver() && !_duty.IsPvP() && !_auras.IsInCombat() &&
+        !_auras.IsBetweenAreas() && !_dutyControl.IsInCutscene();
+
+    /// <summary>手动执行一次维护。复用循环的角色校验和中止流程，不启用机制避险或打开排本界面。</summary>
+    public bool StartMaintenanceOnly(DutyLoopPhase phase)
+    {
+        if (!CanStartMaintenanceOnly) return false;
+        var plan = BuildCyclePlan(_configuration.DutyFlow.GetActiveRunPlan());
+        if (!_cycle.StartMaintenanceOnly(plan, phase, _clock.ElapsedMs / 1000f)) return false;
+        _loopOwner = _loopPlayer!.ContentId;
+        _skipCutscenes = false;
+        _repairCloseDeadlineSec = float.NegativeInfinity;
+        _wasRepairWindowInUse = false;
+        _lastObservedCycleState = _cycle.State;
+        _configuration.DutyFlow.Enabled = true;
+        _running = true;
+        PushTrace(DutyFlowTraceEventKind.State, nameof(StartMaintenanceOnly));
+        CoreLogger.Info($"[DutyFlow] MaintenanceOnly {phase} · {_cycle.MaintenanceStep?.ToString() ?? "Inventory"}");
+        return true;
+    }
+
     /// <summary>按需惰性读取目标流程数据并开始循环（副本内与指定副本仅加载单份流程，自动练级复用意图缓存或后台加载）。</summary>
     public void StartCycle()
     {
+        if (_running && _cycle.MaintenanceOnly) return;
         _configuration.DutyFlow.Enabled = true;
         _lastMissedRuntimeTerritoryId = 0u;
         _pendingAutoLevelFullLoad = false;
@@ -568,13 +595,14 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         if (!_running || !_cycle.IsPaused)
             return;
 
-        // 普通继续也必须撤销暂停期间关闭的交装和兑换授权，保留当前副本和排队选项。
+        // 继续时同步暂停期间关闭的维护动作，保留当前副本和排队选项。
         var latest = BuildCyclePlan(_configuration.DutyFlow.GetActiveRunPlan());
         var current = _cycle.Plan;
         current.LoopOptions = latest.LoopOptions;
         current.PrepOptions = latest.PrepOptions;
         current.ExitDutyDelaySec = latest.ExitDutyDelaySec;
-        current.CooldownBetweenRunsSec = latest.CooldownBetweenRunsSec;
+        current.OpenBossChests = latest.OpenBossChests;
+        current.OpenNonBossChests = latest.OpenNonBossChests;
         _cycle.UpdatePlan(current);
         if (_cycle.State == DutyCycleState.Error)
         {
@@ -1707,7 +1735,19 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         if (_cycle.State == DutyCycleState.Error)
             CoreLogger.Warning($"DutyFlow stopped: {_cycle.ErrorDetail}");
         else
+        {
             CoreLogger.Info($"DutyFlow finished: runs={_cycle.CompletedRuns}");
+            var options = _cycle.Plan.LoopOptions;
+            if (!_cycle.MaintenanceOnly && _cycle.State == DutyCycleState.Finished && options.NotifyOnFinish && _loopToast != null)
+            {
+                _loopToast.ShowQuest(App.Loc("dutyflow.loop.finish_result", _cycle.CompletedRuns), // 副本循环已完成，共 {0} 轮
+                    new Dalamud.Game.Gui.Toast.QuestToastOptions
+                    {
+                        DisplayCheckmark = true,
+                        PlaySound = options.PlaySoundOnFinish
+                    });
+            }
+        }
     }
 
     private void UpdateSessionTracking(bool inDuty, uint territoryId)
@@ -3215,6 +3255,17 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             HoldPosition: move.HoldPosition);
     }
 
+    internal static DutyPrepOptions BuildPrepOptions(DutyRunPlan runPlan) => new()
+    {
+        AutoEquipRecommendedGear = runPlan.AutoEquipRecommendedGear,
+        RepairMode = runPlan.RepairMode,
+        RepairThresholdPercent = runPlan.RepairThresholdPercent,
+        RepairNpcSearchRangeYalms = runPlan.NpcRepairSearchRangeYalms,
+        AutoExtractMateria = runPlan.AutoExtractMateria,
+        FoodItemId = runPlan.FoodItemId,
+        FoodRefreshRemainingSec = runPlan.FoodRefreshRemainingSec
+    };
+
     internal static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)
     {
         var cyclePlan = new DutyCyclePlan
@@ -3229,9 +3280,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             TargetRunCount = runPlan.TargetRunCount,
             ExitDutyDelaySec = runPlan.ExitDutyDelaySec,
             LoopOptions = runPlan.LoopOptions.Clone(),
-            CooldownBetweenRunsSec = runPlan.LoopOptions.BetweenDelaySec,
             RosterStrategy = runPlan.RosterStrategy,
             LootRule = runPlan.LootRule,
+            OpenBossChests = runPlan.OpenBossChests,
+            OpenNonBossChests = runPlan.OpenNonBossChests,
             QueueOptions = new DutyQueueOptions
             {
                 Unsynced = runPlan.UnrestrictedParty,
@@ -3239,18 +3291,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                 NoEcho = runPlan.SilenceEcho,
                 LevelSync = runPlan.LevelSync
             },
-            PrepOptions = new DutyPrepOptions
-            {
-                AutoEquipRecommendedGear = runPlan.AutoEquipRecommendedGear,
-                RepairMode = runPlan.RepairMode,
-                RepairThresholdPercent = runPlan.RepairThresholdPercent,
-                RepairNpcSearchRangeYalms = runPlan.NpcRepairSearchRangeYalms,
-                AutoExtractMateria = runPlan.AutoExtractMateria,
-                FoodItemId = runPlan.FoodItemId,
-                FoodRefreshRemainingSec = runPlan.FoodRefreshRemainingSec
-            }
+            PrepOptions = BuildPrepOptions(runPlan)
         };
 
+        // 没打开过配置页的旧计划也需要继承原来的战备参数。只初始化本次运行的副本。
+        cyclePlan.LoopOptions.EnsurePhaseSettings(cyclePlan.PrepOptions);
         for (var i = 0; i < runPlan.FixedTrustMemberIds.Count; i++)
             cyclePlan.FixedTrustMemberIds.Add(runPlan.FixedTrustMemberIds[i]);
 

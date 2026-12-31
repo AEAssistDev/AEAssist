@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.DutyFlow.Tests;
 
 /// <summary>用合成快照驱动真实排队与进退本状态机，验证循环时机和不可重复提交的动作。</summary>
-public sealed class DutyCycleLoopTests
+public sealed partial class DutyCycleLoopTests
 {
     private const DutyLoopPhase All = DutyLoopPhase.Before | DutyLoopPhase.Between | DutyLoopPhase.After;
     private readonly Ports _ports = new();
@@ -125,6 +125,7 @@ public sealed class DutyCycleLoopTests
     public void RunsEachPhaseOnceAndDoesNotMutateOriginalPrep()
     {
         _plan.TargetRunCount = 2;
+        _plan.CooldownBetweenRunsSec = 3f;
         _plan.PrepOptions.AutoEquipRecommendedGear = true;
         _plan.PrepOptions.RepairMode = DutyRepairMode.SelfDarkMatter;
         _plan.LoopOptions.EquipPhases = DutyLoopPhase.Before | DutyLoopPhase.After;
@@ -150,6 +151,108 @@ public sealed class DutyCycleLoopTests
         Assert.Equal(2, _cycle.CompletedRuns);
         Assert.True(_plan.PrepOptions.AutoEquipRecommendedGear);
         Assert.Equal(DutyRepairMode.SelfDarkMatter, _plan.PrepOptions.RepairMode);
+    }
+
+    [Theory]
+    [InlineData("{}", true, 0)]
+    [InlineData("{\"BetweenDelaySec\":3}", true, 3)]
+    [InlineData("{\"BetweenDelaySec\":12}", true, 12)]
+    [InlineData("{\"BetweenDelaySec\":12}", false, 12)]
+    public void ExtraDelayStartsAfterLoadingOnlyWhenBetweenPhaseIsEnabled(string json, bool enabled, int saved)
+    {
+        _plan.TargetRunCount = 2;
+        var options = JsonSerializer.Deserialize<DutyLoopOptions>(json)!;
+        options.Normalize();
+        if (!enabled) options.EnabledPhases &= ~DutyLoopPhase.Between;
+        _plan.LoopOptions = options;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        CompleteRun();
+        Tick(loading: true, delta: 60);
+        Assert.Equal(DutyCycleState.CooldownBetweenRuns, _cycle.State);
+        var delay = enabled ? saved : 0;
+        if (delay > 0)
+        {
+            Tick(delta: delay - 0.5f);
+            Assert.Equal(DutyCycleState.CooldownBetweenRuns, _cycle.State);
+        }
+        Tick(delta: delay > 0 ? 0.5f : 0f);
+        Assert.Equal(DutyCycleState.SelectingDuty, _cycle.State);
+        Assert.Equal(saved, options.BetweenDelaySec);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        CompleteRun();
+        Assert.Equal(DutyCycleState.Finished, _cycle.State);
+        Assert.Equal(2, _cycle.CompletedRuns);
+    }
+
+    [Fact]
+    public void MissedLoadingFramesDoNotConsumeExtraDelay()
+    {
+        _plan.TargetRunCount = 2;
+        _plan.LoopOptions.BetweenDelaySec = 3;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        CompleteRun();
+        Tick(delta: 60, sawLoading: true);
+        Tick(delta: 2);
+        Assert.Equal(DutyCycleState.CooldownBetweenRuns, _cycle.State);
+        Tick();
+        Assert.Equal(DutyCycleState.SelectingDuty, _cycle.State);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FinalStepClockStartsOnLandingAndDoesNotRestartAfterSubmission(bool wait)
+    {
+        var loop = _plan.LoopOptions;
+        var last = loop.Settings(DutyLoopPhase.After);
+        last.WaitMs = 3000;
+        last.TimeoutSec = 5;
+        if (wait) loop.WaitPhases = DutyLoopPhase.After;
+        else loop.MateriaPhases = DutyLoopPhase.After;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        CompleteRun();
+        Tick(loading: true, delta: 8);
+        Tick(sawLoading: true, delta: 8);
+        Assert.Equal(DutyCycleState.LoopMaintenance, _cycle.State);
+        if (wait)
+        {
+            Tick(delta: 3);
+            Assert.Equal(DutyCycleState.Finished, _cycle.State);
+            return;
+        }
+        Assert.Equal(DutyLoopAction.ExtractMateria, Assert.Single(_ports.Actions));
+        Tick(loading: true, delta: 8);
+        Tick(sawLoading: true);
+        Assert.Equal(DutyCycleState.Error, _cycle.State);
+        Assert.Single(_ports.Actions);
+    }
+
+    [Fact]
+    public void DisablingBetweenDuringPauseDropsDelayAndStillChecksFinalGoals()
+    {
+        _plan.TargetRunCount = 2;
+        _plan.CooldownBetweenRunsSec = 90;
+        _plan.LoopOptions.StopItemId = 49240;
+        _plan.LoopOptions.StopItemQuantity = 1;
+        _plan.LoopOptions.InventoryPhases = DutyLoopPhase.After;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        CompleteRun();
+        Tick();
+        Assert.Equal(DutyCycleState.CooldownBetweenRuns, _cycle.State);
+        _cycle.Pause(_now);
+        _plan.LoopOptions.EnabledPhases &= ~DutyLoopPhase.Between;
+        _cycle.UpdatePlan(_plan);
+        _cycle.Resume(new DutyFlowContext { NowSec = _now });
+        Tick();
+        Assert.Equal(DutyCycleState.SelectingDuty, _cycle.State);
+        _ports.Count = 1;
+        AdvanceTo(DutyCycleState.Finished);
+        Assert.Equal(["queue", "inventory"], _ports.Events);
+        Assert.Equal(1, _cycle.CompletedRuns);
     }
 
     [Fact]
@@ -458,24 +561,44 @@ public sealed class DutyCycleLoopTests
     public void OrderedTasksPollOnceAndInventoryRemainsLast()
     {
         var options = _plan.LoopOptions;
-        options.MateriaPhases = options.CofferPhases = options.DesynthPhases = options.RestockPhases = All;
-        options.BeforeOrder = [DutyMaintenanceStep.Restock, DutyMaintenanceStep.OpenCoffer,
-            DutyMaintenanceStep.ExtractMateria, DutyMaintenanceStep.OpenCoffer, (DutyMaintenanceStep)255];
+        options.MateriaPhases = options.DesynthPhases = options.RestockPhases = All;
+        options.BeforeOrder = [DutyMaintenanceStep.Restock, DutyMaintenanceStep.ExtractMateria,
+            DutyMaintenanceStep.Restock, (DutyMaintenanceStep)255];
         options.InventoryPhases = All;
         _ports.Result = DutyFlowPortResult.Succeeded;
         _cycle.Start(_plan, 0);
         AdvanceTo(DutyCycleState.WaitingForMatch);
-        Assert.Equal([DutyLoopAction.Restock, DutyLoopAction.OpenCoffer, DutyLoopAction.ExtractMateria,
-            DutyLoopAction.Desynthesize], _ports.Actions);
-        Assert.Equal(4, _ports.Polls);
+        Assert.Equal([DutyLoopAction.Restock, DutyLoopAction.ExtractMateria, DutyLoopAction.Desynthesize], _ports.Actions);
+        Assert.Equal(3, _ports.Polls);
         Assert.Equal(["inventory", "queue"], _ports.Events);
+    }
+
+    [Fact]
+    public void OldCofferSettingsDoNotDispatchOrChangeRemainingActionIds()
+    {
+        var options = JsonSerializer.Deserialize<DutyLoopOptions>(
+            """{"CofferPhases":7,"BeforeOrder":[4,2,3,1],"BetweenOrder":[2,5,8],"AfterOrder":[2,7,6]}""")!;
+        options.Normalize();
+        Assert.Equal([DutyMaintenanceStep.Restock, DutyMaintenanceStep.Desynthesize, DutyMaintenanceStep.ExtractMateria],
+            options.BeforeOrder.Take(3));
+        Assert.Equal([DutyMaintenanceStep.Supplies, DutyMaintenanceStep.Commands], options.BetweenOrder.Take(2));
+        Assert.Equal([DutyMaintenanceStep.Wait, DutyMaintenanceStep.Company], options.AfterOrder.Take(2));
+        foreach (var order in new[] { options.BeforeOrder, options.BetweenOrder, options.AfterOrder })
+            Assert.DoesNotContain((DutyMaintenanceStep)2, order);
+        Assert.DoesNotContain("CofferPhases", JsonSerializer.Serialize(options));
+        Assert.Equal(4, (int)DutyLoopAction.Desynthesize);
+        Assert.Equal(5, (int)DutyLoopAction.Restock);
+        _plan.LoopOptions = options;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+        Assert.Empty(_ports.Actions);
     }
 
     [Fact]
     public void DisabledPhaseDoesNotTouchEquipmentInventoryOrOptionalPlugins()
     {
         var options = _plan.LoopOptions;
-        options.MateriaPhases = options.CofferPhases = options.InventoryPhases = All;
+        options.MateriaPhases = options.RestockPhases = options.InventoryPhases = All;
         options.TurnInPhases = options.ExchangePhases = options.PotionPhases = All;
         options.EnabledPhases = DutyLoopPhase.Between;
         _plan.PrepOptions.AutoEquipRecommendedGear = true;
@@ -487,15 +610,15 @@ public sealed class DutyCycleLoopTests
 
     [Theory]
     [InlineData(DutyMaintenanceStep.Desynthesize)]
-    [InlineData(DutyMaintenanceStep.OpenCoffer)]
+    [InlineData(DutyMaintenanceStep.Restock)]
     public void RevokingAfterSelectionButBeforeSubmissionSkipsRequest(DutyMaintenanceStep step)
     {
         var options = _plan.LoopOptions;
         if (step == DutyMaintenanceStep.Desynthesize) options.DesynthPhases = All;
-        else options.CofferPhases = All;
+        else options.RestockPhases = All;
         _cycle.Start(_plan, 0);
         AdvanceTo(DutyCycleState.LoopMaintenance);
-        options.DesynthPhases = options.CofferPhases = 0;
+        options.DesynthPhases = options.RestockPhases = 0;
         _cycle.UpdatePlan(_plan);
         Tick();
         Assert.Empty(_ports.Actions);
@@ -590,7 +713,7 @@ public sealed class DutyCycleLoopTests
         _plan.LoopOptions.StopItemId = 49240;
         _plan.LoopOptions.StopItemQuantity = 2;
         _plan.LoopOptions.InventoryPhases = DutyLoopPhase.After;
-        _plan.LoopOptions.CofferPhases = DutyLoopPhase.Between;
+        _plan.LoopOptions.RestockPhases = DutyLoopPhase.Between;
         _cycle.Start(_plan, 0);
         AdvanceTo(DutyCycleState.WaitingForMatch);
         _ports.Count = 2;
@@ -611,18 +734,42 @@ public sealed class DutyCycleLoopTests
         Assert.Empty(_ports.Events);
     }
 
-    [Fact]
-    public void CopyClonesOrderButDoesNotGrantTransactions()
+    [Theory]
+    [InlineData(DutyLoopPhase.Before, DutyLoopPhase.Between, DutyLoopPhase.Before | DutyLoopPhase.Between)]
+    [InlineData(DutyLoopPhase.Before, DutyLoopPhase.After, DutyLoopPhase.Before | DutyLoopPhase.After)]
+    [InlineData(DutyLoopPhase.Between | DutyLoopPhase.After, DutyLoopPhase.Between, DutyLoopPhase.After)]
+    public void CopyAppliesActionsAndOrderButPreservesPhaseSwitches(
+        DutyLoopPhase original, DutyLoopPhase destination, DutyLoopPhase expected)
     {
-        var options = new DutyLoopOptions { DesynthPhases = All, TurnInPhases = All, InventoryPhases = DutyLoopPhase.Before };
-        options.BeforeOrder = [DutyMaintenanceStep.Restock];
+        var options = new DutyLoopOptions
+        {
+            EnabledPhases = DutyLoopPhase.Before,
+            BeforeOrder = [DutyMaintenanceStep.Restock],
+            RepairPhases = original, InventoryPhases = original,
+            EquipPhases = original, FoodPhases = original,
+            PotionPhases = original, ManualPhases = original,
+            TurnInPhases = original, ExchangePhases = original,
+            MateriaPhases = original,
+            DesynthPhases = original, RestockPhases = original
+        };
         options.Normalize();
-        options.CopyPhase(DutyLoopPhase.Before, DutyLoopPhase.Between);
-        Assert.Equal(options.BeforeOrder, options.BetweenOrder);
-        Assert.NotSame(options.BeforeOrder, options.BetweenOrder);
-        Assert.Equal(DutyLoopPhase.Before | DutyLoopPhase.Between, options.InventoryPhases);
-        Assert.Equal(DutyLoopPhase.Before | DutyLoopPhase.After, options.DesynthPhases);
-        Assert.Equal(options.DesynthPhases, options.TurnInPhases);
+        options.CopyPhase(DutyLoopPhase.Before, destination);
+
+        Assert.Equal(DutyLoopPhase.Before, options.EnabledPhases);
+        Assert.Equal(options.BeforeOrder, options.Order(destination));
+        Assert.NotSame(options.BeforeOrder, options.Order(destination));
+        Assert.Equal(expected, options.RepairPhases);
+        Assert.Equal(expected, options.InventoryPhases);
+        Assert.Equal(expected, options.TurnInPhases);
+        Assert.Equal(expected, options.ExchangePhases);
+        Assert.Equal(expected, options.MateriaPhases);
+        Assert.Equal(expected, options.DesynthPhases);
+        Assert.Equal(expected, options.RestockPhases);
+        var prep = expected & ~DutyLoopPhase.After;
+        Assert.Equal(prep, options.EquipPhases);
+        Assert.Equal(prep, options.FoodPhases);
+        Assert.Equal(prep, options.PotionPhases);
+        Assert.Equal(prep, options.ManualPhases);
     }
 
     [Theory]
@@ -656,7 +803,7 @@ public sealed class DutyCycleLoopTests
         Assert.Equal(target, _cycle.State);
     }
 
-    private void Tick(bool inside = false, bool over = false, bool loading = false, float delta = 1, byte level = 30)
+    private void Tick(bool inside = false, bool over = false, bool loading = false, float delta = 1, byte level = 30, bool sawLoading = false)
     {
         _now += delta;
         _cycle.Tick(new DutyCycleContext
@@ -670,12 +817,12 @@ public sealed class DutyCycleLoopTests
             FlowContext = new DutyFlowContext
             {
                 NowSec = _now, InDuty = inside, IsDutyStarted = inside && !over, IsDutyOver = over,
-                TerritoryId = inside ? 1040u : 1u, PlayerRole = DutyFlowRoleCategory.Tank, IsBetweenAreas = loading
+                TerritoryId = inside ? 1040u : 1u, PlayerRole = DutyFlowRoleCategory.Tank, IsBetweenAreas = loading, SawBetweenAreas = sawLoading
             }
         });
     }
 
-    private sealed class Ports : IDutyLoopPort, IDutyPrepPort, IDutyCyclePort, IDutyFlowPort
+    private sealed partial class Ports : IDutyLoopPort, IDutyPrepPort, IDutyCyclePort, IDutyFlowPort
     {
         public DutyLoopSnapshot Snapshot { get; set; } = new(20, 0, 90000);
         public DutyFlowPortResult Result { get; set; } = DutyFlowPortResult.Waiting();
@@ -690,6 +837,7 @@ public sealed class DutyCycleLoopTests
         public bool CancelOnPause { get; set; }
         public bool TryCount(uint itemId, out int count)
         {
+            if (Counts.TryGetValue(itemId, out count)) return Readable;
             count = Count;
             return Readable && itemId == 49240;
         }
@@ -704,6 +852,7 @@ public sealed class DutyCycleLoopTests
         public DutyFlowPortResult Start(DutyLoopAction action, DutyLoopOptions options)
         {
             Actions.Add(action);
+            Submitted.Add(options);
             return DutyFlowPortResult.Waiting();
         }
 
@@ -721,7 +870,11 @@ public sealed class DutyCycleLoopTests
             return DutyFlowPortResult.Succeeded;
         }
 
-        public DutyDurabilitySnapshot ReadDurability(int thresholdPercent) => new(10, 10, 2, false);
+        public DutyDurabilitySnapshot ReadDurability(int thresholdPercent)
+        {
+            Thresholds.Add(thresholdPercent);
+            return new(10, 10, 2, false);
+        }
         public bool HasUnconfirmedGearChange { get; set; }
         public DutyFlowPortResult EquipRecommendedGear() => HasUnconfirmedGearChange
             ? DutyFlowPortResult.Waiting() : Record("equip");
@@ -739,17 +892,23 @@ public sealed class DutyCycleLoopTests
         }
 
         public bool IsLevelingDungeon(uint contentFinderConditionId) => true;
-        public DutyFlowPortResult OpenDutyPanel(DutyEntryMode entryMode) => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult QueueDuty(DutyEntryMode mode, uint id, ReadOnlySpan<byte> members, in DutyQueueOptions options) => Record("queue");
-        public DutyQueueState GetQueueState() => DutyQueueState.Idle;
-        public void CancelQueue() { }
-        public DutyFlowPortResult ConfirmDutyEntry() => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult LeaveDuty(bool forced) => DutyFlowPortResult.Succeeded;
+        public int DutyCalls { get; private set; }
+        public DutyFlowPortResult OpenDutyPanel(DutyEntryMode entryMode) { DutyCalls++; return DutyFlowPortResult.Succeeded; }
+        public DutyFlowPortResult QueueDuty(DutyEntryMode mode, uint id, ReadOnlySpan<byte> members, in DutyQueueOptions options)
+        { DutyCalls++; return Record("queue"); }
+        public DutyQueueState GetQueueState() { DutyCalls++; return DutyQueueState.Idle; }
+        public void CancelQueue() => DutyCalls++;
+        public DutyFlowPortResult ConfirmDutyEntry() { DutyCalls++; return DutyFlowPortResult.Succeeded; }
+        public DutyFlowPortResult LeaveDuty(bool forced) { DutyCalls++; return DutyFlowPortResult.Succeeded; }
         public int CopyPendingLoot(Span<DutyPendingLootItem> destination) => 0;
         public DutyFlowPortResult RollLoot(int slotIndex, DutyLootAction action) => throw new NotSupportedException();
 
         public DutyFlowCapabilities Capabilities => DutyFlowCapabilities.None;
-        public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind) => throw new NotSupportedException();
+        public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind)
+        {
+            Interactions.Add((gameObjectId, dataId, kind));
+            return DutyFlowPortResult.Succeeded;
+        }
         public DutyFlowPortResult TryConfirmSelectYesNo(bool accept) => throw new NotSupportedException();
         public DutyFlowPortResult TryUseReturn() => throw new NotSupportedException();
         public DutyFlowPortResult TryConfirmRevive() => throw new NotSupportedException();

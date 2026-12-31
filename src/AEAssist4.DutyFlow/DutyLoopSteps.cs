@@ -3,7 +3,9 @@ namespace AEAssist4.DutyFlow;
 /// <summary>装备与修理成组，军团内部保留预兑换和余额复核顺序，空格检查始终在最后。</summary>
 public enum DutyMaintenanceStep : byte
 {
-    Equipment, ExtractMateria, OpenCoffer, Desynthesize, Restock, Supplies, Company
+    // 旧方案中的 2 是已移除的背包开箱。保留后续编号，避免把旧开箱步骤读成分解。
+    Equipment = 0, ExtractMateria = 1, Desynthesize = 3, Restock = 4, Supplies = 5,
+    Company = 6, Wait = 7, Commands = 8
 }
 
 public sealed partial class DutyLoopOptions
@@ -11,17 +13,14 @@ public sealed partial class DutyLoopOptions
     private static DutyMaintenanceStep[] DefaultOrder => Enum.GetValues<DutyMaintenanceStep>();
     public DutyLoopPhase EnabledPhases { get; set; } = DutyLoopPhase.Before | DutyLoopPhase.Between | DutyLoopPhase.After;
     public DutyLoopPhase MateriaPhases { get; set; }
-    public DutyLoopPhase CofferPhases { get; set; }
     public DutyLoopPhase DesynthPhases { get; set; }
     public DutyLoopPhase RestockPhases { get; set; }
     public DutyLoopPhase PotionPhases { get; set; }
     public DutyLoopPhase ManualPhases { get; set; }
+    public DutyLoopPhase WaitPhases { get; set; }
+    public DutyLoopPhase CommandPhases { get; set; }
     public uint PotionItemId { get; set; } = 27960;
     public const uint BattleManual = 14948;
-    public int StopLevel { get; set; }
-    public int StopItemLevel { get; set; }
-    public uint StopItemId { get; set; }
-    public int StopItemQuantity { get; set; }
     public DutyMaintenanceStep[] BeforeOrder { get; set; } = [..DefaultOrder];
     public DutyMaintenanceStep[] BetweenOrder { get; set; } = [..DefaultOrder];
     public DutyMaintenanceStep[] AfterOrder { get; set; } = [..DefaultOrder];
@@ -40,19 +39,17 @@ public sealed partial class DutyLoopOptions
     {
         EnabledPhases &= all;
         MateriaPhases &= all;
-        CofferPhases &= all;
         DesynthPhases &= all;
         RestockPhases &= all;
+        WaitPhases &= all;
+        CommandPhases &= all;
         PotionPhases &= DutyLoopPhase.Before | DutyLoopPhase.Between;
         ManualPhases &= DutyLoopPhase.Before | DutyLoopPhase.Between;
         if (PotionItemId is not (7059 or 19885 or 27960))
         {
-            PotionPhases = DutyLoopPhase.None;
+            PotionPhases &= IndependentPhases;
             PotionItemId = 27960;
         }
-        StopLevel = Math.Clamp(StopLevel, 0, 100);
-        StopItemLevel = Math.Clamp(StopItemLevel, 0, 9999);
-        StopItemQuantity = Math.Clamp(StopItemQuantity, 0, 999999);
         BeforeOrder = NormalizeOrder(BeforeOrder);
         BetweenOrder = NormalizeOrder(BetweenOrder);
         AfterOrder = NormalizeOrder(AfterOrder);
@@ -63,14 +60,15 @@ public sealed partial class DutyLoopOptions
     public DutyLoopPhase PhasesFor(DutyMaintenanceStep step) => step switch
     {
         DutyMaintenanceStep.ExtractMateria => MateriaPhases,
-        DutyMaintenanceStep.OpenCoffer => CofferPhases,
         DutyMaintenanceStep.Desynthesize => DesynthPhases,
         DutyMaintenanceStep.Restock => RestockPhases,
         DutyMaintenanceStep.Company => TurnInPhases | ExchangePhases,
+        DutyMaintenanceStep.Wait => WaitPhases,
+        DutyMaintenanceStep.Commands => CommandPhases,
         _ => DutyLoopPhase.None
     };
 
-    /// <summary>复制顺序及普通战备。需要消耗、转移或处理物品的新增动作必须重新选择。</summary>
+    /// <summary>复制顺序、独立参数和目标阶段支持的勾选项，保留各阶段总开关。</summary>
     public void CopyPhase(DutyLoopPhase source, DutyLoopPhase destination)
     {
         if (source == destination || source is not (DutyLoopPhase.Before or DutyLoopPhase.Between or DutyLoopPhase.After) ||
@@ -81,14 +79,22 @@ public sealed partial class DutyLoopOptions
         InventoryPhases = Copy(InventoryPhases);
         EquipPhases = Copy(EquipPhases) & ~DutyLoopPhase.After;
         FoodPhases = Copy(FoodPhases) & ~DutyLoopPhase.After;
-        TurnInPhases &= ~destination;
-        ExchangePhases &= ~destination;
-        MateriaPhases &= ~destination;
-        CofferPhases &= ~destination;
-        DesynthPhases &= ~destination;
-        RestockPhases &= ~destination;
-        PotionPhases &= ~destination;
-        ManualPhases &= ~destination;
-        Order(source).CopyTo(Order(destination), 0);
+        PotionPhases = Copy(PotionPhases) & ~DutyLoopPhase.After;
+        ManualPhases = Copy(ManualPhases) & ~DutyLoopPhase.After;
+        TurnInPhases = Copy(TurnInPhases);
+        ExchangePhases = Copy(ExchangePhases);
+        MateriaPhases = Copy(MateriaPhases);
+        DesynthPhases = Copy(DesynthPhases);
+        RestockPhases = Copy(RestockPhases);
+        WaitPhases = Copy(WaitPhases);
+        CommandPhases = Copy(CommandPhases);
+        SetSettings(destination, ExistingSettings(source)?.Copy());
+        var order = NormalizeOrder(Order(source));
+        switch (destination)
+        {
+            case DutyLoopPhase.Before: BeforeOrder = order; break;
+            case DutyLoopPhase.Between: BetweenOrder = order; break;
+            case DutyLoopPhase.After: AfterOrder = order; break;
+        }
     }
 }
