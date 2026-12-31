@@ -53,12 +53,6 @@ public readonly record struct EquipmentDurabilitySummary(
 /// <summary>副本进退本（亲信战友/剧情辅助器/任务搜索器）、复活确认、战利品、剧情跳过与装备修理 MemApi 接口。</summary>
 public interface IMemApiDutyControl
 {
-    /// <summary>实际职业等级，0 未解锁，null 表示暂时无法读取。</summary>
-    int? ReadJobLevel(byte jobId) => null;
-
-    /// <summary>尝试使用已保存的套装切职。false 表示被拒，null 表示暂时忙碌。</summary>
-    bool? EquipLevelJob(byte jobId) => false;
-
     // ── 亲信战友与剧情辅助器 ───────────────────────────────────────
 
     /// <summary>通过亲信战友（<c>AgentDawn</c>）选中指定副本、配置队员并登记进本；不可用或副本未找到时返回 false。</summary>
@@ -163,4 +157,10 @@ public interface IMemApiDutyControl
 
     /// <summary>清除当前角色的换装观察状态，不再使用旧的推荐结果。</summary>
     void CancelRecommendedGear() { }
+
+    /// <summary>实际职业等级，0 未解锁，null 表示暂时无法读取。</summary>
+    int? ReadJobLevel(byte jobId) => null;
+
+    /// <summary>尝试使用已保存的套装切职。false 表示被拒，null 表示暂时忙碌。</summary>
+    bool? EquipLevelJob(byte jobId) => false;
 }
