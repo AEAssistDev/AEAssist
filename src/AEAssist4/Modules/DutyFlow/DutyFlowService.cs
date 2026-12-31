@@ -202,7 +202,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                 IsBossArena: anchor.IsBossArena,
                 IsInsideBossArena: anchor.IsInsideBossArena,
                 AnchorPosition: anchor.AnchorPosition,
-                LeashRadiusYalms: anchor.LeashRadiusYalms);
+                LeashRadiusYalms: anchor.LeashRadiusYalms)
+            {
+                IsMacroMovementActive = LatestMacroRequest.IsActive
+            };
         }
     }
 
