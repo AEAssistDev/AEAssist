@@ -184,7 +184,8 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
     /// <summary>
     /// Models P1 outer platform collapse sectors: crack warning emits a 5s snapshot Cone hazard so solver steps off the dropping floor,
     /// and collapsed platforms emit persistent broken-sector Cone hazards (in the degraded tile Voidzone ID band to exempt arena mismatch noise).
-    /// Also disables P1 Metal Cutter once the third platform cracks, matching BMR "no more cleaves after third platform becomes unsafe".
+    /// Also disables P1 Metal Cutter once the third platform cracks or collapses, or on AidPurge (7712), matching BMR
+    /// "no more cleaves after third platform becomes unsafe" and covering phase-skip transitions.
     /// </summary>
     private sealed class ZurvanPlatformComponent : EncounterComponent
     {
@@ -230,7 +231,16 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
             {
                 _warnUntilSec[index] = 0f;
                 _isBroken[index] = true;
+                if (index == PlatformWIndex)
+                    _p1MetalCutter.Enabled = false;
             }
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            // Phase-skip / packet-loss safety net: direct AidPurge transition (7712u) also ends P1 Metal Cutter cleaves.
+            if (cast.ActionId == AidPurge)
+                _p1MetalCutter.Enabled = false;
         }
 
         public override void OnActorEState(in EncounterActor actor, ushort state, float nowSec)
@@ -319,7 +329,7 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
     private sealed class ZurvanBrokenSealComponent : EncounterComponent
     {
         private const float RawSoakRadiusYalms = 1.8f; // GoalSpec safe soak inset reduces this to ~1.5y inside the 2y tower circle.
-        private const float GoalHorizonSec = 3.0f;
+        private const float GoalHorizonSec = 3.0f; // Fallback deadline horizon when sigil RemainingSec is missing or non-positive.
         private const byte DespawnedEventState = 0x04;
         private const byte PooledInactiveEventState = 0x07;
 
@@ -335,10 +345,17 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
                 return;
 
             uint towerDataId;
+            uint sigilStatusId;
             if (world.HasStatus(playerId, StatusIceSigil))
+            {
                 towerDataId = IceTowerDataId;
+                sigilStatusId = StatusIceSigil;
+            }
             else if (world.HasStatus(playerId, StatusFireSigil))
+            {
                 towerDataId = FireTowerDataId;
+                sigilStatusId = StatusFireSigil;
+            }
             else
                 return;
 
@@ -366,6 +383,14 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
             if (!found)
                 return;
 
+            var deadlineHorizonSec = GoalHorizonSec;
+            if (world.TryGetStatus(playerId, sigilStatusId, out var sigilStatus)
+                && sigilStatus.RemainingSec > 0f
+                && float.IsFinite(sigilStatus.RemainingSec))
+            {
+                deadlineHorizonSec = sigilStatus.RemainingSec;
+            }
+
             sink.SubmitGoal(new GoalHintSpec
             {
                 Kind = GoalHintKind.SoakDisk,
@@ -374,7 +399,7 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
                 TargetPartyMask = PartyBitMask.All8,
                 Weight = 12f,
                 StartSec = world.NowSec,
-                EndSec = world.NowSec + GoalHorizonSec,
+                EndSec = world.NowSec + deadlineHorizonSec,
                 IsMandatory = true
             });
         }

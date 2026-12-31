@@ -170,7 +170,7 @@ public sealed class E01TrialMechanicsRegressionTests
         var hz = Assert.Single(sink.Hazards);
         Assert.Equal(15782u, hz.ActionId);
         Assert.Equal(HazardShape.Cone, hz.Shape);
-        Assert.Equal(190f + Cleave.PersistentCleaveLeadSec, hz.StartSec, precision: 2);
+        Assert.Equal(190f, hz.StartSec, precision: 2);
 
         // 2b. 目标为本机（主坦视角）：绝不发射顺劈危险区防拉转小怪，也不对常驻平A顺劈每帧刷高危死刑提示。
         sink.Clear();

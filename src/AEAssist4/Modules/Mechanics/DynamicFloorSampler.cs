@@ -262,6 +262,7 @@ public sealed class DynamicFloorSampler
                 _delayedVerifyPending = false;
                 _delayedVerifyScheduledAtSec = 0f;
                 _pendingResampleAfterWave = false;
+                _lastMapEffectResampleSec = float.NegativeInfinity;
                 _unboundedSeedPending = false;
                 _unboundedSeedTried3x3 = false;
                 _recentMapEffectCount = 0;
@@ -321,6 +322,7 @@ public sealed class DynamicFloorSampler
                 _delayedVerifyPending = false;
                 _delayedVerifyScheduledAtSec = 0f;
                 _pendingResampleAfterWave = false;
+                _lastMapEffectResampleSec = float.NegativeInfinity;
                 _recentMapEffectCount = 0;
                 _recentMapEffectWriteIdx = 0;
                 _anchoredToBoundedArena = false;
@@ -376,15 +378,24 @@ public sealed class DynamicFloorSampler
                 EnqueueResampleWave(in arena, playerXZ);
                 startedNewWave = startedNewWave || _probeQueueCount > 0;
             }
-            else
+            else if (_waveInProgress)
             {
                 _pendingResampleAfterWave = true;
+            }
+            else
+            {
+                // 冷却期且无活跃波次：不得置 _pendingResampleAfterWave 被同帧后续波末消费逻辑立即重扫而绕过冷却；
+                // 合并由已预约的延迟二次校验在冷却结束后统一执行，并刷新 _delayedVerifyScheduledAtSec 供时钟回退检测。
+                _delayedVerifyAtSec = MathF.Max(
+                    nowSec + DelayedMapEffectVerifySec,
+                    _lastMapEffectResampleSec + MapEffectResampleCooldownSec);
             }
         }
         else if (stageChanged)
         {
             if (!_waveInProgress)
             {
+                _lastMapEffectResampleSec = nowSec;
                 ResetBarrierCheckedFlags();
                 EnqueueResampleWave(in arena, playerXZ);
                 _pendingResampleAfterWave = false;
@@ -415,6 +426,7 @@ public sealed class DynamicFloorSampler
             }
             else
             {
+                _lastMapEffectResampleSec = nowSec;
                 ResetBarrierCheckedFlags();
                 EnqueueResampleWave(in arena, playerXZ);
                 startedNewWave = startedNewWave || _probeQueueCount > 0;
@@ -424,6 +436,7 @@ public sealed class DynamicFloorSampler
         if (!_waveInProgress && _pendingResampleAfterWave && !startedNewWave)
         {
             _pendingResampleAfterWave = false;
+            _lastMapEffectResampleSec = nowSec;
             ArmDiffSnapshotIfNeeded();
             _emitDiffOnWaveComplete = true;
             ResetBarrierCheckedFlags();

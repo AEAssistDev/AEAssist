@@ -858,7 +858,7 @@
       "id": "duties/bucket-hw",
       "expansion": "hw",
       "path": "index/duties/bucket-hw.index.json",
-      "sha256": "bbba45ade4794c80a7433e5b8819dea95b146e76c5f34c6442caca3553a4c23b",
+      "sha256": "738027014e2850dbd8c3c764c0644cf5227a8adb0f65b68fb157a680deba4ecb",
       "entryCount": 78,
       "roles": [
         "encounterScript",

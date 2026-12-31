@@ -458,6 +458,91 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void DynamicFloorSampler_HighFrequencyEAnimStorm_IsThrottledByCooldownAndCoalescesDelayedVerify()
+    {
+        // Review #432 item 2: non-wave cooldown frames must not bypass MapEffectResampleCooldownSec (0.75s) via same-frame
+        // _pendingResampleAfterWave execution. Cooldown-window EAnim storm must be coalesced into delayed verify instead.
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 8f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        var holeCenter = new Vector2(0f, 0f);
+        var playerPos = new Vector3(-4f, 0f, -4f);
+        var clockMs = 10_000L;
+
+        void PumpIdleUntilSteady()
+        {
+            for (var i = 0; i < 80; i++)
+            {
+                clockMs += 50L;
+                var frame = BuildFrame(clockMs, playerPos);
+                rig.Sampler.UpdateFrame(in frame, in arena, playerPos, clockMs / 1000f, "t07zurvan", null, false, false);
+                if (rig.Grid.HasCompletedInitialScan && rig.Sampler.LastFrameStats.RaysIssued == 0)
+                    return;
+            }
+            Assert.Fail("Sampler did not reach steady zero-ray state within timeout.");
+        }
+
+        PumpIdleUntilSteady();
+        Assert.Equal(DynamicFloorCellState.Walkable, rig.Grid.GetCellState(holeCenter));
+
+        // Trigger one isolated EAnim from idle state and pump until steady state to measure one full rescan wave's ray cost.
+        clockMs += 1_000L; // well past initial scan / any prior cooldown
+        var tIsoMs = clockMs;
+        var isolatedAnim = new CombatEvent(CombatEventKind.EventObjectAnimation, 0x4000_0001UL, 0x00010002u, tIsoMs, 0, 101UL);
+        var isoFrame = BuildFrame(tIsoMs, playerPos, events: [isolatedAnim]);
+        rig.Collision.ResetStats();
+        rig.Sampler.UpdateFrame(in isoFrame, in arena, playerPos, tIsoMs / 1000f, "t07zurvan", null, false, false);
+        for (var i = 0; i < 80 && rig.Sampler.LastFrameStats.RaysIssued > 0; i++)
+        {
+            clockMs += 50L;
+            var frame = BuildFrame(clockMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, clockMs / 1000f, "t07zurvan", null, false, false);
+        }
+        var fullWaveRays = rig.Collision.RaycastCount;
+        Assert.True(fullWaveRays > 0);
+
+        // Now scanner is idle (_waveInProgress == false), but cooldown from tIso is still active (~0.75s from tIso).
+        // Open a physical hole and send decorative EAnim every 50ms strictly inside the remaining cooldown window.
+        rig.Collision.AddHoleRect(holeCenter, halfW: 1.5f, halfH: 1.5f);
+        rig.Collision.ResetStats();
+        var cooldownEndMs = tIsoMs + 750L;
+        var eventsSent = 0;
+        while (clockMs + 50L < cooldownEndMs)
+        {
+            clockMs += 50L;
+            var ev = new CombatEvent(CombatEventKind.EventObjectAnimation, 0x4000_0001UL, 0x00010010u + (uint)eventsSent, clockMs, 0, (ulong)(200 + eventsSent));
+            var frame = BuildFrame(clockMs, playerPos, events: [ev]);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, clockMs / 1000f, "t07zurvan", null, false, false);
+            eventsSent++;
+        }
+        var stormRays = rig.Collision.RaycastCount;
+
+        // Buggy same-frame _pendingResampleAfterWave bypass issues at least one near-full wave per 50ms event (~many multiples of fullWaveRays).
+        Assert.True(eventsSent >= 5, $"Expected multiple in-cooldown events, got {eventsSent}.");
+        Assert.True(stormRays < fullWaveRays,
+            $"Expected cooldown to suppress same-frame rescan bypass during {eventsSent} EAnim storm, got {stormRays} rays vs fullWaveRays={fullWaveRays}.");
+
+        // Once events stop and the coalesced delayed-verify deadline passes, hole must become Blocked via throttled rescan.
+        var sawBlocked = false;
+        for (var i = 0; i < 40; i++)
+        {
+            clockMs += 50L;
+            var frame = BuildFrame(clockMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, clockMs / 1000f, "t07zurvan", null, false, false);
+            if (rig.Grid.GetCellState(holeCenter) == DynamicFloorCellState.Blocked)
+            {
+                sawBlocked = true;
+                break;
+            }
+        }
+        Assert.True(sawBlocked, "Coalesced delayed resample after cooldown must eventually rescan and mark collapsed hole Blocked.");
+        Assert.Equal(DynamicFloorCellState.Blocked, rig.Grid.GetCellState(holeCenter));
+        Assert.False(rig.Grid.ContainsReachableWalkable(holeCenter, isArenaUnbounded: false));
+
+        PumpIdleUntilSteady();
+    }
+
+    [Fact]
     public void SteadyState_IssuesZeroRays_AndPerFrameBudgetIsEnforced()
     {
         using var rig = new TestRig();

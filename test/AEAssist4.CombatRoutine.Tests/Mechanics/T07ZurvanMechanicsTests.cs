@@ -612,8 +612,8 @@ public sealed class T07ZurvanMechanicsTests
                 MakeEventObj(0x6000_0004UL, 2007719u, new Vector2(8.7f, 5f))    // FireTower (South Star)
             };
 
-            // 1. Ice sigil (1144): player stuck at real log spot (-3.05, 4.21) must be guided to IceTower (-8.7, 5).
-            var iceStatuses = new[] { new StatusSnapshot(SelfPlayerId, 1144u, null, 20_000L, 1) };
+            // 1. Ice sigil (1144) with 14s remaining (matches real ~14s star window): goal deadline uses RemainingSec, not fixed +3s.
+            var iceStatuses = new[] { new StatusSnapshot(SelfPlayerId, 1144u, null, 14_000L, 1) };
             var nowSec = Step(module, tracker, sink, 250_000L, ref frameIdx, new Vector2(-3.05f, 4.21f), new Vector2(5f, 0f), entities, Array.Empty<CombatEvent>(), iceStatuses);
             Assert.True(sink.HasGoal);
             Assert.True(sink.GoalIsMandatory);
@@ -621,6 +621,8 @@ public sealed class T07ZurvanMechanicsTests
             Assert.Equal(-8.7f, sink.Goal.TargetPosition.X, 2);
             Assert.Equal(5f, sink.Goal.TargetPosition.Y, 2);
             Assert.InRange(sink.Goal.MaxRangeYalms, 0.5f, 1.9f);
+            Assert.InRange(sink.GoalDeadlineSec, nowSec + 13.8f, nowSec + 14.2f);
+            Assert.InRange(sink.Goal.DeadlineSec, nowSec + 13.8f, nowSec + 14.2f);
 
             var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f));
             var playerState = new SolverPlayerState { Position = new Vector2(-3.05f, 4.21f), MoveSpeedYalmsPerSec = 6.0f };
@@ -632,16 +634,65 @@ public sealed class T07ZurvanMechanicsTests
             Assert.True(Vector2.Distance(res.TargetPoint, new Vector2(-8.7f, 5f)) <= sink.Goal.MaxRangeYalms + 0.25f,
                 $"Expected solver target to reach IceTower circle, got ({res.TargetPoint.X:F2},{res.TargetPoint.Y:F2}).");
 
-            // 2. Fire sigil (1143): player near east fire star picks nearest FireTower (8.7, 5) instead of (0, -10).
-            var fireStatuses = new[] { new StatusSnapshot(SelfPlayerId, 1143u, null, 20_000L, 1) };
-            Step(module, tracker, sink, 251_000L, ref frameIdx, new Vector2(7f, 5.5f), new Vector2(5f, 0f), entities, Array.Empty<CombatEvent>(), fireStatuses);
+            // 2. Fire sigil (1143) with invalid/zero RemainingSec: picks nearest FireTower (8.7, 5) and falls back to GoalHorizonSec (+3s).
+            var fireStatuses = new[] { new StatusSnapshot(SelfPlayerId, 1143u, null, 0L, 1) };
+            nowSec = Step(module, tracker, sink, 251_000L, ref frameIdx, new Vector2(7f, 5.5f), new Vector2(5f, 0f), entities, Array.Empty<CombatEvent>(), fireStatuses);
             Assert.True(sink.HasGoal);
             Assert.Equal(8.7f, sink.Goal.TargetPosition.X, 2);
             Assert.Equal(5f, sink.Goal.TargetPosition.Y, 2);
+            Assert.InRange(sink.GoalDeadlineSec, nowSec + 2.9f, nowSec + 3.1f);
 
             // 3. Status cleansed (279.30s in real log): goal must disappear immediately.
             Step(module, tracker, sink, 252_000L, ref frameIdx, new Vector2(8.2f, 5.2f), new Vector2(5f, 0f), entities, Array.Empty<CombatEvent>(), Array.Empty<StatusSnapshot>());
             Assert.False(sink.HasGoal);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void Platforms_WCollapseWithoutCrackOrDirectAidPurge_DisableP1Cleave_AndResetRestores()
+    {
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            ulong seq = 1UL;
+
+            var entities = new[]
+            {
+                MakeNpc(BossEntityId, OidZurvan, Vector2.Zero, currentTargetObjectId: Ally1Id),
+                MakeEventObj(PlatformWEntityId, 2007692u, new Vector2(14.97f, -2.525f))
+            };
+
+            // A. Platform W collapses directly without a preceding crack EAnim: P1 Metal Cutter must still be disabled.
+            Step(module, tracker, sink, 10_000L, ref frameIdx, new Vector2(-1.2f, -10.6f), new Vector2(5.8f, 2.3f), entities, Array.Empty<CombatEvent>());
+            Assert.Equal(1, CountHazardsForAction(sink, AidMetalCutter));
+
+            Step(module, tracker, sink, 11_000L, ref frameIdx, new Vector2(-1.2f, -10.6f), new Vector2(5.8f, 2.3f), entities,
+                [new CombatEvent(CombatEventKind.EventObjectAnimation, PlatformWEntityId, 0x00100020u, 11_000L, 0, seq++)]);
+            Assert.Equal(0, CountHazardsForAction(sink, AidMetalCutter));
+            Assert.Equal(1, CountHazardsForAction(sink, AidPurge));
+
+            module.ResetRun();
+            Step(module, tracker, sink, 12_000L, ref frameIdx, new Vector2(-1.2f, -10.6f), new Vector2(5.8f, 2.3f), entities, Array.Empty<CombatEvent>());
+            Assert.Equal(1, CountHazardsForAction(sink, AidMetalCutter));
+            Assert.Equal(0, CountHazardsForAction(sink, AidPurge));
+
+            // B. Phase-skip / packet-loss transition straight to AidPurge (7712) ActionEffect (castSec=0 -> OnEventCast): disables P1 cleave.
+            var purgeNowSec = Step(module, tracker, sink, 13_000L, ref frameIdx, new Vector2(-1.2f, -10.6f), new Vector2(5.8f, 2.3f), entities,
+                [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidPurge, 13_000L, 0, seq++) { TargetObjectId = Ally1Id }]);
+            Assert.True(purgeNowSec > 0f);
+            Assert.Equal(0, CountHazardsForAction(sink, AidMetalCutter));
+
+            module.ResetRun();
+            Step(module, tracker, sink, 14_000L, ref frameIdx, new Vector2(-1.2f, -10.6f), new Vector2(5.8f, 2.3f), entities, Array.Empty<CombatEvent>());
+            Assert.Equal(1, CountHazardsForAction(sink, AidMetalCutter));
         }
         finally
         {

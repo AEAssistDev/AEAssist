@@ -12,13 +12,6 @@ public sealed class Cleave : EncounterComponent
     /// <summary>自动攻击常驻顺劈的虚拟持续视界（秒）；与 Voidzone 对齐，防止 SIPP/Aftermath 误判顺劈将在短时内消失而原地等待。</summary>
     internal const float PersistentCleaveDurationSec = 3600f;
 
-    /// <summary>
-    /// 常驻顺劈相对当前时刻的启动提前量（秒）：须大于默认 <c>SnapshotCushionSec</c>（0.45s），并为玩家从宽扇形内部走出留出可达时间，
-    /// 避免静态追踪扇形恒满足 threatSec &lt;= now + SnapshotCushionSec 而误判 alreadyMissedSnapshot（触发 Unavoidable/NoSolution 与生存疾跑）。
-    /// 2.5s 短于常见无读条顺劈间隔（4~6s），同时足以让位于顺劈中段附近的非主目标在快照缓冲窗前步行脱出。
-    /// </summary>
-    public const float PersistentCleaveLeadSec = 2.5f;
-
     private struct CasterEntry
     {
         public ulong CasterId;
@@ -154,8 +147,9 @@ public sealed class Cleave : EncounterComponent
         }
 
         // 自动攻击顺劈模式：遍历匹配 OID（或主 Boss）且有仇恨目标、满足咏唱门控的存活敌对单位。
-        // StartSec 采用滚动小提前量而非 nowSec：避免静态追踪扇形恒满足 threatSec <= now + SnapshotCushionSec 而误判快照已结算。
-        var persistentStartSec = world.NowSec + PersistentCleaveLeadSec;
+        // StartSec 遵循持续障碍约定取 nowSec（SIPP/路径段/实时护栏/Wave 0 全程按实时顺劈避障，绝不横穿）；
+        // IsContinuousAvoidance 标记仅向求解器说明其无单次离散快照死线，避免 alreadyMissedSnapshot 误判与炮台站桩。
+        var persistentStartSec = world.NowSec;
         var persistentEndSec = persistentStartSec + PersistentCleaveDurationSec;
         var emittedAny = false;
         if (_enemyOids.Length > 0)
@@ -201,12 +195,15 @@ public sealed class Cleave : EncounterComponent
         if (targetId != world.Player.EntityId)
         {
             var id = (ActionId != 0u ? ActionId : 6100u) ^ unchecked((uint)boss.EntityId);
-            sink.SubmitHazard(Shape switch
+            var spec = Shape switch
             {
                 HazardShape.Rect => HazardSpec.Rect(origin, facing, Param1, Param2, startSec, endSec, ownerEntityId: boss.EntityId, id: id, actionId: ActionId),
                 HazardShape.Circle => HazardSpec.Circle(origin, Param1, startSec, endSec, ownerEntityId: boss.EntityId, id: id, actionId: ActionId),
                 _ => HazardSpec.Cone(origin, facing, Param1, Param2, startSec, endSec, ownerEntityId: boss.EntityId, id: id, actionId: ActionId)
-            });
+            };
+            if (!fromActiveCast)
+                spec = spec with { IsContinuousAvoidance = true };
+            sink.SubmitHazard(spec);
         }
         else if (fromActiveCast)
         {
