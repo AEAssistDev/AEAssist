@@ -705,6 +705,30 @@ public sealed class ManualActionTests
         Assert.Equal(2, host.Requests.Count);
     }
 
+    [Fact]
+    public void RepeatingTheQueuedOpenerGcdDoesNotCancelItsOriginalAttempt()
+    {
+        var scheduler = new CombatScheduler();
+        var harness = new HeadlessCombatHarness();
+        var host = new ManualHost();
+        using var rotation = RegisterManualOpener(scheduler, harness, true);
+        Execute(harness, scheduler, host, rotation, 300, 450);
+        var original = Assert.Single(scheduler.Attempts);
+        Assert.Equal(23u, original.ActualId);
+        Assert.True(scheduler.TryQueueManualAction(Press(23, true, original.TargetObjectId!.Value) with { PressedAtMs = 500 }));
+        Execute(harness, scheduler, host, rotation, 600, 150);
+        Assert.Equal(original.Id, Assert.Single(scheduler.Attempts).Id);
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[0].State);
+        Assert.Single(host.Requests);
+
+        harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 1, 23, 780, 1, 1, original.TargetObjectId));
+        Execute(harness, scheduler, host, rotation, 800, 2_400, cycle: 2);
+        Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        Assert.Single(host.Requests);
+    }
+
     [Theory]
     [InlineData(24u, true, false, PlanState.Completed, 0)]
     [InlineData(24u, true, true, PlanState.Active, 0)]
