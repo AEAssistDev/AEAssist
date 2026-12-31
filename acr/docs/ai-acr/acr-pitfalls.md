@@ -136,6 +136,11 @@
 - **公共原语**：`BlackMageContinuationEngine` / `IBlackMageContinuationPolicy`、`BlackMageExperiments`、`SamuraiExperiments`、`SamuraiGaugeModel.MeditateChannelStartEffect`、`BlackMageContinuationTests`、`CollaborationExperimentTests`。
 - **最小断言**：默认关闭时策略为 `off`、触发计数为 `0` 且原行为不变；开启时正例触发计数 ≥ 1 且同帧/同片段去重，负例逐项回退；手动默想不受自动保持或取消干预。
 
+#### P-27 倒计时与手动插入恢复
+- `OpenerAndManualRecoveryPolicy` 统一判断玩家或当前敌人提前进战、按延迟预读与归零出手。职业包仍选择自己的起手。自动起手中，手动动作获得确认且动作与目标一致时跳过对应步骤，冲突的手动 GCD 交回正常循环，无关能力技保留插入次数限制。
+- 武士、钐镰客、忍者与赤魔在连击快照延迟时，最多 500ms 内用本人最近确认的手动连击修正。`AwaitingFollowUp` 在触发技和状态刷新之间保护后续动作，已有消耗动作、失败或超时均结束等待。黑魔按实际技能 ID 识别手动悖论，防止重复读火。
+- 宿主从手动动作确认结算帧起算，GCD 和能力技都只在当前一个 GCD 时长内有效（按 1–3 秒限定，未知时取 2.5 秒，包含边界）。暂停或上层动作抢占不会延长这段时间。提交截止后才结算的回执、拒绝、取消和其他角色的记录均不能跳步或结束起手。临近归零的倒计时消失不重复预读。
+
 ---
 
 ## 二、ACR 横向巡检清单
