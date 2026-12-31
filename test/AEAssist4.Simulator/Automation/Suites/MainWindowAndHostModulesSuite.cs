@@ -1103,9 +1103,13 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
             var capsuleCompact = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("interface.capsule_compact"));
             capsuleCompact.ExpectChecked(initialCapsule.Compact);
+            if (initialCapsule.Compact)
+                CheckCompactItemSettings(session, initialCapsule.CompactItems);
             capsuleCompact.Click();
             Require((session.Configuration.StatusCapsule?.Compact ?? false) == !initialCapsule.Compact,
                 "StatusCapsule.Compact did not flip");
+            if (!initialCapsule.Compact)
+                CheckCompactItemSettings(session, initialCapsule.CompactItems);
             capsuleCompact.Click();
             Require((session.Configuration.StatusCapsule?.Compact ?? false) == initialCapsule.Compact,
                 "StatusCapsule.Compact did not restore");
@@ -2341,6 +2345,30 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
     private static UiLocator VisibilityCombo(UiTestSession session, string id)
         => session.Locate(MainWin, UiWidgetRole.Combo, idContains: $"##sr-cb-interface.visibility_{id}");
+
+    private static void CheckCompactItemSettings(UiTestSession session, CompactCapsuleItems original)
+    {
+        session.Input.MoveMouse(new Vector2(1400f, 880f));
+        session.StepFrame(20);
+        session.CaptureWindow(MainWin, "06a_capsule_compact_items.png");
+        CheckItem("interface.capsule_compact_status", CompactCapsuleItems.StatusText);
+        CheckItem("interface.capsule_compact_acr", CompactCapsuleItems.AcrName);
+        CheckItem("interface.capsule_compact_toggle", CompactCapsuleItems.Toggle);
+        CheckItem("combat.state_stop", CompactCapsuleItems.Stop);
+        CheckItem("combat.proactive_attack", CompactCapsuleItems.ProactiveAttack);
+        CheckItem("combat.capsule_quick", CompactCapsuleItems.Quick);
+        CheckItem("combat.capsule_all_settings", CompactCapsuleItems.Settings);
+
+        void CheckItem(string key, CompactCapsuleItems item)
+        {
+            var checkbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc(key));
+            checkbox.ExpectChecked((original & item) != 0);
+            checkbox.Click();
+            Require(session.Configuration.StatusCapsule?.CompactItems == (original ^ item), $"Compact item {item} changed the wrong setting");
+            checkbox.Click();
+            Require(session.Configuration.StatusCapsule?.CompactItems == original, $"Compact item {item} did not restore");
+        }
+    }
 
     private static void CheckOverlayVisibility(UiTestSession session)
     {

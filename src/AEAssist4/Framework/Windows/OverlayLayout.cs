@@ -75,8 +75,15 @@ public sealed record OverlayLayout(
     /// <summary>状态胶囊是否显示（默认 true）。</summary>
     public bool CapsuleVisible { get; init; } = OverlayLayoutLimits.DefaultCapsuleVisible;
 
-    /// <summary>状态胶囊是否收成精简模式：只留状态、暂停 / 继续、停止（默认 false）。</summary>
+    /// <summary>状态胶囊是否收成精简模式（默认 false）。</summary>
     public bool CapsuleCompact { get; init; }
+
+    /// <summary>精简模式显示的内容，所有职业共用。</summary>
+    public CompactCapsuleItems CapsuleCompactItems { get; init; } = CompactCapsuleItems.Default;
+
+    internal CompactCapsuleItems VisibleCapsuleItems => CapsuleCompact
+        ? StatusCapsuleSettings.NormalizeCompactItems(CapsuleCompactItems)
+        : CompactCapsuleItems.All;
 
     /// <summary>精简模式是否同步隐藏其他战斗浮层（热键、开关与独立弹出面板），只保留状态胶囊（默认 false）。</summary>
     public bool CapsuleCompactHidesOverlays { get; init; }

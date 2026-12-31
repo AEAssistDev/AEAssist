@@ -530,7 +530,14 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(46f, second.OverlayLayout.Panes[0].Y);
 
         var moved = OverlayLayoutEdit.SetCapsulePosition(second.OverlayLayout, 310, 85);
-        Assert.True(second.ApplyOverlayLayout(moved with { CapsuleVisible = false, CapsuleCompact = true, CapsuleCompactHidesOverlays = true, CapsuleActivityVisible = false }));
+        Assert.True(second.ApplyOverlayLayout(moved with
+        {
+            CapsuleVisible = false,
+            CapsuleCompact = true,
+            CapsuleCompactItems = CompactCapsuleItems.None,
+            CapsuleCompactHidesOverlays = true,
+            CapsuleActivityVisible = false,
+        }));
         service.SetCurrent(null);
         service.SetCurrent(first);
         Assert.Equal(1004f, first.OverlayLayout.Panes[0].X);
@@ -538,6 +545,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(85f, first.OverlayLayout.CapsuleY);
         Assert.False(first.OverlayLayout.CapsuleVisible);
         Assert.True(first.OverlayLayout.CapsuleCompact);
+        Assert.Equal(CompactCapsuleItems.None, first.OverlayLayout.VisibleCapsuleItems);
         Assert.True(first.OverlayLayout.CapsuleCompactHidesOverlays);
         Assert.False(first.OverlayLayout.CapsuleActivityVisible);
 
@@ -546,6 +554,7 @@ public sealed class OverlayLayoutSessionTests
         service.FlushCapsuleSettings();
         var saved = Assert.IsType<Configuration>(new MockPluginInterface(null!, configDir.Path).GetPluginConfig());
         Assert.True(saved.StatusCapsule?.CompactHidesOverlays);
+        Assert.Equal(CompactCapsuleItems.None, saved.StatusCapsule?.CompactItems);
         Assert.False(saved.StatusCapsule?.ActivityCapsuleVisible);
         using var restarted = new RotationUiService(saved.Normalize());
         await using var reopened = restarted.CreateSession(Identity, PackageSessionKey.Create("reopen"), firstDir.Path, Definition(), new HashSet<string>());
@@ -557,6 +566,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(85f, restored.CapsuleY);
         Assert.False(restored.CapsuleVisible);
         Assert.True(restored.CapsuleCompact);
+        Assert.Equal(CompactCapsuleItems.None, restored.VisibleCapsuleItems);
         Assert.True(restored.CapsuleCompactHidesOverlays);
         Assert.False(restored.CapsuleActivityVisible);
     }
