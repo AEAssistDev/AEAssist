@@ -354,7 +354,7 @@
         "y": -94,
         "z": -60.94
       },
-      "transitionMinDisplacementYalms": 12,
+      "transitionMinDisplacementYalms": 50,
       "transitionTimeoutSec": 20
     },
     {
