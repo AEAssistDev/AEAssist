@@ -842,6 +842,14 @@ public sealed class DynamicFloorSampler
                 entry = new TerrainMapEffectEntry(ev.ActionId, ev.AuxiliaryValue, low, high);
                 hasTerrainDirectorUpdate = true;
             }
+            else if (ev.Kind is CombatEventKind.EventObjectAnimation or CombatEventKind.EventObjectState)
+            {
+                // 地板塌落/修复常通过 EventObj 的 EAnim/EState 切换碰撞体而不发 MapEffect（如祖尔宛外圈平台塌洞）；
+                // 触发物理重扫与延迟二次校验，但沿用 MapEffect 冷却与波次合并防高频装饰动画刷爆预算。
+                var low = (ushort)(ev.ActionId & 0xFFFFu);
+                var high = (ushort)((ev.ActionId >> 16) & 0xFFFFu);
+                entry = new TerrainMapEffectEntry(low, ev.ActionId, high, low);
+            }
             else
             {
                 continue;

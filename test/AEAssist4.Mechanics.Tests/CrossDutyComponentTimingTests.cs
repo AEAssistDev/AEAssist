@@ -203,7 +203,7 @@ public sealed class CrossDutyComponentTimingTests
         Assert.Equal(Ally1Id, baitHz.OwnerEntityId);
         Assert.InRange(baitHz.StartSec, 14.64f, 14.66f);
 
-        // 3. Cleave uses snapshot StartSec during active cast, and immediate StartSec=nowSec for continuous (!ActiveOnlyDuringCast) cleave.
+        // 3. Cleave uses snapshot StartSec during active cast, and a non-missed-snapshot rolling lead StartSec for continuous cleave.
         sink.Clear();
         var castCleave = new Cleave(module, actionId: 5002u, HazardShape.Cone, 15f, 0.785f, activeOnlyDuringCast: true);
         castCleave.OnCastStarted(in boss, new ActorCastInfo { ActionId = 5002u, EndSec = 15.0f }, nowSec: 10.0f);
@@ -213,7 +213,7 @@ public sealed class CrossDutyComponentTimingTests
         sink.Clear();
         var continuousCleave = new Cleave(module, actionId: 5003u, HazardShape.Cone, 15f, 0.785f, activeOnlyDuringCast: false);
         continuousCleave.Emit(BuildWorld(module, 10.5f, self, party, [boss], boss), sink);
-        Assert.Equal(10.5f, Assert.Single(sink.Hazards).StartSec, precision: 2);
+        Assert.Equal(10.5f + Cleave.PersistentCleaveLeadSec, Assert.Single(sink.Hazards).StartSec, precision: 2);
 
         // 4. Protean uses DeterministicStatic and snapshot StartSec.
         sink.Clear();

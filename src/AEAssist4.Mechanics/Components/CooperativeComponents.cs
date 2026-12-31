@@ -12,6 +12,13 @@ public sealed class Cleave : EncounterComponent
     /// <summary>自动攻击常驻顺劈的虚拟持续视界（秒）；与 Voidzone 对齐，防止 SIPP/Aftermath 误判顺劈将在短时内消失而原地等待。</summary>
     internal const float PersistentCleaveDurationSec = 3600f;
 
+    /// <summary>
+    /// 常驻顺劈相对当前时刻的启动提前量（秒）：须大于默认 <c>SnapshotCushionSec</c>（0.45s），并为玩家从宽扇形内部走出留出可达时间，
+    /// 避免静态追踪扇形恒满足 threatSec &lt;= now + SnapshotCushionSec 而误判 alreadyMissedSnapshot（触发 Unavoidable/NoSolution 与生存疾跑）。
+    /// 2.5s 短于常见无读条顺劈间隔（4~6s），同时足以让位于顺劈中段附近的非主目标在快照缓冲窗前步行脱出。
+    /// </summary>
+    public const float PersistentCleaveLeadSec = 2.5f;
+
     private struct CasterEntry
     {
         public ulong CasterId;
@@ -62,11 +69,15 @@ public sealed class Cleave : EncounterComponent
     /// <summary>当前活跃施法者数量。</summary>
     public int ActiveCasterCount => _casterCount;
 
+    /// <summary>是否启用顺劈发射；默认 true，副本脚本可在已知无顺劈的机制窗口临时关闭（Reset 时恢复为 true）。</summary>
+    public bool Enabled { get; set; } = true;
+
     /// <inheritdoc />
     public override void Reset()
     {
         Array.Clear(_casters, 0, _casterCount);
         _casterCount = 0;
+        Enabled = true;
     }
 
     /// <inheritdoc />
@@ -127,6 +138,9 @@ public sealed class Cleave : EncounterComponent
     /// <inheritdoc />
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
+        if (!Enabled)
+            return;
+
         if (ActiveOnlyDuringCast)
         {
             for (var i = 0; i < _casterCount; i++)
@@ -140,6 +154,9 @@ public sealed class Cleave : EncounterComponent
         }
 
         // 自动攻击顺劈模式：遍历匹配 OID（或主 Boss）且有仇恨目标、满足咏唱门控的存活敌对单位。
+        // StartSec 采用滚动小提前量而非 nowSec：避免静态追踪扇形恒满足 threatSec <= now + SnapshotCushionSec 而误判快照已结算。
+        var persistentStartSec = world.NowSec + PersistentCleaveLeadSec;
+        var persistentEndSec = persistentStartSec + PersistentCleaveDurationSec;
         var emittedAny = false;
         if (_enemyOids.Length > 0)
         {
@@ -151,7 +168,7 @@ public sealed class Cleave : EncounterComponent
                     continue;
                 if (!ActiveWhileCasting && actor.IsCasting)
                     continue;
-                EmitForBoss(in world, sink, in actor, world.NowSec, world.NowSec + PersistentCleaveDurationSec, fromActiveCast: false);
+                EmitForBoss(in world, sink, in actor, persistentStartSec, persistentEndSec, fromActiveCast: false);
                 matched++;
                 emittedAny = true;
             }
@@ -162,7 +179,7 @@ public sealed class Cleave : EncounterComponent
             && (ActiveWhileCasting || !world.PrimaryBoss.IsCasting))
         {
             var primary = world.PrimaryBoss;
-            EmitForBoss(in world, sink, in primary, world.NowSec, world.NowSec + PersistentCleaveDurationSec, fromActiveCast: false);
+            EmitForBoss(in world, sink, in primary, persistentStartSec, persistentEndSec, fromActiveCast: false);
             emittedAny = true;
         }
 

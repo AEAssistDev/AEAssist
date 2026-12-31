@@ -138,6 +138,12 @@
 - **易踩陷阱**：只修单副本或仅调大 `AftermathMaxWaitSec` 无法根治，须把所有无明确结算时刻的常驻/持久危险统一对齐 `Voidzone` 长期视界（`3600f`）。
 - **核查不变量**：常驻无读条顺劈（`Cleave.PersistentCleaveDurationSec`）与持久破洞降级危险（`TileGridMapEffectComponent.PersistentBrokenTileDurationSec`）统一使用 `nowSec + 3600f`（有读条顺劈与有限警告格保持真实 `EndSec`）；同时近战超距回归须采用进出双阈值迟滞内收（并在活跃近身危险阻挡内收点时安全解除锁存），避免回归后卡在 `2.83~2.92y` 外缘。见 `Issue399MeleeCleaveReEngageRegressionTests`。
 
+### 1.24 EventObj EAnim/EState 驱动塌板不触发 `DynamicFloorSampler` 重扫与扇形塌区缺失
+- **现象特征**：场地外圈扇区/砖块先裂纹预警再塌成空洞（脚本仅声明静态外圈边界，未建模塌板扇区），玩家在塌洞发生数秒乃至十几秒后躲地面圈时被求解器引导走进已塌空洞坠落即死；或站上尚在 5s 裂纹预警期、即将掉落的砖块被困坠落。
+- **日志信号**：塌板前后只有 `enc.event` 的 `EventObjectAnimation`（`actionId` 为 `(p1<<16)|p2` 打包值，注意高 16 位 `param1`、低 16 位 `param2`）与场地重置期的 `EventObjectState`，长时间无任何 `MapEffect`/`LegacyMapEffect`；`trust.terrain.diff` 直到很久后首次 MapEffect 才出现，且只报 `restoredCells`；玩家坠亡表现为一帧满血直接 `hp=0`（无任何伤害 `ActionEffect` 命中），死后坐标按恒定水平速度继续漂移数秒才瞬移回出生点。
+- **易踩陷阱**：把塌板 EventObj 的 `PosXZ` 当成塌洞圆心发小圆毒池——EventObj 常只是控制器/挂点（位置与真实塌区可能相差十几米甚至反象限），真实塌区几何须以 BMR 对应模块（如 `P1Platforms` 的原点扇形 `AOEShapeCone(20, 45°)` + 固定 `dir` 朝向）或全体队友在预警期的实际避让方位核对；把 EventObj 名称里的 E/N/W 直接对应到世界坐标东/北/西（方向以 `dir` 与实测为准）。
+- **核查不变量**：`DynamicFloorSampler.CollectMapEffects` 除 MapEffect 与白名单 `DirectorUpdate` 外，还必须响应 `EventObjectAnimation`/`EventObjectState`（走 MapEffect 冷却与 0.25s 延迟二次校验合并通道，控制重扫频率）。脚本按 BMR 扇形几何同时建模：裂纹预警发延迟快照扇形危险（`StartSec = max(now, warnUntil - 0.35f)`，`EndSec = warnUntil`），塌落事件到达（或预警超时未收到塌落包兜底晋升）转 `nowSec` 起、`+3600s` 视界、带 `BlocksKnockbackTransit` 的持久破洞危险；持久破洞 ID 采用 `0x71000000..0x7100001F` 降级地砖 Voidzone 段可同时豁免 `ArenaPhysicsValidator` 的 `script_walkable_but_floor_missing` 告警。生命周期恢复 `OnActorEState` 或 `Reset` 时同步清除，并与平台阶段停用旧顺劈联动。见 `T07ZurvanMechanicsTests`、`DynamicTerrainIntegrationTests`。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层
@@ -206,6 +212,12 @@
 - **日志信号**：`trust.move.plan` 首帧目标点朝向与强制八方槽位方向相反（顺着中心黄圈集群外法线弹出），随后走大弧线；对应地面圈 `StartSec - SnapshotCushionSec > nowSec` 尚未激活，且脚下位置被其他偏移黄圈覆盖。
 - **易踩陷阱**：若在 `AnalyticRefiner.IsSegmentClear` 对所有 `delayedOccupiedMask`（含尚未进入快照缓冲窗的静态未来 AoE）从 `t = 0` 起强检单调远离，会比「起点在圈外、激活前直穿」更严苛；同时脚本对延迟地面圈若把 `StartSec` 过早提前（如 `endSec - 1.10s`），也会叠加提前封死直穿走廊。
 - **核查不变量**：`AnalyticRefiner.IsSegmentClear` 仅对滑步、动态移动/旋转危险以及已进入快照缓冲窗（`evalSec >= h.StartSec - cfg.SnapshotCushionSec`）的静态延迟危险施加单调远离，激活缓冲窗前允许步行先穿出集群，同时保持 `h.StartSec` 精确插值点与 `[activeStart, EndSec]` 全程安全脱出不变量。见 `DelayedHazardPreActiveCrossingRegressionTests`。
+
+### 2.12 无读条常驻追踪顺劈 `StartSec=nowSec` 误触 `alreadyMissedSnapshot`（Unavoidable/生存疾跑/紧急目标乱跳）
+- **现象特征**：非主目标在开场或站位微调时进入/擦进常驻追踪顺劈扇形，求解器立即给出 `Unavoidable`，触发 `survival` 疾跑请求、`EmergencyBreak` 运动约束与 `NoSolution` 提示，紧急逃生目标点在 Boss 两侧大幅跳变（甚至落在 Boss 圆心侧），用户体感“顺劈不躲/乱跳”。
+- **日志信号**：`trust.move.plan` 在顺劈追踪帧出现 `kind=Unavoidable, urgency=10, topHazardActionId=<常驻Cleave>`（常伴 `owner=UserManualOverride`），随后玩家停下位于扇形外沿外时立即回落 `L0Stay`；`trust.sprint.plan` 出现针对顺劈的 `reason=survival` 疾跑请求。
+- **易踩陷阱**：把提前量改成仅略大于默认 `SnapshotCushionSec`（如 1.6s，对 0.45s 缓冲只剩约 1.15s 窗前时间）——玩家离宽扇形边有 ~10y 时步行需 ~1.7s，仍来不及在快照缓冲窗前脱出，求解器依然回退 `Unavoidable`。也不宜把顺劈 `StartSec` 拉得太远导致求解器认为死线宽裕而原地拖延。
+- **核查不变量**：常驻非读条顺劈（`Cleave` `activeOnlyDuringCast: false`）的 `StartSec` 使用滚动提前量（`Cleave.PersistentCleaveLeadSec = 2.5s`，`EndSec = StartSec + 3600s`）：既大于 `SnapshotCushionSec` 避开 `alreadyMissedSnapshot` 分支，又留出足够窗前步行时间让 `AnalyticRefiner.clearsBeforeActiveWindow` 放行直线脱出路径，玩家仍立即以普通 `L0Analytic`/`MovePermittedNow` 走出扇形；有读条顺劈（`activeOnlyDuringCast: true`）维持 `castEndSec - 0.35s` 快照语义不变。同时脚本须按 BMR 机制时序在已知不再释放顺劈的窗口关闭对应 `Cleave`（通过 `CleaveComponent.Enabled`），避免残留常驻扇形干扰并发 AoE 躲圈。见 `Issue432PersistentCleaveLeadTests`。
 
 ---
 

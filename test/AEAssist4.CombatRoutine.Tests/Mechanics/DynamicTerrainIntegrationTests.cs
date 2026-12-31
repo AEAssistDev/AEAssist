@@ -400,6 +400,64 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void DynamicFloorSampler_EAnimCollapseAndEStateRestore_ResampleFloorWithoutMapEffect()
+    {
+        // Issue #432: Zurvan outer platforms crack/drop via EventObjectAnimation and reset via EventObjectState (no MapEffect);
+        // physical floor grid must rescan on those events instead of keeping collapsed holes marked Walkable.
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        var holeCenter = new Vector2(0f, -12f);
+        var playerPos = new Vector3(3f, 0f, -5f);
+
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "t07zurvan", null, false, false);
+            if (rig.Grid.HasCompletedInitialScan)
+                break;
+        }
+        Assert.Equal(DynamicFloorCellState.Walkable, rig.Grid.GetCellState(holeCenter));
+
+        // Physical floor drops on collapse EAnim; sampler must observe Blocked cells and loss of reachability.
+        rig.Collision.AddHoleRect(holeCenter, halfW: 4.5f, halfH: 4.5f);
+        var collapseAnim = new CombatEvent(
+            CombatEventKind.EventObjectAnimation,
+            0x4000_0001UL,
+            0x00100020u,
+            rig.Clock.ElapsedMs + 50L,
+            0,
+            900UL);
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos, events: i == 0 ? [collapseAnim] : null);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "t07zurvan", null, false, false);
+        }
+        Assert.Equal(DynamicFloorCellState.Blocked, rig.Grid.GetCellState(holeCenter));
+        Assert.False(rig.Grid.ContainsReachableWalkable(holeCenter, isArenaUnbounded: false));
+
+        // Floor is restored on EState (no MapEffect either); grid must recover Walkable + reachable state.
+        rig.Collision.ClearHoles();
+        var restoreState = new CombatEvent(
+            CombatEventKind.EventObjectState,
+            0x4000_0001UL,
+            16u,
+            rig.Clock.ElapsedMs + 50L,
+            0,
+            901UL);
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos, events: i == 0 ? [restoreState] : null);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "t07zurvan", null, false, false);
+        }
+        Assert.Equal(DynamicFloorCellState.Walkable, rig.Grid.GetCellState(holeCenter));
+        Assert.True(rig.Grid.ContainsReachableWalkable(holeCenter, isArenaUnbounded: false));
+    }
+
+    [Fact]
     public void SteadyState_IssuesZeroRays_AndPerFrameBudgetIsEnforced()
     {
         using var rig = new TestRig();
