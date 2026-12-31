@@ -178,7 +178,7 @@ public sealed class CollaborationRollbackAcrTests
         }
     }
 
-    private static CombatFrame BuildFrame(
+    internal static CombatFrame BuildFrame(
         FrozenRotation frozen,
         JobId job,
         Action<HeadlessCombatHarness>? configure = null,
@@ -249,13 +249,18 @@ public sealed class CollaborationRollbackAcrTests
 
     private static FrozenRotation LoadFrozen(string folder)
     {
+        var package = LoadPackage(folder);
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    internal static IRoutinePackage LoadPackage(string folder)
+    {
         var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder, folder + ".dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes()
             .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
-        return package.CreateRotation(info.RotationId).Freeze();
+        return (IRoutinePackage)Activator.CreateInstance(packageType)!;
     }
 }

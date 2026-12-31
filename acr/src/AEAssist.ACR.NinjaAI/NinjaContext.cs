@@ -118,7 +118,7 @@ internal readonly ref struct NinjaGcdContext(
         && KunaiCd == 0
         && (ShadowWalker > 0 || NinjaPolicy.HasStatus(Frame, HideStatus))
         && WithinMeleeRange;
-    public uint Combo => Frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+    public uint Combo => NinjaPolicy.CurrentCombo(Frame);
 
     public bool AutoDamageDashEnabled =>
         SettingQuery.ReadBoolOrDefault(Context, NinjaSettings.AutoDamageDash, true);

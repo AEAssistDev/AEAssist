@@ -195,6 +195,44 @@ public sealed class PullWindowTests
         Assert.Equal(10u, attempt.ActualId);
     }
 
+    [Fact]
+    public void EarlyPullReleasesAnUnsubmittedCountdownWithoutWaitingForTheClock()
+    {
+        var scheduler = new CombatScheduler();
+        scheduler.RegisterPlans([PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
+            .WithoutResolverFallback()
+            .WithSteps([new("precast", CountdownOffsetMs: 1_500), new("burst")])
+            .WithCallback((_, _) => PlanStepResult.Execute(Intent(10, ActionLane.Gcd)))]);
+        using var rotation = new CountdownOpenerFallbackProbeRotation(Intent(10, ActionLane.Gcd), Intent(11, ActionLane.Gcd));
+        var host = new Host();
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false), 8_000, 100);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        WithCountdownFrame(frame =>
+        {
+            var pulled = frame with { Encounter = frame.Encounter with { InCombat = true, CombatElapsedMs = 0 } };
+            scheduler.ExecuteFrame(pulled, State(200, gcd: 0), host, rotation, true, false);
+        }, 7_900, 200);
+
+        Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Fact]
+    public void CountdownVanishingInTheLastSecondReleasesTheZeroOffsetStep()
+    {
+        var scheduler = new CombatScheduler();
+        scheduler.RegisterPlans([PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
+            .WithoutResolverFallback()
+            .WithSteps([new("pull", CountdownOffsetMs: 0)])
+            .WithCallback((_, _) => PlanStepResult.Execute(Intent(10, ActionLane.Gcd)))]);
+        using var rotation = new CountdownOpenerFallbackProbeRotation(Intent(10, ActionLane.Gcd), Intent(11, ActionLane.Gcd));
+        var host = new Host();
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false), 400, 100);
+        Assert.Empty(scheduler.Attempts);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(500, gcd: 0), host, rotation, true, false), null, 500);
+        Assert.Equal(10u, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
     private sealed class CountdownOpenerFallbackProbeRotation(ActionIntent openerIntent, ActionIntent fallbackGcdIntent)
         : TestRotation(fallbackGcdIntent)
     {

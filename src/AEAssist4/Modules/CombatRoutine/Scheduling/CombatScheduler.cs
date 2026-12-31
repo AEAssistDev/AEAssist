@@ -2773,6 +2773,8 @@ public sealed class CombatScheduler
         if (LastResult.Succeeded)
         {
             NotifyCommittedAction(decision, intent, submittedActionId, hostState.NowMs);
+            if (decision.Source == DecisionSource.ManualAction || decision.PrioritySource?.IsCustomHotkey == true)
+                _plan.ActivePlan?.ManualSubmitted(LastResult.AttemptId!.Value, intent.Lane);
             if (decision.Source == DecisionSource.ManualAction)
                 _manualActions.NoteSubmitted(decision.ManualBaseActionId, submittedActionId, hostState.NowMs);
         }
@@ -3409,6 +3411,7 @@ public sealed class CombatScheduler
     private void OnAttemptTransition(int index, ActionAttemptState state, ContractErrorCode evidence)
     {
         var attempt = _attempts.Attempts[index];
+        _plan.ActivePlan?.ManualSettled(in attempt, state, _settleAtMs);
         if (attempt.Id == _pendingQueuedCastAttemptId)
         {
             ClearPendingQueuedCast();

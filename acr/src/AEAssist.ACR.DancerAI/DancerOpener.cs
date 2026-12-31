@@ -31,7 +31,7 @@ internal static class DancerOpener
     private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
     {
         if (!DancerPolicy.TryState(frame, out var level, out var gauge)
-            || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
+            || OpenerAndManualRecoveryPolicy.PullAlreadyStarted(frame))
         {
             return PlanStepResult.Complete;
         }

@@ -238,7 +238,8 @@ internal static class RedMageGcdRules
     {
         var frame = ctx.Frame;
         if (!ctx.PullWindowFallback
-            && (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown || ctx.Target.InCombat != true))
+            && (ctx.Target.InCombat != true || (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+                && !OpenerAndManualRecoveryPolicy.PullAlreadyStarted(frame))))
             return ResolverResult.NoDecision;
 
         var level = ctx.Level;

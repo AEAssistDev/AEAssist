@@ -69,6 +69,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         _plans.Clear();
         _activePlan = null;
         _activatedOpeners.Clear();
+        _countdownObserved = false;
         _closedGcdCycle = null;
         _holdActivation = null;
     }
@@ -210,6 +211,9 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
             _activePlan.Abort(PlanAbortReason.CallbackFault, frame.Header.SampledAtMs);
             return null;
         }
+        if (_activePlan.RecoverManualStep(in frame, in result, rotation.ActionCatalog))
+            return null;
+
         return result.Outcome switch
         {
             PlanStepOutcome.Wait => _activePlan.Wait(frame.Header.SampledAtMs),
