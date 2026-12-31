@@ -369,7 +369,7 @@ internal readonly ref struct PictomancerContext
         var isPrecombat = frame.Encounter.InCombat != true && !frame.IsProactiveAttack;
         if (isPrecombat)
         {
-            var isCountdown = TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown;
+            var isCountdown = OpenerAndManualRecoveryPolicy.WaitingForPull(frame);
             EntitySnapshot preTarget = default;
             ulong? preNative = null;
             var preHasTarget = !isCountdown && TryAttackTarget(frame, null, out preTarget, out preNative);

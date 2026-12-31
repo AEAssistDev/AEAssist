@@ -237,6 +237,36 @@ public sealed class PullWindowTests
         Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CountdownCancellationDuringABoundPrecastRespectsHostileCombat(bool hostile)
+    {
+        var plan = new ActivePlan(PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
+            .WithSteps([new("precast", CountdownOffsetMs: 4_000), new("burst")])
+            .WithCallback((_, _) => PlanStepResult.Wait), new ActivationId(1));
+        var frame = default(CombatFrame) with
+        {
+            Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 3_000 },
+            CurrentTarget = new CurrentTargetSnapshot(10),
+            Entities = new[] { new EntitySnapshot { ObjectId = 10, IsHostile = hostile, InCombat = true } }
+        };
+        plan.ObserveCountdown(frame with { CurrentTarget = default });
+        var attempt = new ActionAttempt(new(1, 1), 1, new("test"), ActionKind.Gcd, 23, ActionLane.Gcd,
+            10, 0, 5_000, ActionAttemptState.Confirmed);
+        plan.Bind(attempt.Id, 0);
+        var cancelled = frame with { Encounter = frame.Encounter with { CountdownRemainingMs = null } };
+        plan.ObserveCountdown(in cancelled);
+        Assert.Equal(!hostile, plan.CountdownCancelled);
+        if (!hostile)
+            return;
+        plan.Observe([attempt], 1_000);
+        plan.ObserveCountdown(cancelled with { CurrentTarget = default });
+        Assert.False(plan.CountdownCancelled);
+        Assert.Equal(PlanState.Active, plan.State);
+        Assert.Equal(1, plan.StepIndex);
+    }
+
     [Fact]
     public void CountdownVanishingInTheLastSecondReleasesTheZeroOffsetStep()
     {

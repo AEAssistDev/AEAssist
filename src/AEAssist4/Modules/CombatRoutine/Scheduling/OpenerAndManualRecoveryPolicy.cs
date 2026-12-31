@@ -67,12 +67,23 @@ internal struct OpenerAndManualRecoveryPolicy
     }
 
     // Both pending and settled receipts belong to the step that submitted them.
+    public bool HasExpectedAction => _lastPlanned.HasValue;
+
+    private bool Pending => _gcd.Pending.HasValue || _weave.Pending.HasValue;
+
+    public bool Settling(long nowMs) => Pending
+        || (_gcd.ActualId != 0 && _gcd.ConfirmedAtMs == nowMs)
+        || (_weave.ActualId != 0 && _weave.ConfirmedAtMs == nowMs);
+
     public void StepChanged() => this = default;
 
     public bool Recover(ActivePlan plan, in CombatFrame frame, in PlanStepResult result, ActionCatalog catalog)
     {
-        if (result.Outcome == PlanStepOutcome.Execute)
+        // A confirmed cooldown can change the callback's choice on this same frame.
+        var expected = _lastPlanned;
+        if (result.Outcome == PlanStepOutcome.Execute && (!Pending || !expected.HasValue))
             _lastPlanned = result.Intent;
+        expected ??= _lastPlanned;
 
         if (result.Outcome is not (PlanStepOutcome.Execute or PlanStepOutcome.Wait))
             return false;
@@ -81,7 +92,7 @@ internal struct OpenerAndManualRecoveryPolicy
         var windowMs = Math.Clamp(frame.ExecutionWindow.GcdDurationMs ?? 2_500L, 1_000L, 3_000L);
         if (_gcd.HasRecentConfirmation(now, windowMs))
         {
-            var completed = _lastPlanned is { Lane: ActionLane.Gcd } gcd && Matches(in frame, in _gcd, in gcd, catalog);
+            var completed = expected is { Lane: ActionLane.Gcd } gcd && Matches(in frame, in _gcd, in gcd, catalog);
             _gcd.ClearConfirmation();
             if (completed)
                 plan.Skip(now);
@@ -91,7 +102,7 @@ internal struct OpenerAndManualRecoveryPolicy
         }
 
         if (!_weave.HasRecentConfirmation(now, windowMs)
-            || _lastPlanned is not { Lane: ActionLane.Ogcd } weave
+            || expected is not { Lane: ActionLane.Ogcd } weave
             || !Matches(in frame, in _weave, in weave, catalog))
             return false;
 
@@ -109,7 +120,7 @@ internal struct OpenerAndManualRecoveryPolicy
 
         var target = ActionTargetResolver.DeclaredTarget(state, intent.Target);
         if (target.Kind == ActionTargetKind.Location)
-            return slot.Location == target.Location;
+            return slot.Location is { } location && Vector3.DistanceSquared(location, target.Location) <= 0.01f * 0.01f;
         if (slot.TargetId is not > 0 || slot.Location.HasValue)
             return false;
 

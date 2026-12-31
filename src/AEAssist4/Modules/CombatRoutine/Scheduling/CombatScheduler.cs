@@ -1075,6 +1075,8 @@ public sealed class CombatScheduler
         if (TrySelectUpperLayerIntent(in frame, in packageFrame, hostState, host, rotation, castGate, out var upperDecision, out var holdManualGcdLane))
         {
             _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, canAct: false, preempted: true);
+            if (upperDecision.Source == DecisionSource.ManualAction || upperDecision.PrioritySource?.IsCustomHotkey == true)
+                _plan.PrepareManualAction(in packageFrame, rotation, _callbackFrame, _epoch);
             return upperDecision;
         }
 
@@ -2773,8 +2775,9 @@ public sealed class CombatScheduler
         if (LastResult.Succeeded)
         {
             NotifyCommittedAction(decision, intent, submittedActionId, hostState.NowMs);
-            if (decision.Source == DecisionSource.ManualAction || decision.PrioritySource?.IsCustomHotkey == true)
-                _plan.ActivePlan?.ManualSubmitted(LastResult.AttemptId!.Value, intent.Lane);
+            if (LastResult.AttemptId is { } manualAttempt
+                && (decision.Source == DecisionSource.ManualAction || decision.PrioritySource?.IsCustomHotkey == true))
+                _plan.ActivePlan?.ManualSubmitted(manualAttempt, intent.Lane);
             if (decision.Source == DecisionSource.ManualAction)
                 _manualActions.NoteSubmitted(decision.ManualBaseActionId, submittedActionId, hostState.NowMs);
         }
@@ -3124,7 +3127,10 @@ public sealed class CombatScheduler
             return Fail(ContractErrorCode.WindowUnavailable, intent);
         _submittedThisFrame = true;
         if (decision.OverwriteQueuedGcd)
+        {
             _actions?.ClearActionQueue();
+            _plan.ActivePlan?.ReleaseQueuedOpenerGcd(state.NowMs);
+        }
         bool accepted;
         if (observedId is { } changedId)
         {

@@ -230,9 +230,10 @@ public static class FrameQuery
     private static bool IsActiveHistoryState(ExecutionHistoryState state)
         => state is ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed;
 
-    /// <summary>判断历史条目是否来自宿主手动热栏队列（<c>host.manual.&lt;actualId&gt;</c>）。</summary>
+    /// <summary>Recognizes host hotbar and custom hotkey submissions.</summary>
     internal static bool IsManualActionKey(ActionCatalogKey actionKey)
-        => actionKey.Value is { } value && value.StartsWith("host.manual.", StringComparison.Ordinal);
+        => actionKey.Value is { } value && (value.StartsWith("host.manual.", StringComparison.Ordinal)
+            || value.StartsWith("host.custom-hotkey.", StringComparison.Ordinal));
 
     /// <summary>
     /// 判断执行历史条目是否匹配指定目录动作键：

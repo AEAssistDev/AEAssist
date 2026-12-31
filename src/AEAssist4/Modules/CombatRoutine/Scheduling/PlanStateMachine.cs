@@ -106,7 +106,7 @@ internal sealed class ActivePlan
     public void CheckStepTimeout(in CombatFrame frame, long nowMs, bool canAct, bool preempted)
     {
         if (State != PlanState.Active) return;
-        if (preempted)
+        if (preempted || _recovery.Settling(nowMs))
         {
             _stepTickMs = nowMs;
             return;
@@ -128,8 +128,16 @@ internal sealed class ActivePlan
         CheckDeadline(nowMs);
         CheckStepTimeout(in frame, nowMs, canAct, preempted: false);
     }
-    private bool IsAutomaticOpener => _definition.Kind == PlanKind.Opener
+    public bool IsAutomaticOpener => _definition.Kind == PlanKind.Opener
         && _definition.ActivationPolicy is PlanActivationPolicy.CombatStart or PlanActivationPolicy.Countdown;
+
+    public bool HasExpectedAction => _recovery.HasExpectedAction;
+
+    public void ReleaseQueuedOpenerGcd(long nowMs)
+    {
+        if (IsAutomaticOpener && _bound.HasValue && _lastIntentLane == ActionLane.Gcd)
+            Interrupt(nowMs);
+    }
 
     public void ManualSubmitted(AttemptId attempt, ActionLane lane)
     {
@@ -178,7 +186,7 @@ internal sealed class ActivePlan
             || (_definition.ActivationPolicy != PlanActivationPolicy.Countdown && Step.CountdownOffsetMs is null))
             return;
         // A live pull supersedes only unsubmitted countdown steps. Keep an ongoing burst intact.
-        if (IsAutomaticOpener && Step.CountdownOffsetMs.HasValue && OpenerAndManualRecoveryPolicy.PullAlreadyStarted(in frame))
+        if (IsAutomaticOpener && _bound is null && Step.CountdownOffsetMs.HasValue && OpenerAndManualRecoveryPolicy.PullAlreadyStarted(in frame))
         {
             HandBackToRotation(frame.Header.SampledAtMs);
             return;
@@ -190,7 +198,7 @@ internal sealed class ActivePlan
                 _countdownBindingMs = remaining;
             return;
         }
-        if (frame.Encounter.InCombat == true)
+        if (frame.Encounter.InCombat == true || (IsAutomaticOpener && OpenerAndManualRecoveryPolicy.PullAlreadyStarted(in frame)))
         {
             _lastCountdownMs = 0;
             return;

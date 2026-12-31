@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.ACR.Common;
@@ -7,7 +6,11 @@ namespace AEAssist4.ACR.Common;
 public static class OpenerAndManualRecoveryPolicy
 {
     public static bool PullAlreadyStarted(ICombatFrame frame) =>
-        frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame);
+        frame.Encounter.InCombat == true
+        || (FrameQuery.TryCurrentEntity(frame, out var target) && target.IsHostile == true && target.InCombat == true);
+
+    public static bool WaitingForPull(ICombatFrame frame) =>
+        TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown && !PullAlreadyStarted(frame);
 
     public static bool ShouldDelayPrecast(ICombatFrame frame, long castMs, long maxLeadMs)
     {
@@ -61,9 +64,7 @@ public static class OpenerAndManualRecoveryPolicy
         bool allowCooldown = false)
     {
         var key = trigger.Key;
-        if (FrameQuery.TryFindLatestActiveAction(frame, MemoryMarshal.CreateReadOnlySpan(ref key, 1), graceMs, out var active))
-            return spenders.IsEmpty || !FrameQuery.HasActiveActionSince(frame, active.Sequence, spenders);
-
+        var resolvedId = FrameQuery.Action(frame, key)?.ResolvedId;
         var entries = frame.ExecutionHistory.Entries.Span;
         var now = frame.Header.SampledAtMs;
         for (var i = entries.Length - 1; i >= 0; --i)
@@ -71,7 +72,10 @@ public static class OpenerAndManualRecoveryPolicy
             ref readonly var entry = ref entries[i];
             if (entry.OccurredAtMs < now - graceMs)
                 break;
-            if (entry.ActorObjectId != frame.Player.ObjectId || entry.OccurredAtMs > now || !Matches(in entry, in trigger))
+            if (entry.ActorObjectId != frame.Player.ObjectId || entry.OccurredAtMs > now)
+                continue;
+            if (!Matches(in entry, in trigger)
+                && !(resolvedId is > 0 && entry.ActualId == resolvedId && IsManual(in entry)))
                 continue;
 
             return entry.State is ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed

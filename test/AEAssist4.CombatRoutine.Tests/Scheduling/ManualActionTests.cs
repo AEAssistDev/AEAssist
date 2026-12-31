@@ -634,7 +634,7 @@ public sealed class ManualActionTests
         var manual = new ActionAttempt(new(1, 1), 1, intent.ActionKey, intent.Kind, 23, ActionLane.Gcd,
             location ? null : sameTarget ? 20UL : 21UL, 0, 1_000, ActionAttemptState.Confirmed)
         {
-            TargetLocationYalms = location ? sameTarget ? Vector3.UnitX : Vector3.UnitY : null
+            TargetLocationYalms = location ? sameTarget ? Vector3.UnitX * 1.005f : Vector3.UnitY : null
         };
         plan.ManualSubmitted(manual.Id, manual.Lane);
         plan.ManualSettled(in manual, manual.State, 0);
@@ -645,11 +645,105 @@ public sealed class ManualActionTests
             Assert.Equal(1, plan.StepIndex);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false, 1_300)]
+    [InlineData(false, false, 1_300)]
+    public void ManualActionCanConsumeTheFirstAvailableFrameOfAnOpenerStep(bool gcd, bool changesAfterConfirmation, long confirmed = 300)
+    {
+        var scheduler = new CombatScheduler();
+        var harness = new HeadlessCombatHarness();
+        var host = new ManualHost();
+        using var rotation = RegisterManualOpener(scheduler, harness, gcd);
+        var lane = gcd ? ActionLane.Gcd : ActionLane.Ogcd;
+        rotation.Decide = (frame, step) => (frame.Header.SampledAtMs, step.StepKey) switch
+        {
+            (200, "first") => PlanStepResult.Execute(Intent(23, lane)),
+            (300, "first") when changesAfterConfirmation => PlanStepResult.Execute(Intent(24, lane)),
+            _ => PlanStepResult.Wait
+        };
+        Execute(harness, scheduler, host, rotation, 100, 1_500);
+        Assert.True(scheduler.TryQueueManualAction(Press(23, gcd, 1)));
+        Execute(harness, scheduler, host, rotation, 200, gcd ? 100 : 1_400);
+        Assert.Equal(23u, Assert.Single(host.Requests).Id);
+        harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 1, 23, confirmed - 50, 1, 1, 1));
+        Execute(harness, scheduler, host, rotation, confirmed, 1_300);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public void ManualWeaveOnTheGcdConfirmationFrameBelongsToTheNextStep()
+    {
+        var scheduler = new CombatScheduler();
+        var harness = new HeadlessCombatHarness();
+        var host = new ManualHost();
+        using var rotation = RegisterManualOpener(scheduler, harness, true);
+        rotation.Decide = (frame, step) => (frame.Header.SampledAtMs, step.StepKey) switch
+        {
+            (200, "first") => PlanStepResult.Execute(Intent(23, ActionLane.Gcd)),
+            (900, "follow") => PlanStepResult.Execute(Intent(24, ActionLane.Ogcd)),
+            _ => PlanStepResult.Wait
+        };
+        Execute(harness, scheduler, host, rotation, 100, 1_500);
+        Assert.True(scheduler.TryQueueManualAction(Press(23, true, 1)));
+        Execute(harness, scheduler, host, rotation, 200, 100);
+        harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 1, 23, 250, 1, 1, 1));
+        Assert.True(scheduler.TryQueueManualAction(Press(24, false, 1) with { PressedAtMs = 850 }));
+        Execute(harness, scheduler, host, rotation, 900, 1_500, cycle: 2);
+        Assert.Equal(new uint[] { 23, 24 }, host.Requests.Select(r => r.Id));
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 1, 24, 980, 1, 2, 1));
+        Execute(harness, scheduler, host, rotation, 1_000, 1_400, cycle: 2);
+        Assert.Equal(ActionAttemptState.Confirmed, scheduler.Attempts[^1].State);
+        Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(24u, true, false, PlanState.Completed, 0)]
+    [InlineData(24u, true, true, PlanState.Active, 0)]
+    [InlineData(24u, false, false, PlanState.Active, 0)]
+    public void ReplacingAnOpenerQueueWaitsForActualManualConfirmation(
+        uint actionId, bool accepted, bool rejected, PlanState state, int step)
+    {
+        var scheduler = new CombatScheduler();
+        var harness = new HeadlessCombatHarness();
+        var host = new ManualHost();
+        using var rotation = RegisterManualOpener(scheduler, harness, true);
+        Execute(harness, scheduler, host, rotation, 300, 450);
+        Assert.Equal(23u, Assert.Single(scheduler.Attempts).ActualId);
+        Assert.True(scheduler.TryQueueManualAction(Press(actionId, true, 1) with { PressedAtMs = 500 }));
+        host.Accept = accepted;
+        Execute(harness, scheduler, host, rotation, 600, 150);
+        Assert.Equal(new uint[] { 23, actionId }, host.Requests.Select(r => r.Id));
+        Assert.Equal(ActionAttemptState.Cancelled, scheduler.Attempts[0].State);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.Equal(0, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        if (accepted)
+        {
+            harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 1, actionId, 780, 1, 1, 1,
+                rejected ? ErrorCode.RequestNotAccepted : ErrorCode.None));
+            Execute(harness, scheduler, host, rotation, 800, 2_400, cycle: 2);
+        }
+        Assert.Equal(state, scheduler.PlanState);
+        Assert.Equal(step, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
+    }
+
     private static ManualPlanRotation RegisterManualOpener(CombatScheduler scheduler, HeadlessCombatHarness harness,
         bool gcd, bool skipFirst = false)
     {
         var planAction = Intent(23, gcd ? ActionLane.Gcd : ActionLane.Ogcd);
-        harness.ConfigureActions([new ActionSamplerEntry(planAction.ActionKey, 23, (byte)planAction.Kind, (byte)ActionTargetCompatibility.Self, false)]);
+        harness.ConfigureActions([
+            new ActionSamplerEntry(planAction.ActionKey, 23, (byte)planAction.Kind, (byte)ActionTargetCompatibility.Self, false),
+            new ActionSamplerEntry(Intent(24).ActionKey, 24, (byte)ActionKind.Ogcd, (byte)ActionTargetCompatibility.Self, false)
+        ]);
         scheduler.RegisterPlans([PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.CombatStart)
             .WithoutResolverFallback()
             .WithSteps([new("first"), new("follow")])
@@ -669,8 +763,12 @@ public sealed class ManualActionTests
             _skipFirst = skipFirst;
         }
 
+        public Func<ICombatFrame, PlanInvocation, PlanStepResult>? Decide { get; set; }
+
         public override PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
         {
+            if (Decide is not null)
+                return Decide(frame, invocation);
             if (frame.Header.SampledAtMs < 250 || invocation.StepKey != "first")
                 return PlanStepResult.Wait;
             return _skipFirst ? PlanStepResult.Skip : PlanStepResult.Execute(_intent);
@@ -696,13 +794,14 @@ public sealed class ManualActionTests
         private readonly Host _host = new();
         public List<(uint Id, ResolvedActionTarget Target)> Requests { get; } = [];
         public ErrorCode ManualError { get; set; }
+        public bool Accept { get; set; } = true;
         public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) => _host.Freeze(intent, frame);
         public ErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ErrorCode.None;
         public ErrorCode ValidateManualAction(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ManualError;
         public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
         {
             Requests.Add((actualId, target));
-            return true;
+            return Accept;
         }
     }
 }

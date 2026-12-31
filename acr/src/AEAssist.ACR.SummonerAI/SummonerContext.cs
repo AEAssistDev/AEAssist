@@ -214,7 +214,7 @@ internal readonly ref struct SummonerContext
         var isPrecombat = frame.Encounter.InCombat != true && !frame.IsProactiveAttack;
         if (isPrecombat)
         {
-            var isCountdown = TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown;
+            var isCountdown = OpenerAndManualRecoveryPolicy.WaitingForPull(frame);
             return new SummonerContext(
                 frame, context, policy, level, gauge, evalMode, aimedAt, circleHits5, circleHits8,
                 isPrecombat: true, isCountdown, hasTarget: false, default, null,
