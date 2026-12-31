@@ -640,6 +640,8 @@ public sealed partial class DutyCycleOrchestrator
             _stateEnteredSec += delta;
             if (!float.IsNegativeInfinity(_confirmJobSince))
                 _confirmJobSince += delta;
+            if (!float.IsNegativeInfinity(_unknownJobSince))
+                _unknownJobSince += delta;
             if (!float.IsNegativeInfinity(_flowCompletedSec))
                 _flowCompletedSec += delta;
             if (!float.IsNegativeInfinity(_lastFlowCompletedTickSec))
@@ -681,6 +683,7 @@ public sealed partial class DutyCycleOrchestrator
             return validation;
 
         _loop.Reset();
+        ClearJobWait();
         MaintenanceOnly = false;
         _selectedDocument = document;
         _selectedConditionId = document.ContentFinderConditionId;
@@ -764,8 +767,7 @@ public sealed partial class DutyCycleOrchestrator
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
         _state = DutyCycleState.Stopped;
-        _levelJobs = null;
-        FailedLevelJob = null;
+        ClearLevelJobs();
         MaintenanceOnly = false;
     }
 

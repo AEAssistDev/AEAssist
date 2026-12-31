@@ -192,6 +192,8 @@ internal sealed partial class DutyFlowModule
         // 目标等级输入 + 快捷档位胶囊（70 / 80 / 90 / 满级 100）
         var effectiveTarget = DutyCycleOrchestrator.ResolveEffectiveAutoLevelCap(runPlan.AutoLevelTargetLevel);
         var targetLevel = effectiveTarget;
+        if (runPlan.LevelJobQueueEnabled)
+            SettingSearch.Mark("dutyflow.auto_level_target_level"); // 目标等级
         var targetLevelLabel = runPlan.LevelJobQueueEnabled
             ? SettingSearch.Label("dutyflow.jobs.shared") // 统一目标等级
             : SettingSearch.Label("dutyflow.auto_level_target_level"); // 目标等级

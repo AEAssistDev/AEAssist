@@ -272,7 +272,8 @@ public sealed class DutyFlowHostTests : IDisposable
         var plan = LevelQueue(new((byte)JobId.Bard), new((byte)JobId.Paladin, 85),
             new((byte)JobId.Bard, 100), new((byte)JobId.BlueMage), new(0));
         plan.Normalize();
-        var saved = JsonSerializer.Deserialize<DutyRunPlan>(JsonSerializer.Serialize(plan))!;
+        var saved = Newtonsoft.Json.JsonConvert.DeserializeObject<DutyRunPlan>(
+            Newtonsoft.Json.JsonConvert.SerializeObject(plan))!;
         var cycle = DutyFlowService.BuildCyclePlan(saved);
         Assert.Equal([91, 85], cycle.LevelJobs!.Select(j => j.TargetLevel));
         saved.AutoLevelTargetLevel = 95;
@@ -384,17 +385,49 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal((byte)JobId.Paladin, Assert.Single(_control.RequestedJobs));
     }
 
-    [Fact]
-    public void ManualJobChangeDuringMatchmakingStopsWithoutEquippingAnotherJob()
+    [Theory]
+    [InlineData(DutyCycleState.Queueing)]
+    [InlineData(DutyCycleState.WaitingForMatch)]
+    public void ManualJobChangeDuringMatchmakingStopsWithoutEquippingAnotherJob(DutyCycleState state)
     {
         LevelQueue(new((byte)JobId.Bard), new((byte)JobId.Paladin));
+        _control.JobLevels[(byte)JobId.Bard] = 90;
         _control.AutoReadyOnQueue = false;
         _duty.StartCycle();
-        RunUntil(DutyCycleState.WaitingForMatch);
+        RunUntil(state);
         _world.SetPlayer(_world.Player with { Job = JobId.Warrior, Level = 95 });
         RunUntil(DutyCycleState.Error);
         Assert.Empty(_control.RequestedJobs);
         Assert.Equal(QueueState.Idle, _control.QueueState);
+        if (state == DutyCycleState.Queueing) Assert.Null(_control.LastQueuedDutySupportConditionId);
+    }
+
+    [Fact]
+    public void MissingJobTimesOutWithoutRegisteringOrChangingGear()
+    {
+        LevelQueue(new DutyLevelJob((byte)JobId.Bard));
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.Queueing);
+        _world.SetPlayer(_world.Player with { Job = (JobId)0 });
+        RunSeconds(21);
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+        Assert.Empty(_control.RequestedJobs);
+    }
+
+    [Fact]
+    public void MissingJobFrameHoldsQueueUntilTheJobIsKnown()
+    {
+        LevelQueue(new DutyLevelJob((byte)JobId.Bard));
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.Queueing);
+        _world.SetPlayer(_world.Player with { Job = (JobId)0 });
+        RunSeconds(0.25f);
+        Assert.Equal(DutyCycleState.Queueing, _duty.CycleState);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+        _world.SetPlayer(_world.Player with { Job = JobId.Bard });
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Empty(_control.RequestedJobs);
     }
 
     [Fact]

@@ -2,11 +2,14 @@ namespace AEAssist4.DutyFlow;
 
 public sealed partial class DutyCycleOrchestrator
 {
+    private const float JobConfirmationTimeoutSec = 20f;
     private DutyLevelJob[]? _levelJobs;
-    public DutyLevelJob? FailedLevelJob { get; private set; }
     private bool _jobChangeSubmitted;
     private bool _jobReady;
     private float _confirmJobSince;
+    private float _unknownJobSince;
+
+    public DutyLevelJob? FailedLevelJob { get; private set; }
 
     /// <summary>当前职业的队列位置，从 0 开始。</summary>
     public int LevelJobIndex { get; private set; }
@@ -14,14 +17,25 @@ public sealed partial class DutyCycleOrchestrator
     public DutyLevelJob? CurrentLevelJob =>
         _levelJobs != null && (uint)LevelJobIndex < (uint)_levelJobs.Length ? _levelJobs[LevelJobIndex] : null;
 
-    private void ResetLevelJobs(DutyCyclePlan plan, bool maintenanceOnly)
+    private void ClearJobWait()
     {
-        _levelJobs = maintenanceOnly || plan.SelectionMode == DutySelectionMode.SpecificDuty
-            ? null : plan.LevelJobs;
+        _jobChangeSubmitted = _jobReady = false;
+        _confirmJobSince = _unknownJobSince = float.NegativeInfinity;
+    }
+
+    private void ClearLevelJobs()
+    {
+        _levelJobs = null;
         LevelJobIndex = 0;
         FailedLevelJob = null;
-        _jobChangeSubmitted = _jobReady = false;
-        _confirmJobSince = float.NegativeInfinity;
+        ClearJobWait();
+    }
+
+    private void ResetLevelJobs(DutyCyclePlan plan, bool maintenanceOnly)
+    {
+        ClearLevelJobs();
+        if (maintenanceOnly || plan.SelectionMode == DutySelectionMode.SpecificDuty) return;
+        _levelJobs = plan.LevelJobs;
         if (CurrentLevelJob is { } first)
             _plan = plan.ForLevelJob(first.TargetLevel);
     }
@@ -38,31 +52,41 @@ public sealed partial class DutyCycleOrchestrator
         if (flow.InDuty)
             return _state == DutyCycleState.SwitchingJob && StopLevelJobs("Entered a duty during job change.");
         var now = flow.NowSec;
+        // 先确认仍是本轮职业。手动换到高等级职业不能被当作当前职业达标。
+        if (_state is DutyCycleState.Preparing or DutyCycleState.LoopMaintenance or DutyCycleState.OpeningPanel
+            or DutyCycleState.Queueing or DutyCycleState.WaitingForMatch or DutyCycleState.EnteringDuty ||
+            _state == DutyCycleState.SelectingDuty && _jobReady)
+        {
+            if (flow.IsBetweenAreas || flow.IsCutscene)
+            {
+                _unknownJobSince = float.NegativeInfinity;
+                return false;
+            }
+            if (ctx.PlayerJobId == 0)
+            {
+                if (float.IsNegativeInfinity(_unknownJobSince)) _unknownJobSince = now;
+                if (now - _unknownJobSince > JobConfirmationTimeoutSec)
+                    return StopLevelJobs("Could not read the current job during duty preparation or matchmaking.");
+                return true;
+            }
+            _unknownJobSince = float.NegativeInfinity;
+            if (CurrentLevelJob?.JobId != ctx.PlayerJobId)
+                return StopLevelJobs("Job changed during duty preparation or matchmaking.");
+        }
         if (_state == DutyCycleState.SelectingDuty ||
             (_state is DutyCycleState.OpeningPanel or DutyCycleState.Queueing &&
              ReachedLevelCap(_plan, ctx.PlayerLevel) && _port.GetQueueState() == DutyQueueState.Idle))
         {
             if (_levelJobs!.Length == 0)
                 return StopLevelJobs("The leveling job queue is empty.");
-            if (!_jobReady || ctx.PlayerLevel == 0 || CurrentLevelJob?.JobId != ctx.PlayerJobId ||
-                ReachedLevelCap(_plan, ctx.PlayerLevel))
+            if (!_jobReady || ctx.PlayerLevel == 0 || ReachedLevelCap(_plan, ctx.PlayerLevel))
             {
-                _jobReady = false;
+                ClearJobWait();
                 TransitionTo(DutyCycleState.SwitchingJob, now);
                 return true;
             }
         }
-        if (_state != DutyCycleState.SwitchingJob)
-        {
-            if (_state is DutyCycleState.Preparing or DutyCycleState.LoopMaintenance or DutyCycleState.OpeningPanel
-                or DutyCycleState.Queueing or DutyCycleState.WaitingForMatch or DutyCycleState.EnteringDuty)
-            {
-                if (flow.IsBetweenAreas || flow.IsCutscene) return false;
-                if (CurrentLevelJob?.JobId != ctx.PlayerJobId)
-                    return StopLevelJobs("Job changed during duty preparation or matchmaking.");
-            }
-            return false;
-        }
+        if (_state != DutyCycleState.SwitchingJob) return false;
 
         if (flow.IsBetweenAreas || flow.IsCutscene)
         {
@@ -70,7 +94,7 @@ public sealed partial class DutyCycleOrchestrator
             _confirmJobSince = float.NegativeInfinity;
             return true;
         }
-        if (now - _stateEnteredSec > 20f)
+        if (now - _stateEnteredSec > JobConfirmationTimeoutSec)
             return StopLevelJobs($"Could not confirm job {CurrentLevelJob?.JobId}. Check the saved gear set and job level.");
         if (flow.IsDead || flow.InCombat || flow.IsPlayerBusy || flow.IsYesNoOpen || flow.IsRevivePromptOpen ||
             flow.ForceAbort || ctx.PlayerJobId == 0 || ctx.PlayerLevel == 0 || _port.GetQueueState() != DutyQueueState.Idle)
