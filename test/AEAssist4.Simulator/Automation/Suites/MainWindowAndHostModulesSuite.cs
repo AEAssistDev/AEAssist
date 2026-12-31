@@ -1098,11 +1098,15 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 custom.Click();
                 session.StepFrame(6);
                 session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.target")).Fill("85");
+                Require(SavedConfiguration().DutyFlow.GetActiveRunPlan().LevelJobs is [{ TargetLevel: 85 }],
+                    "The per-job target did not persist");
                 session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.shared")).Fill("90");
                 Require(runPlan.LevelJobs[0].TargetLevel == 85, "Shared level changed an overridden target");
                 custom.Click();
                 session.StepFrame(6);
                 Require(runPlan.LevelJobs[0].ResolveTarget(runPlan.AutoLevelTargetLevel) == 90, "Reset did not restore shared level");
+                Require(SavedConfiguration().DutyFlow.GetActiveRunPlan().LevelJobs is [{ TargetLevel: 0 }],
+                    "Resetting the job to the shared target did not persist");
                 custom.Click();
                 session.StepFrame(6);
                 session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.target")).Fill("85");

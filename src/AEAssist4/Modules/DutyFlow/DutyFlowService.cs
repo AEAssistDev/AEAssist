@@ -240,9 +240,9 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     internal int CurrentLevelTarget(DutyRunPlan plan)
     {
         if (_running && _cycle.CurrentLevelJob is { } active) return active.TargetLevel;
-        if (plan.LevelJobQueueEnabled && plan.SelectionMode != DutySelectionMode.SpecificDuty)
+        if (plan.LevelJobQueueEnabled && plan.SelectionMode != DutySelectionMode.SpecificDuty
+            && _objectTable?.LocalPlayer?.ClassJob.RowId is > 0 and var id)
         {
-            var id = _objectTable?.LocalPlayer?.ClassJob.RowId;
             foreach (var job in plan.LevelJobs)
                 if (job.JobId == id) return job.ResolveTarget(plan.AutoLevelTargetLevel);
         }

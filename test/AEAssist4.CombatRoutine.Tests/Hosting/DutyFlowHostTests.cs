@@ -289,6 +289,17 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void LevelTargetPreviewUsesSharedTargetUntilJobIsKnown()
+    {
+        var plan = LevelQueue(new(0, 80), new((byte)JobId.Bard, 95));
+        _world.SetPlayer(_world.Player with { Job = (JobId)0 });
+        Assert.Equal(plan.AutoLevelTargetLevel, _duty.CurrentLevelTarget(plan));
+
+        _world.SetPlayer(_world.Player with { Job = JobId.Bard });
+        Assert.Equal(95, _duty.CurrentLevelTarget(plan));
+    }
+
+    [Fact]
     public void LevelQueueFinishesDutySkipsCompletedJobAndConfirmsNewLevelBeforeQueueing()
     {
         var plan = LevelQueue(new((byte)JobId.Bard), new((byte)JobId.Warrior), new((byte)JobId.Paladin, 86));

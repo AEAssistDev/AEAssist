@@ -82,7 +82,10 @@ internal sealed partial class DutyFlowModule
                 UiText.Disabled($"Lv.{plan.AutoLevelTargetLevel}");
             }
             if (target != job.TargetLevel)
+            {
                 jobs[i] = job with { TargetLevel = target };
+                _changed = true;
+            }
             if (i == _service.LevelJobIndex)
             {
                 InlineLoopControl(App.Loc("dutyflow.jobs.active")); // 当前职业
