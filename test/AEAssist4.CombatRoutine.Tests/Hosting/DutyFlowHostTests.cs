@@ -86,6 +86,86 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
     }
 
+    [Theory]
+    [InlineData(1043u, 15u)]
+    [InlineData(1044u, 16u)]
+    [InlineData(1048u, 830u)]
+    public void LongCutsceneDutiesAcquireAndReleaseAutoSkipModuleLease(uint territoryId, uint conditionId)
+    {
+        File.WriteAllText(Path.Combine(_flows, $"{territoryId}.flow.json"), $$"""
+            { "schemaVersion": 1, "territoryId": {{territoryId}}, "contentFinderConditionId": {{conditionId}},
+              "dutyKey": "test_{{territoryId}}", "minLevel": 50, "partySize": 4,
+              "nodes": [{ "id": "pull", "kind": "PullAnchor", "position": { "x": 12, "y": 1, "z": 0 } }] }
+            """);
+        _world.SetHeader(territoryId, 1);
+        Encounter(DutyState.InProgress, started: false);
+        Frame();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.AutoSkipCutscene = false;
+        _duty.StartCycle();
+        Frame();
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        // 开场过场期间可能没有战斗帧，直接用实时区域和副本状态。
+        plan.AutoSkipCutscene = true;
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+
+        Outside();
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+    }
+
+    [Fact]
+    public void LongCutsceneLeaseFollowsPauseLiveSettingAndStop()
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        _duty.StartCycle();
+        Inside(started: false);
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+
+        _world.SetHeader(1048u, 1);
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+        _duty.PauseCycle();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        _duty.ResumeCycle();
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+        plan.AutoSkipCutscene = false;
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        plan.AutoSkipCutscene = true;
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+        _duty.AbortCycle();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+    }
+
+    [Fact]
+    public void StoppedDutyFlowContinuesRetryingCutsceneModuleRestore()
+    {
+        _world.SetHeader(1048u, 1);
+        Encounter(DutyState.InProgress, started: false);
+        _duty.StartCycle();
+        _duty.OnFrameworkUpdate();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+
+        _control.AutoCutsceneSkipUnloadFailures = 1;
+        _duty.StopCycle();
+        Assert.True(_control.AutoCutsceneSkipModuleLease);
+        Assert.Equal(1, _control.AutoCutsceneSkipReleaseAttempts);
+
+        _duty.OnFrameworkUpdate();
+        Assert.False(_control.AutoCutsceneSkipModuleLease);
+        Assert.Equal(2, _control.AutoCutsceneSkipReleaseAttempts);
+    }
+
     [Fact]
     public void OneFullRunSurvivesAWipeAndStopsAfterTheDefaultSingleClear()
     {
