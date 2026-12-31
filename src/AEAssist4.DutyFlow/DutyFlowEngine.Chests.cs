@@ -12,12 +12,11 @@ public sealed partial class DutyFlowEngine
     private const float NoProgressSec = 4f;
     private DutyFlowNode? _lootRoom;
     private float _roomSearchStart, _chestProgressAt, _chestBestDistance;
-    private const float ChestSearchSec = 2f;
     private const float ChestAttemptTimeoutSec = 10f;
     private readonly HashSet<ulong> _handledChests = [];
     private bool _openBossChests = true, _openNonBossChests = true, _discoverChests;
     private ulong _chestId;
-    private float _chestStart, _chestAttempt, _clearSearchStart, _chestGoneSince, _bossChestUntil;
+    private float _chestStart, _chestAttempt, _chestGoneSince, _bossChestUntil;
     private bool _chestSubmitted;
 
     // 单独预览流程时只执行文档节点，自动副本额外处理沿途未标注的宝箱。
@@ -35,7 +34,6 @@ public sealed partial class DutyFlowEngine
     {
         Shift(ref _chestStart, delta);
         Shift(ref _chestAttempt, delta);
-        Shift(ref _clearSearchStart, delta);
         Shift(ref _chestGoneSince, delta);
         Shift(ref _bossChestUntil, delta);
         Shift(ref _roomSearchStart, delta);
@@ -50,7 +48,7 @@ public sealed partial class DutyFlowEngine
         _chestSubmitted = false;
         _lootRoom = null;
         _roomSearchStart = _chestProgressAt = float.NegativeInfinity;
-        _chestStart = _chestAttempt = _clearSearchStart = _chestGoneSince = _bossChestUntil = float.NegativeInfinity;
+        _chestStart = _chestAttempt = _chestGoneSince = _bossChestUntil = float.NegativeInfinity;
         if (clearHistory) _handledChests.Clear();
     }
 
@@ -159,19 +157,6 @@ public sealed partial class DutyFlowEngine
             DutyFlowNodeKind.Transition or DutyFlowNodeKind.Interactable)) return false;
         if (_chestId == 0 && _state is (DutyFlowState.Interacting or DutyFlowState.WaitingTransition)) return false;
         return TryNearbyChest(in ctx, null, out result);
-    }
-
-    internal bool TryLootAfterClear(in DutyFlowContext ctx, out DutyFlowStepResult result)
-    {
-        result = default;
-        if (!_openBossChests || _document == null || ctx.IsDead || ctx.ForceAbort) return false;
-        // 最后一个节点可能是宝箱、出口或路点。只在尾王场地内寻找通关奖励。
-        var boss = _document.Nodes.FindLast(static n => n.Kind == DutyFlowNodeKind.BossArena);
-        if (boss == null || !ChestInside(boss, ctx.PlayerPosition)) return false;
-        if (!CanLoot(in ctx)) return WaitForChest(out result);
-        if (float.IsNegativeInfinity(_clearSearchStart)) _clearSearchStart = ctx.NowSec;
-        if (TryNearbyChest(in ctx, boss, out result)) return true;
-        return ctx.NowSec - _clearSearchStart < ChestSearchSec && WaitForChest(out result);
     }
 
     private bool TryNearbyChest(in DutyFlowContext ctx, DutyFlowNode? roomToLoot, out DutyFlowStepResult result)

@@ -516,7 +516,7 @@ public sealed partial class DutyFlowEngine
     /// <summary>原地暂停当前流程并冻结超时计时；不清空文档与节点进度。</summary>
     public void Pause(float nowSec)
     {
-        if (_isPaused || _state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed)
+        if (_isPaused || (!_postDutyChestActive && _state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed))
             return;
 
         _isPaused = true;
@@ -621,6 +621,7 @@ public sealed partial class DutyFlowEngine
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
         _recoveringFromDeath = false;
+        ResetPostDutyChestState();
         ResetRecoveryShortcutState();
         _lastReachedAnchorPos = ctx.PlayerPosition;
         _emittedMoveRequestLastTick = false;
@@ -3845,6 +3846,7 @@ public sealed partial class DutyFlowEngine
         _lastPauseTickSec = float.NegativeInfinity;
         _nextReviveAttemptSec = float.NegativeInfinity;
         _healerWaitCooldownUntilSec = float.NegativeInfinity;
+        ResetPostDutyChestState();
         ResetRecoveryShortcutState();
         ResetPerNodeState();
         _watchdog.Clear();
@@ -4033,6 +4035,7 @@ public sealed partial class DutyFlowEngine
         Shift(ref _recoveryShortcutSettleUntilSec, delta);
         Shift(ref _recoveryShortcutLastInteractSec, delta);
         Shift(ref _nextReviveAttemptSec, delta);
+        ShiftPostDutyChestTimers(delta);
     }
 
     private static void Shift(ref float value, float delta)

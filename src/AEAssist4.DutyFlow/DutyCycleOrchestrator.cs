@@ -353,7 +353,7 @@ public readonly record struct DutyCycleStepResult(
     DutyPrepStatus PrepStatus,
     DutyFlowStepResult FlowResult)
 {
-    /// <summary>当帧唯一有效的移动请求：战备阶段来自战备，副本内来自流程，其余阶段为空。</summary>
+    /// <summary>当帧唯一有效的移动请求：战备阶段来自战备，副本推进与通关后开箱来自流程，其余阶段为空。</summary>
     public DutyFlowMoveRequest MoveRequest => State switch
     {
         DutyCycleState.Preparing => PrepStatus.MoveRequest,
@@ -424,6 +424,7 @@ public sealed class DutyCycleOrchestrator
     private int _consecutiveAbortedRuns;
     private float _flowCompletedSec = float.NegativeInfinity;
     private float _lastFlowCompletedTickSec = float.NegativeInfinity;
+    private float _postDutyLootRollStartSec = float.NegativeInfinity;
     private string _errorDetail = string.Empty;
     private float _stateEnteredSec;
     private float _remainingLootSec;
@@ -535,6 +536,7 @@ public sealed class DutyCycleOrchestrator
         _abortedCurrentRun = false;
         _flowCompletedSec = float.NegativeInfinity;
         _lastFlowCompletedTickSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
         _errorDetail = string.Empty;
         _lastQueueAttemptSec = float.NegativeInfinity;
         _lastConfirmAttemptSec = float.NegativeInfinity;
@@ -585,7 +587,7 @@ public sealed class DutyCycleOrchestrator
         _isPaused = true;
         _pausedAtSec = float.IsFinite(nowSec) ? nowSec : 0f;
         _lastPrepStatus = ClearPrepMoveRequest(in _lastPrepStatus);
-        if (_state == DutyCycleState.RunningDuty)
+        if (_state is DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting or DutyCycleState.WaitingExitDelay)
             _flowEngine.Pause(_pausedAtSec);
         else if (_state == DutyCycleState.Preparing)
             _prepPlanner.Pause(_pausedAtSec);
@@ -611,6 +613,8 @@ public sealed class DutyCycleOrchestrator
                 _flowCompletedSec += delta;
             if (!float.IsNegativeInfinity(_lastFlowCompletedTickSec))
                 _lastFlowCompletedTickSec += delta;
+            if (!float.IsNegativeInfinity(_postDutyLootRollStartSec))
+                _postDutyLootRollStartSec += delta;
             if (!float.IsNegativeInfinity(_lastQueueAttemptSec))
                 _lastQueueAttemptSec += delta;
             if (!float.IsNegativeInfinity(_lastConfirmAttemptSec))
@@ -621,10 +625,9 @@ public sealed class DutyCycleOrchestrator
 
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
-        if (_state == DutyCycleState.RunningDuty)
-            _flowEngine.Resume(flowCtx.PlayerPosition, safeNow);
         if (_state is DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting or DutyCycleState.WaitingExitDelay)
         {
+            _flowEngine.Resume(flowCtx.PlayerPosition, safeNow);
             _flowEngine.ShiftChestTimers(delta);
             _lastLootTick += delta;
         }
@@ -717,6 +720,7 @@ public sealed class DutyCycleOrchestrator
         _abortedCurrentRun = false;
         _flowCompletedSec = float.NegativeInfinity;
         _lastFlowCompletedTickSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
         _lastQueueAttemptSec = float.NegativeInfinity;
         _lastConfirmAttemptSec = float.NegativeInfinity;
         _enteringIdleSinceSec = float.NegativeInfinity;
@@ -1310,6 +1314,7 @@ public sealed class DutyCycleOrchestrator
                 if (flowCtx.IsDutyOver)
                 {
                     _abortedCurrentRun = false;
+                    if (_plan.OpenBossChests) _flowEngine.BeginPostDutyChestLoot(flowCtx.NowSec);
                     TransitionTo(DutyCycleState.PostDutyLooting, nowSec);
                     return BuildResult(flowOut);
                 }
@@ -1358,18 +1363,21 @@ public sealed class DutyCycleOrchestrator
                 if (SuspendLoot(in flowCtx)) return BuildResult(default);
                 if (!inDuty)
                 {
+                    _flowEngine.CancelPostDutyChestLoot();
                     OnDutyExited(nowSec, ctx.PlayerLevel);
                     return BuildResult(default);
                 }
 
                 var hasPending = RollPendingLoot(nowSec);
-                _flowEngine.ConfigureChests(_plan.OpenBossChests, _plan.OpenNonBossChests);
-                if (nowSec - _stateEnteredSec < LootTimeoutSec &&
-                    _flowEngine.TryLootAfterClear(in flowCtx, out var chestResult))
-                    return BuildResult(chestResult);
-                if (!hasPending || (nowSec - _stateEnteredSec) >= LootTimeoutSec)
+                if (_plan.OpenBossChests && _flowEngine.TickPostDutyChestLoot(in flowCtx, out var chestFlowOut))
+                    return BuildResult(chestFlowOut);
+
+                if (float.IsNegativeInfinity(_postDutyLootRollStartSec))
+                    _postDutyLootRollStartSec = nowSec;
+
+                if (!hasPending || (nowSec - _postDutyLootRollStartSec) >= LootTimeoutSec)
                 {
-                    _remainingLootSec = MathF.Max(0f, LootTimeoutSec - (nowSec - _stateEnteredSec));
+                    _remainingLootSec = MathF.Max(0f, LootTimeoutSec - (nowSec - _postDutyLootRollStartSec));
                     TransitionTo(DutyCycleState.WaitingExitDelay, nowSec);
                 }
 
@@ -1389,10 +1397,9 @@ public sealed class DutyCycleOrchestrator
                 var pending = RollPendingLoot(nowSec);
                 var elapsed = nowSec - _stateEnteredSec;
                 var exitDelay = MathF.Max(0f, _plan.ExitDutyDelaySec);
-                _flowEngine.ConfigureChests(_plan.OpenBossChests, _plan.OpenNonBossChests);
                 if (_remainingLootSec > 0 && elapsed < exitDelay + _remainingLootSec)
                 {
-                    if (_flowEngine.TryLootAfterClear(in flowCtx, out var lateChest))
+                    if (_plan.OpenBossChests && _flowEngine.TickPostDutyChestLoot(in flowCtx, out var lateChest))
                         return BuildResult(lateChest);
                     if (pending) return BuildResult(default);
                 }
@@ -1699,7 +1706,12 @@ public sealed class DutyCycleOrchestrator
         if (blocked || _lootSuspended || ctx.SawBetweenAreas)
         {
             var delta = MathF.Max(0, ctx.NowSec - _lastLootTick);
-            if (_state != DutyCycleState.RunningDuty) _stateEnteredSec += delta;
+            if (_state != DutyCycleState.RunningDuty)
+            {
+                _stateEnteredSec += delta;
+                if (!float.IsNegativeInfinity(_postDutyLootRollStartSec)) _postDutyLootRollStartSec += delta;
+                _flowEngine.ShiftPostDutyChestTimers(delta);
+            }
             _flowEngine.ShiftChestTimers(delta);
         }
         _lastLootTick = ctx.NowSec;
@@ -1796,6 +1808,7 @@ public sealed class DutyCycleOrchestrator
             _lootSuspended = false;
         }
         _enteringIdleSinceSec = float.NegativeInfinity;
+        _postDutyLootRollStartSec = float.NegativeInfinity;
         if (next is not (DutyCycleState.Queueing or DutyCycleState.WaitingForMatch or DutyCycleState.EnteringDuty))
             _lastConfirmAttemptSec = float.NegativeInfinity;
     }
