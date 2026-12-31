@@ -38,16 +38,18 @@ internal sealed unsafe partial class MemApiDutyLoop(
     private bool UnsafeState => conditions.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty,
         ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95, ConditionFlag.LoggingOut, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
 
-    public bool TryRead(out DutyLoopSnapshot snapshot) => TryReadInventory(0, out snapshot, out _);
+    public bool TryRead(out DutyLoopSnapshot snapshot) => TryReadInventory(0, out snapshot, out _, out _);
 
     public bool TryCount(uint itemId, out int count)
     {
         count = 0;
-        return itemId != 0 && TryReadInventory(itemId, out _, out count);
+        return itemId != 0 && TryReadInventory(itemId, out _, out count, out _);
     }
 
-    private bool TryReadInventory(uint itemId, out DutyLoopSnapshot snapshot, out int count)
+    private bool TryReadInventory(uint itemId, out DutyLoopSnapshot snapshot, out int count,
+        out (byte Id, byte Rank) company)
     {
+        company = default;
         snapshot = default;
         count = 0;
         if (!player.IsLoaded || player.ContentId == 0 || UnsafeState
@@ -72,13 +74,14 @@ internal sealed unsafe partial class MemApiDutyLoop(
             var gc = state->GrandCompany;
             var free = inv->GetEmptySlotsInBag();
             if (free > 140) return false;
-            snapshot = gc is >= 1 and <= 3
-                ? new((int)free, (int)inv->GetCompanySeals(gc), (int)inv->GetMaxCompanySeals(gc))
-                {
-                    GrandCompany = gc,
-                    GrandCompanyRank = state->GetGrandCompanyRank(),
-                }
-                : new((int)free, 0, 0);
+            if (gc is >= 1 and <= 3)
+            {
+                var rank = state->GetGrandCompanyRank();
+                snapshot = new((int)free, (int)inv->GetCompanySeals(gc), (int)inv->GetMaxCompanySeals(gc));
+                company = (gc, rank);
+            }
+            else
+                snapshot = new((int)free, 0, 0);
             count = quantity;
             return true;
         }
@@ -221,10 +224,10 @@ internal sealed unsafe partial class MemApiDutyLoop(
 
     public DutyFlowPortResult Start(DutyLoopAction action, DutyLoopOptions options)
     {
-        if (_stage != Stage.Idle || !TryRead(out _initial))
+        if (_stage != Stage.Idle || !TryReadInventory(0, out _initial, out _, out var company))
             return Failed("Inventory services are unavailable.");
         _owner = player.ContentId;
-        _company = _initial.GrandCompany;
+        _company = company.Id;
         _action = action;
         _options = options.Clone();
         _id = Guid.NewGuid().ToString("N");
@@ -241,7 +244,7 @@ internal sealed unsafe partial class MemApiDutyLoop(
             }
             if (_initial.MaxSeals <= 0 || action is not (DutyLoopAction.TurnIn or DutyLoopAction.Exchange))
                 return Failed("Company services are unavailable.");
-            if (action == DutyLoopAction.TurnIn && _initial.GrandCompanyRank <= 5)
+            if (action == DutyLoopAction.TurnIn && company.Rank <= 5)
                 return Failed("Grand Company rank is too low for expert delivery.");
             if (action == DutyLoopAction.Exchange && (options.ExchangeItemId == 0 || options.ExchangeAbove <= options.KeepSeals))
                 return Failed("Invalid exchange item or seal reserve.");
@@ -357,7 +360,8 @@ internal sealed unsafe partial class MemApiDutyLoop(
     private DutyFlowPortResult Dispatch()
     {
         _stage = Stage.Idle;
-        if (!TryRead(out _initial) || _initial.GrandCompany != _company || player.ContentId != _owner)
+        if (!TryReadInventory(0, out _initial, out _, out var company)
+            || company.Id != _company || player.ContentId != _owner)
             return Failed("Character or company changed.");
         if (_action == DutyLoopAction.TurnIn ? _initial.FreeSlots >= _options.TurnInBelowSlots : _initial.Seals < _options.ExchangeAbove)
             return Failed("Inventory changed during travel.");
@@ -400,7 +404,7 @@ internal sealed unsafe partial class MemApiDutyLoop(
                 if (_busyObserved || now - _submitted > 8000) return Failed("Lifestream did not reach the officer.");
                 return Waiting();
             }
-            if (UnsafeState || !TryRead(out var current) || current.GrandCompany != _company)
+            if (UnsafeState || !TryReadInventory(0, out var current, out _, out var company) || company.Id != _company)
                 return Failed("Company request interrupted.");
             if (_stage == Stage.CrossSort) return CrossResult(Cross("Poll", _id));
             if (Busy("AutoRetainer.PluginState.IsBusy")) { _busyObserved = true; return Waiting(); }

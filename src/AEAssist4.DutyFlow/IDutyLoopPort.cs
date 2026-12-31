@@ -1,11 +1,7 @@
 namespace AEAssist4.DutyFlow;
 
 /// <summary>背包与所属军团军票的同帧快照。</summary>
-public readonly record struct DutyLoopSnapshot(int FreeSlots, int Seals, int MaxSeals)
-{
-    public byte GrandCompany { get; init; }
-    public int GrandCompanyRank { get; init; }
-}
+public readonly record struct DutyLoopSnapshot(int FreeSlots, int Seals, int MaxSeals);
 
 /// <summary>每次提交后必须由宿主确认的维护动作。</summary>
 public enum DutyLoopAction

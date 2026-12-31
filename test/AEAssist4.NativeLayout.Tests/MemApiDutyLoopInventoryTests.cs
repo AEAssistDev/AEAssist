@@ -44,9 +44,14 @@ public sealed unsafe class MemApiDutyLoopInventoryTests
             PlayerState.Addresses.GetGrandCompanyRank.Value = (nint)(delegate* unmanaged<PlayerState*, byte>)&Rank;
 
             Assert.True(port.TryRead(out var snapshot));
-            Assert.Equal(new DutyLoopSnapshot(137, 200, 2000) { GrandCompany = 2, GrandCompanyRank = 8 }, snapshot);
+            Assert.Equal(new DutyLoopSnapshot(137, 200, 2000), snapshot);
             Assert.True(port.TryCount(10, out var count));
             Assert.Equal(7, count);
+            Assert.True(port.TryCount(12, out count));
+            Assert.Equal(0, count);
+
+            var delivery = port.Start(DutyLoopAction.TurnIn, new DutyLoopOptions());
+            Assert.Equal("Grand Company rank is too low for expert delivery.", delivery.Reason);
 
             bags[3].IsLoaded = false;
             Assert.False(port.TryCount(10, out count));
@@ -80,5 +85,5 @@ public sealed unsafe class MemApiDutyLoopInventoryTests
     private static uint MaxSeals(InventoryManager* _, byte company) => 1000u * company;
 
     [UnmanagedCallersOnly]
-    private static byte Rank(PlayerState* _) => 8;
+    private static byte Rank(PlayerState* _) => 5;
 }
