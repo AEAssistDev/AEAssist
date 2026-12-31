@@ -24,7 +24,9 @@ public enum PartnerPairPreset : byte
     /// <summary>主流支援+近战/远程配对：MT+D1、ST+D2、H1+D3、H2+D4。</summary>
     SupportMelee = 0,
     /// <summary>时钟位邻近配对：MT+D3、ST+D4、H1+D1、H2+D2。</summary>
-    ClockAdjacent = 1
+    ClockAdjacent = 1,
+    /// <summary>日服野队ぬけまる式配对：MT+D3、H1+D1、H2+D4、ST+D2。</summary>
+    NukemaruPairs = 2
 }
 
 /// <summary>
@@ -96,6 +98,18 @@ public static class PartyGroupHelper
                 PartyPosition.ST or PartyPosition.D4 => PartyPositionMask.ST | PartyPositionMask.D4,
                 PartyPosition.H1 or PartyPosition.D1 => PartyPositionMask.H1 | PartyPositionMask.D1,
                 PartyPosition.H2 or PartyPosition.D2 => PartyPositionMask.H2 | PartyPositionMask.D2,
+                _ => PartyPositionMask.None
+            };
+        }
+
+        if (preset == PartnerPairPreset.NukemaruPairs)
+        {
+            return pos switch
+            {
+                PartyPosition.MT or PartyPosition.D3 => PartyPositionMask.MT | PartyPositionMask.D3,
+                PartyPosition.H1 or PartyPosition.D1 => PartyPositionMask.H1 | PartyPositionMask.D1,
+                PartyPosition.H2 or PartyPosition.D4 => PartyPositionMask.H2 | PartyPositionMask.D4,
+                PartyPosition.ST or PartyPosition.D2 => PartyPositionMask.ST | PartyPositionMask.D2,
                 _ => PartyPositionMask.None
             };
         }

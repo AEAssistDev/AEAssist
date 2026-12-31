@@ -97,6 +97,26 @@ public sealed class GroupingEnginePhase1Tests
             PartyPositionMask.MT | PartyPositionMask.D3,
             PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.MT, PartnerPairPreset.ClockAdjacent));
 
+        // NukemaruPairs (JP PF): MT+D3, H1+D1, H2+D4, ST+D2 — differs from both other presets
+        Assert.Equal(
+            PartyPositionMask.MT | PartyPositionMask.D3,
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.D3, PartnerPairPreset.NukemaruPairs));
+        Assert.Equal(
+            PartyPositionMask.H1 | PartyPositionMask.D1,
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.H1, PartnerPairPreset.NukemaruPairs));
+        Assert.Equal(
+            PartyPositionMask.H2 | PartyPositionMask.D4,
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.D4, PartnerPairPreset.NukemaruPairs));
+        Assert.Equal(
+            PartyPositionMask.ST | PartyPositionMask.D2,
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.ST, PartnerPairPreset.NukemaruPairs));
+        Assert.Equal(
+            PartyPositionMask.None,
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.None, PartnerPairPreset.NukemaruPairs));
+        Assert.NotEqual(
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.H2, PartnerPairPreset.NukemaruPairs),
+            PartyGroupHelper.ResolvePartnerPairMask(PartyPosition.H2, PartnerPairPreset.ClockAdjacent));
+
         Assert.Equal(new Vector2(0f, -1f), PartyGroupHelper.GetStandardClockDirectionXZ(PartyPosition.MT));
         Assert.Equal(new Vector2(1f, 0f), PartyGroupHelper.GetStandardClockDirectionXZ(PartyPosition.H2));
         Assert.Equal(new Vector2(0f, 1f), PartyGroupHelper.GetStandardClockDirectionXZ(PartyPosition.ST));

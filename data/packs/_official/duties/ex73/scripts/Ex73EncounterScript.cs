@@ -2215,9 +2215,11 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
             var actionId = _isLightParty ? AidShockwaveLp : AidShockwavePs;
             var groupingMode = _isLightParty ? PartyGroupingMode.LightParty : PartyGroupingMode.PartnerPairs;
             var pairOpt = Module.ActiveStrategy.GetOption("shockwave.pairs", "support_melee");
-            var pairPreset = string.Equals(pairOpt, "clock_adjacent", StringComparison.OrdinalIgnoreCase)
-                ? PartnerPairPreset.ClockAdjacent
-                : PartnerPairPreset.SupportMelee;
+            var pairPreset = string.Equals(pairOpt, "nukemaru_pairs", StringComparison.OrdinalIgnoreCase)
+                ? PartnerPairPreset.NukemaruPairs
+                : string.Equals(pairOpt, "clock_adjacent", StringComparison.OrdinalIgnoreCase)
+                    ? PartnerPairPreset.ClockAdjacent
+                    : PartnerPairPreset.SupportMelee;
             var selfId = world.Player.EntityId;
             var selfPartyPos = world.Player.PartyPosition;
             var selfPosBit = selfPartyPos != PartyPosition.None ? selfPartyPos.ToMask() : PartyPositionMask.None;
