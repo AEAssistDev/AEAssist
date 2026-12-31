@@ -399,6 +399,129 @@ public sealed class OccultCrescentRaiseTests
         Assert.Equal(ErrorCode.ActionUnavailable, host.ValidateLive(intent, occultRaiseId, frozen));
     }
 
+    [Theory]
+    [InlineData(ReviveId)]
+    [InlineData(OccultRaiseId)]
+    public void CastedOccultRaiseDoesNotPreemptInstantJobRaiseOrSuppressSwiftcast(uint occultRaiseId)
+    {
+        var instantJobDecision = Select(
+            occultRaiseId,
+            job: JobId.Summoner,
+            occultCastTimeMs: 2_500L,
+            playerStatusId: SwiftcastStatusId,
+            allowHardcastRaise: true);
+
+        Assert.NotNull(instantJobDecision);
+        Assert.Equal(SmnRaiseId, instantJobDecision.Value.ActionId);
+
+        var ogcdPrepDecision = Select(
+            occultRaiseId,
+            job: JobId.Summoner,
+            canSubmitGcd: false,
+            canUseOgcd: true,
+            gcdRemainingMs: 1200f,
+            occultCooldownMs: 1200f,
+            occultCastTimeMs: 2_500L,
+            allowHardcastRaise: true);
+
+        Assert.NotNull(ogcdPrepDecision);
+        Assert.Equal(SwiftcastId, ogcdPrepDecision.Value.ActionId);
+        Assert.Equal("host.action.raise.swiftcast", ogcdPrepDecision.Value.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(ReviveId, false, false, false, 0u, false, false)]
+    [InlineData(ReviveId, true, true, false, 0u, false, false)]
+    [InlineData(ReviveId, true, false, true, 0u, false, false)]
+    [InlineData(ReviveId, true, false, false, SwiftcastStatusId, false, false)]
+    [InlineData(ReviveId, true, false, false, 0u, true, false)]
+    [InlineData(ReviveId, true, false, false, 0u, false, true)]
+    [InlineData(OccultRaiseId, true, false, false, 0u, false, true)]
+    public void CastedOccultRaiseHonorsHardcastAndMovementGates(
+        uint occultRaiseId, bool allowHardcastRaise, bool isMoving, bool holdCasts,
+        uint playerStatusId, bool instantOnlyMode, bool expectedRaise)
+    {
+        const long castTimeMs = 2_500L;
+        var decision = Select(
+            occultRaiseId,
+            job: JobId.Bard,
+            occultCastTimeMs: castTimeMs,
+            allowHardcastRaise: allowHardcastRaise,
+            isMoving: isMoving,
+            holdCasts: holdCasts,
+            playerStatusId: playerStatusId,
+            mode: instantOnlyMode ? RaiseSelectionMode.InstantOnly : RaiseSelectionMode.All);
+
+        if (expectedRaise)
+        {
+            Assert.NotNull(decision);
+            Assert.Equal(occultRaiseId, decision.Value.ActionId);
+            Assert.Equal(castTimeMs, decision.Value.CastTimeMs);
+        }
+        else
+        {
+            Assert.Null(decision);
+        }
+    }
+
+    [Theory]
+    [InlineData(ReviveId, 1_500L, false)]
+    [InlineData(OccultRaiseId, 1_500L, false)]
+    [InlineData(ReviveId, 3_000L, true)]
+    [InlineData(OccultRaiseId, 3_000L, true)]
+    public void CastedOccultRaisePropagatesCastTimeToCastSubmissionGateInScheduler(
+        uint occultRaiseId, long maxCastTimeMs, bool expectedSubmitted)
+    {
+        const long castTimeMs = 2_500L;
+        var config = new Configuration
+        {
+            CombatRoutine = new() { IsEnabled = true, AutoRaise = true, AllowHardcastRaise = true },
+            DutyActions = new() { AutoUseOccultCrescentActions = true }
+        };
+        PhantomActionSlots slots = default;
+        slots[0] = occultRaiseId;
+        var actions = CreateActions(slots, occultRaiseId, 0f, hasEnoughMp: true, occultCastTimeMs: castTimeMs);
+        var scheduler = new CombatScheduler(
+            config.CombatRoutine,
+            aoeActions: null,
+            frameworkActionDecision: new(config.CombatRoutine, actions, null, config.DutyActions),
+            diagnosticsEnabled: false,
+            actions: actions,
+            dutyActions: new(config, actions, null));
+        var executor = new HarnessExecutionHost();
+        var frame = BuildFrame(
+            JobId.Bard,
+            OccultSouth,
+            canSubmitGcd: true,
+            canUseOgcd: true,
+            gcdRemainingMs: 0f,
+            playerStatusId: 0,
+            targetStatusId: 0,
+            aliveAllyRole: null,
+            aliveAllyHpPercent: 100,
+            isMoving: false,
+            nowMs: 1_000L,
+            history: default);
+        var hostState = new ExecutionHostState(1_000L, PlayerId, 0f, 2500f, 0f, false)
+        {
+            MaxCastTimeMs = maxCastTimeMs
+        };
+
+        scheduler.ExecuteFrame(frame, hostState, executor, null, true, false);
+
+        if (expectedSubmitted)
+        {
+            var attempt = Assert.Single(scheduler.Attempts);
+            Assert.Equal(occultRaiseId, attempt.ActualId);
+            Assert.Equal("host.action.raise", attempt.ActionKey.Value);
+        }
+        else
+        {
+            Assert.Empty(scheduler.Attempts);
+            Assert.Equal(0, executor.Requests);
+        }
+    }
+
     private static ActionUseResult CaptureUseAction(uint actionId, ulong targetId, ref uint? capturedActionId, ref ulong? capturedTargetId)
     {
         capturedActionId = actionId;
@@ -463,12 +586,15 @@ public sealed class OccultCrescentRaiseTests
         bool canUseOgcd = true,
         float gcdRemainingMs = 0f,
         float occultCooldownMs = 0f,
+        long occultCastTimeMs = 0L,
         uint playerStatusId = 0,
         uint targetStatusId = 0,
         bool allowHardcastRaise = false,
         bool hasEnoughMp = true,
         bool suppressNormalRaise = false,
         bool isMoving = false,
+        bool holdCasts = false,
+        RaiseSelectionMode mode = RaiseSelectionMode.All,
         DutyActionSettings? dutySettings = null,
         JobRole? aliveAllyRole = null,
         int aliveAllyHpPercent = 100,
@@ -483,12 +609,15 @@ public sealed class OccultCrescentRaiseTests
             canUseOgcd,
             gcdRemainingMs,
             occultCooldownMs,
+            occultCastTimeMs,
             playerStatusId,
             targetStatusId,
             allowHardcastRaise,
             hasEnoughMp,
             suppressNormalRaise,
             isMoving,
+            holdCasts,
+            mode,
             dutySettings,
             aliveAllyRole,
             aliveAllyHpPercent,
@@ -504,12 +633,15 @@ public sealed class OccultCrescentRaiseTests
         bool canUseOgcd = true,
         float gcdRemainingMs = 0f,
         float occultCooldownMs = 0f,
+        long occultCastTimeMs = 0L,
         uint playerStatusId = 0,
         uint targetStatusId = 0,
         bool allowHardcastRaise = false,
         bool hasEnoughMp = true,
         bool suppressNormalRaise = false,
         bool isMoving = false,
+        bool holdCasts = false,
+        RaiseSelectionMode mode = RaiseSelectionMode.All,
         DutyActionSettings? dutySettings = null,
         JobRole? aliveAllyRole = null,
         int aliveAllyHpPercent = 100,
@@ -518,7 +650,7 @@ public sealed class OccultCrescentRaiseTests
     {
         PhantomActionSlots slots = default;
         slots[0] = occultRaiseId;
-        var actions = CreateActions(slots, occultRaiseId, occultCooldownMs, hasEnoughMp);
+        var actions = CreateActions(slots, occultRaiseId, occultCooldownMs, hasEnoughMp, occultCastTimeMs);
         var settings = new CombatRoutineSettings
         {
             IsEnabled = true,
@@ -543,6 +675,8 @@ public sealed class OccultCrescentRaiseTests
             frame,
             canUseOgcd: canUseOgcd,
             out holdFrame,
+            holdCasts: holdCasts,
+            mode: mode,
             suppressNormalRaise: suppressNormalRaise);
     }
 
@@ -550,7 +684,8 @@ public sealed class OccultCrescentRaiseTests
         PhantomActionSlots slots,
         uint occultRaiseId,
         float occultCooldownMs,
-        bool hasEnoughMp)
+        bool hasEnoughMp,
+        long occultCastTimeMs = 0L)
     {
         return DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
         {
@@ -565,7 +700,7 @@ public sealed class OccultCrescentRaiseTests
             nameof(IMemApiAction.GetCooldownMs) => (uint)args![0]! == occultRaiseId ? occultCooldownMs : 0f,
             nameof(IMemApiAction.IsResourceSufficient) => hasEnoughMp,
             nameof(IMemApiAction.CheckActionRange) => ActionRangeCheck.Ok,
-            nameof(IMemApiAction.GetCastTimeMs) => (uint)args![0]! == occultRaiseId ? 0L : 8000L,
+            nameof(IMemApiAction.GetCastTimeMs) => (uint)args![0]! == occultRaiseId ? occultCastTimeMs : 8000L,
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
     }

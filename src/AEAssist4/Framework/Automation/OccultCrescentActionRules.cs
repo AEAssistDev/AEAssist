@@ -56,7 +56,6 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
 
         var priority = action.Trigger switch
         {
-            PhantomTrigger.Raise => 100,
             PhantomTrigger.EmergencyGuard => 95,
             PhantomTrigger.Cleanse => 85,
             PhantomTrigger.SelfHeal or PhantomTrigger.Heal or PhantomTrigger.PartyHeal or PhantomTrigger.AreaHealTarget

@@ -87,13 +87,13 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         var gcdRemaining = window.GcdRemainingMs ?? 0;
         var isHealer = IsHealerPlayer(frame.Player);
 
-        // 新月岛辅助复活（苏生/魔复活）：瞬发且不消耗 MP，可用时优先于常规复活与即刻准备，并保留血线门控。
-        if (TrySelectOccultRaise(frame, gcdRemaining, out var occultRaiseId, out var occultCooldown))
+        var hasOccultRaise = TrySelectOccultRaise(frame, gcdRemaining, out var occultRaiseId, out var occultCooldown,
+            out var occultCastTimeMs);
+        // 瞬发新月岛辅助复活（苏生/魔复活）：不消耗 MP，可用时优先于常规复活与即刻准备，并保留血线门控；
+        // 若未来新增带咏唱时长的辅助复活，不走此瞬发抢占快速路径，以免绕过移动/禁读条拦截或误抑制常规即刻复活。
+        if (hasOccultRaise && occultCastTimeMs == 0L)
         {
-            var occultRange = actions.GetActionRange(occultRaiseId);
-            if (occultRange <= 0f)
-                occultRange = DefaultOccultRaiseRange;
-
+            var occultRange = OccultRaiseRange(occultRaiseId);
             if (isHealer ? HasHealerEmergency(in frame, occultRange) : !PartyHealthy(frame, occultRange, EmergencyHp))
                 return null;
 
@@ -109,11 +109,30 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
                     new(RaiseKey, ContractActionKind.Gcd, ActionLane.Gcd,
                         ActionTarget.ForObjectId(resolvedOccultTarget.ObjectId), Source: "host.action"),
                     occultRaiseId,
-                    0L,
+                    occultCastTimeMs,
                     resolvedOccultTarget);
             }
         }
 
+        var regularChoice = SelectRegularOrVariantRaise(in frame, job, gcdRemaining, isHealer, canUseOgcd, out holdFrame,
+            holdCasts, acrUsesSwiftcast, mode, raidwideAtMs, tankBusterAtMs, suppressNormalRaise);
+        if (regularChoice is not null || holdFrame)
+            return regularChoice;
+
+        // 兜底：若未来新增带咏唱时长的辅助复活，仅在常规/多变复活未命中时按硬读条与稳血门控执行，并透传真实咏唱时长给 CastSubmissionGate。
+        if (hasOccultRaise && occultCastTimeMs > 0L)
+            return TrySelectHardcastOccultRaise(in frame, occultRaiseId, occultCooldown, occultCastTimeMs, isHealer,
+                holdCasts, mode, raidwideAtMs, tankBusterAtMs);
+
+        return null;
+    }
+
+    private FrameworkActionChoice? SelectRegularOrVariantRaise(in CombatFrame frame, JobId job, float gcdRemaining,
+        bool isHealer, bool canUseOgcd, out bool holdFrame, bool holdCasts, bool acrUsesSwiftcast,
+        RaiseSelectionMode mode, long? raidwideAtMs, long? tankBusterAtMs, bool suppressNormalRaise)
+    {
+        holdFrame = false;
+        var window = frame.ExecutionWindow;
         var normalRaiseId = ActionFor(job);
         var resurrectionRestricted = HasStatus(frame, frame.Player.ObjectId, ResurrectionRestrictedStatus);
         var normalRaiseAllowed = !suppressNormalRaise && normalRaiseId != 0 && Learned(normalRaiseId)
@@ -191,6 +210,38 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         return preparation;
     }
 
+    private FrameworkActionChoice? TrySelectHardcastOccultRaise(in CombatFrame frame, uint raiseId, float cooldown,
+        long castTimeMs, bool isHealer, bool holdCasts, RaiseSelectionMode mode, long? raidwideAtMs, long? tankBusterAtMs)
+    {
+        if (mode == RaiseSelectionMode.InstantOnly
+            || !settings.AllowHardcastRaise || holdCasts || frame.Player.IsMoving != false
+            || !frame.ExecutionWindow.CanSubmitGcd
+            || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus))
+            return null;
+
+        var range = OccultRaiseRange(raiseId);
+        if (isHealer
+            ? HasHealerEmergency(in frame, range)
+                || !IsHealerPartyStableForHardcast(in frame, range, castTimeMs, raidwideAtMs, tankBusterAtMs)
+            : !PartyHealthy(frame, range, StableHp))
+            return null;
+
+        return ChooseTarget(frame, raiseId, range, cooldown, isHardcast: true) is { } target
+            ? new(
+                new(RaiseKey, ContractActionKind.Gcd, ActionLane.Gcd,
+                    ActionTarget.ForObjectId(target.ObjectId), Source: "host.action"),
+                raiseId,
+                castTimeMs,
+                target)
+            : null;
+    }
+
+    private float OccultRaiseRange(uint raiseId)
+    {
+        var range = actions.GetActionRange(raiseId);
+        return range > 0f ? range : DefaultOccultRaiseRange;
+    }
+
     private FrameworkActionChoice? ChoosePreparation(JobId job, bool thinAir, bool instant, bool swiftReady, bool hardcast,
         bool enoughMp, bool variantRaise)
     {
@@ -199,11 +250,14 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         return swiftReady && enoughMp ? Preparation(SwiftcastKey, Swiftcast) : null;
     }
 
-    // 蜃景幻界新月岛的辅助复活（苏生/魔复活）：瞬发且不消耗 MP；仅在冷却于当前 GCD 结束前转好时命中，否则允许回退常规复活。
-    private bool TrySelectOccultRaise(in CombatFrame frame, float gcdRemaining, out uint raiseId, out float cooldown)
+    // 蜃景幻界新月岛的辅助复活（苏生/魔复活）：仅在冷却于当前 GCD 结束前转好时命中，否则允许回退常规复活；
+    // 优先命中瞬发辅助复活，带咏唱时长的动作仅作为兜底候选返回。
+    private bool TrySelectOccultRaise(in CombatFrame frame, float gcdRemaining, out uint raiseId, out float cooldown,
+        out long castTimeMs)
     {
         raiseId = 0;
         cooldown = 0;
+        castTimeMs = 0;
         if (!OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId)
             || dutyActions is not { AutoUseOccultCrescentActions: true } occultSettings)
             return false;
@@ -219,11 +273,22 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
             var cd = actions.GetCooldownMs(id);
             if (!(cd <= gcdRemaining + 1))
                 continue;
-            raiseId = id;
-            cooldown = cd;
-            return true;
+            var ct = Math.Max(0L, actions.GetCastTimeMs(id));
+            if (ct == 0L)
+            {
+                raiseId = id;
+                cooldown = cd;
+                castTimeMs = 0L;
+                return true;
+            }
+            if (raiseId == 0)
+            {
+                raiseId = id;
+                cooldown = cd;
+                castTimeMs = ct;
+            }
         }
-        return false;
+        return raiseId != 0;
     }
 
     // 特殊迷宫探索的多变复活：只读取当前槽位里实际存在的复活动作。
