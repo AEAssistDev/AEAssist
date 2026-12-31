@@ -1087,6 +1087,40 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.StepFrame(8);
                 session.CaptureWindow(MainWin, "05d_dutyflow_autolevel.png");
 
+                var jobsToggle = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.jobs.enabled"));
+                jobsToggle.Click();
+                session.StepFrame(8);
+                var jobPicker = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("dutyflow.jobs.add"));
+                jobPicker.SelectCombo(JobLocalization.GetDisplayName(JobId.Bard));
+                session.StepFrame(8);
+                Require(runPlan.LevelJobs is [{ TargetLevel: 0 }], "New jobs should inherit the shared level");
+                var custom = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.jobs.override"));
+                custom.Click();
+                session.StepFrame(6);
+                session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.target")).Fill("85");
+                session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.shared")).Fill("90");
+                Require(runPlan.LevelJobs[0].TargetLevel == 85, "Shared level changed an overridden target");
+                custom.Click();
+                session.StepFrame(6);
+                Require(runPlan.LevelJobs[0].ResolveTarget(runPlan.AutoLevelTargetLevel) == 90, "Reset did not restore shared level");
+                custom.Click();
+                session.StepFrame(6);
+                session.Locate(MainWin, UiWidgetRole.TextInput, label: App.Loc("dutyflow.jobs.target")).Fill("85");
+                jobPicker.SelectCombo(JobLocalization.GetDisplayName(JobId.BlackMage));
+                session.StepFrame(8);
+                Require(runPlan.LevelJobs is [{ TargetLevel: 85 }, { TargetLevel: 0 }], "Unexpected job order or overrides");
+                session.Input.MoveMouse(new Vector2(650f, 600f));
+                session.StepFrame(4);
+                session.Input.MouseWheel(-3f);
+                session.StepFrame(10);
+                session.CaptureWindow(MainWin, "05d_dutyflow_job_queue.png");
+                session.Input.MouseWheel(3f);
+                session.StepFrame(10);
+                jobsToggle.Click();
+                runPlan.LevelJobs.Clear();
+                session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-al-cap-100").Click();
+                session.StepFrame(8);
+
                 // 切到自由模式：验证多来源分组、重复次数与干净副本选择列表。
                 session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##df-mode-tabs-1").Click();
                 session.StepFrame(8);
