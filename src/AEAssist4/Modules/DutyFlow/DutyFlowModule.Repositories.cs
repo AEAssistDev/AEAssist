@@ -249,6 +249,7 @@ internal sealed partial class DutyFlowModule
 
     private bool DrawRepoSourceSection(DutyFlowSourceSnapshot source, DutyFlowRepositorySnapshot snapshot, string query)
     {
+        var displayTitle = RepositoryDisplayNameResolver.Resolve(source.Label, source.Manifest?.Name, source.Url);
         IReadOnlyList<DutyFlowRepositoryPackage>? packagesToDraw = null;
         if (source.Manifest is { Packages: { } allPackages })
         {
@@ -272,7 +273,8 @@ internal sealed partial class DutyFlowModule
         }
         else if (query.Length > 0)
         {
-            if (!source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+            if (!displayTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && !source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
                 && !source.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -283,7 +285,7 @@ internal sealed partial class DutyFlowModule
         var accent = UiColors.Accent();
 
         using var scope = ImRaii.PushId(source.Url);
-        UiLayout.TreeNode($"{source.Label}##df-source-node", () =>
+        UiLayout.TreeNode($"{displayTitle}##df-source-node", () =>
         {
             using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
                 UiText.Label(source.Url);
@@ -353,7 +355,7 @@ internal sealed partial class DutyFlowModule
             if (!string.IsNullOrWhiteSpace(manifest.Name) || !string.IsNullOrWhiteSpace(manifest.Author))
             {
                 using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-                    UiText.Label($"{manifest.Name ?? source.Label} ({manifest.Author ?? "-"})");
+                    UiText.Label($"{manifest.Name ?? displayTitle} ({manifest.Author ?? "-"})");
             }
 
             if (packagesToDraw is null || packagesToDraw.Count == 0)

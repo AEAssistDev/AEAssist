@@ -530,6 +530,7 @@ internal sealed class ContentPacksPanel : IDisposable
 
     private bool DrawRepositorySourceSection(ContentPackRepositorySourceSnapshot source, string query)
     {
+        var displayTitle = RepositoryDisplayNameResolver.Resolve(source.Label, source.Index?.DisplayName, source.Url);
         IReadOnlyList<ContentPackRemoteEntry>? packsToDraw = null;
         if (source.Index is { Packs: { } allPacks })
         {
@@ -553,7 +554,8 @@ internal sealed class ContentPacksPanel : IDisposable
         }
         else if (query.Length > 0)
         {
-            if (!source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+            if (!displayTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && !source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
                 && !source.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -562,7 +564,7 @@ internal sealed class ContentPacksPanel : IDisposable
 
         var accent = UiColors.Accent();
         using var scope = ImRaii.PushId(source.Url);
-        UiLayout.TreeNode($"{source.Label}##cp-source-node", () =>
+        UiLayout.TreeNode($"{displayTitle}##cp-source-node", () =>
         {
             using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
                 UiText.Label(source.Url);

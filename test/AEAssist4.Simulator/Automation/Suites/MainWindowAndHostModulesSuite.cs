@@ -1038,13 +1038,19 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.StepFrame(8);
 
                 var runPlan = dutyFlow.GetActiveRunPlan();
-                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
+                var coreCardNode = session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
                 session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_plan_card").ExpectVisible();
                 session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_options_card").ExpectVisible();
 
                 var startBtn = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##df-start");
                 session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("dutyflow.navex_missing")).ExpectNotVisible();
-                Require(startBtn.ResolveOne().Enabled, "DutyFlow start button should be enabled when Navex is available");
+                var startNode = startBtn.ResolveOne();
+                Require(startNode.Enabled, "DutyFlow start button should be enabled when Navex is available");
+                var startOffsetX = startNode.Min.X - coreCardNode.Min.X;
+                var coreCardWidth = coreCardNode.Max.X - coreCardNode.Min.X;
+                Require(
+                    startOffsetX >= 0f && startOffsetX < coreCardWidth * 0.35f,
+                    $"DutyFlow start button should be left-aligned inside core card (offsetX={startOffsetX:F1}, cardW={coreCardWidth:F1})");
                 startBtn.Click();
                 session.StepFrame(4);
                 Require(dutyFlow.Enabled, "DutyFlow.Enabled did not flip true after Start click");
