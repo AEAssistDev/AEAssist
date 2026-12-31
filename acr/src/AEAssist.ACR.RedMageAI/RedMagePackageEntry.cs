@@ -31,7 +31,7 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
         var debugPanel = new RedMageDebugPanel(debugMonitor);
         const string windowKey = "redmage-gcd-window";
         var window = new CasterWindow(policy.Gcd, debugMonitor.Record,
-            static rule => rule is "rdm.gcd.vercure" or "rdm.gcd.verraise");
+            RedMageGcdRules.IsSupportRule);
         return Rotation.Create()
             .ActionCatalog(RedMageActions.Catalog)
             .Ui(RedMageSettings.Ui)

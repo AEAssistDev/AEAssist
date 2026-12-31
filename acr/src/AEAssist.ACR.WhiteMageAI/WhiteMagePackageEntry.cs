@@ -29,7 +29,7 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
         var debugPanel = new WhiteMageDebugPanel(monitor);
         const string windowKey = "white-mage-gcd-window";
         var window = new CasterWindow(policy.ProbeGcd, monitor.Record,
-            static rule => rule is "whm.gcd.heal" or "whm.gcd.heal-emergency" or "whm.gcd.plenary-heal" or "whm.gcd.group-first");
+            WhiteMageGcdRules.IsSupportRule);
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
