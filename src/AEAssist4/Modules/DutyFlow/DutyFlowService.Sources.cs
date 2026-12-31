@@ -291,12 +291,10 @@ public sealed partial class DutyFlowService
             for (var i = 0; i < snapshot.Sources.Count; i++)
             {
                 var src = snapshot.Sources[i];
-                var label = !string.IsNullOrWhiteSpace(src.Manifest?.Name)
-                    ? src.Manifest.Name!.Trim()
-                    : !string.IsNullOrWhiteSpace(src.Label)
-                        ? src.Label.Trim()
-                        : src.Url;
-                sourceLabelByUrl[src.Url] = label;
+                sourceLabelByUrl[src.Url] = RepositoryDisplayNameResolver.Resolve(
+                    customLabel: src.Label,
+                    manifestName: src.Manifest?.Name,
+                    url: src.Url);
             }
 
             var packages = _repositoryService.GetEnabledInstalledPackages();
@@ -317,7 +315,11 @@ public sealed partial class DutyFlowService
                     groupId = $"repo:{normalizedUrl}";
                     displayName = sourceLabelByUrl.TryGetValue(normalizedUrl, out var knownLabel)
                         ? knownLabel
-                        : ExtractHostOrName(normalizedUrl, pkg.DisplayName);
+                        : RepositoryDisplayNameResolver.Resolve(
+                            customLabel: null,
+                            manifestName: null,
+                            url: normalizedUrl,
+                            fallback: pkg.DisplayName);
                 }
                 else
                 {
@@ -386,24 +388,6 @@ public sealed partial class DutyFlowService
         }
 
         return specs;
-    }
-
-    private static string ExtractHostOrName(string url, string fallback)
-    {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            var segs = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            for (var i = segs.Length - 1; i >= 0; i--)
-            {
-                if (!segs[i].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                    return segs[i];
-            }
-
-            if (!string.IsNullOrWhiteSpace(uri.Host))
-                return uri.Host;
-        }
-
-        return string.IsNullOrWhiteSpace(fallback) ? url : fallback;
     }
 
     private static string? ResolveDutyRootFromFlowFile(string flowFilePath)

@@ -344,6 +344,39 @@ public sealed class DutyFlowMultiSourceAndAutoLevelTests : IDisposable
         Assert.Null(doc100);
     }
 
+    [Fact]
+    public void SourceGroupResolvesFriendlySlugWhenRepositorySourceHasRawUrlLabel()
+    {
+        const string rawRepoUrl = "https://34-96-201-240.sslip.io:8443/repos/dutyflow-pro/trust-repo.json";
+
+        // 模拟旧配置将完整原始 URL 持久化为 Label 且尚未探查清单的场景
+        _configuration.DutyFlow.RepositorySources.Add(new DutyFlowRepositorySourceEntry
+        {
+            Url = rawRepoUrl,
+            Label = rawRepoUrl,
+            Enabled = true,
+        });
+
+        WriteInstalledRepoPackage(
+            _reposRootDir,
+            packageId: "dutyflow-pro-pack",
+            displayName: "DutyFlow Pro Pack",
+            sourceUrl: rawRepoUrl,
+            dutyKey: "d06haukke",
+            territoryId: 1040u,
+            cfcId: 6u,
+            minLevel: 28,
+            flowDisplayName: "Pro-Haukke",
+            requiresTp: true);
+
+        _repoService.RefreshInstalledSnapshot();
+        _duty.GetAvailableFlows(forceReload: true);
+
+        var groups = _duty.GetSourceGroups();
+        var proGroup = Assert.Single(groups, g => string.Equals(g.SourceId, $"repo:{rawRepoUrl}", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("dutyflow-pro", proGroup.DisplayName);
+    }
+
     public void Dispose()
     {
         _duty.StopCycle();

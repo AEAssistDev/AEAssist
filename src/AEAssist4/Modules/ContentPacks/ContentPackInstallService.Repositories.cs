@@ -16,6 +16,7 @@ public sealed partial class ContentPackInstallService
     private readonly object _reposLock = new();
     private bool _reposLoaded;
     private List<ContentPackRepositorySourceSnapshot> _repoSources = [];
+    private readonly Dictionary<string, string> _repoCustomLabels = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ContentPackRepositorySourceSnapshot> _repoSourcesSnapshot = [];
     private string? _lastCorruptReposPathBackedUp;
 
@@ -49,9 +50,9 @@ public sealed partial class ContentPackInstallService
                 return false;
             }
 
-            var displayLabel = string.IsNullOrWhiteSpace(label)
-                ? BuildDefaultRepoLabel(parsedUri)
-                : label.Trim();
+            var customLabel = string.IsNullOrWhiteSpace(label) ? string.Empty : label.Trim();
+            _repoCustomLabels[normalizedUrl] = customLabel;
+            var displayLabel = RepositoryDisplayNameResolver.Resolve(customLabel, manifestName: null, normalizedUrl);
 
             _repoSources.Add(new ContentPackRepositorySourceSnapshot(
                 normalizedUrl,
@@ -86,6 +87,7 @@ public sealed partial class ContentPackInstallService
             removed = _repoSources.RemoveAll(s => string.Equals(s.Url, trimmed, StringComparison.OrdinalIgnoreCase)) > 0;
             if (removed)
             {
+                _repoCustomLabels.Remove(trimmed);
                 SaveRepositoriesStoreLocked();
                 PublishRepositorySnapshotsLocked();
             }
@@ -224,8 +226,11 @@ public sealed partial class ContentPackInstallService
                 else if (fetch.Index is not null)
                 {
                     readyIndex = fetch.Index;
+                    _repoCustomLabels.TryGetValue(current.Url, out var customLabel);
+                    var resolvedLabel = RepositoryDisplayNameResolver.Resolve(customLabel, fetch.Index.DisplayName, current.Url);
                     _repoSources[idx] = current with
                     {
+                        Label = resolvedLabel,
                         State = ContentPackRepoProbeState.Ready,
                         Index = fetch.Index,
                         Error = null,
@@ -370,9 +375,13 @@ public sealed partial class ContentPackInstallService
                     continue;
 
                 var label = ReadString(item, "label");
+                var customLabel = string.IsNullOrWhiteSpace(label) || RepositoryDisplayNameResolver.IsRawUrl(label)
+                    ? string.Empty
+                    : label.Trim();
+                _repoCustomLabels[normalized] = customLabel;
                 list.Add(new ContentPackRepositorySourceSnapshot(
                     normalized,
-                    string.IsNullOrWhiteSpace(label) ? BuildDefaultRepoLabel(uri) : label.Trim(),
+                    RepositoryDisplayNameResolver.Resolve(customLabel, manifestName: null, normalized),
                     ContentPackRepoProbeState.Idle,
                     Index: null,
                     Error: null));
@@ -393,10 +402,14 @@ public sealed partial class ContentPackInstallService
     {
         var packsRoot = _runtime.Lifecycle.PacksRoot;
         Directory.CreateDirectory(packsRoot);
-        var array = new JsonArray(_repoSources.Select(s => (JsonNode)new JsonObject
+        var array = new JsonArray(_repoSources.Select(s =>
         {
-            ["url"] = s.Url,
-            ["label"] = s.Label,
+            _repoCustomLabels.TryGetValue(s.Url, out var customLabel);
+            return (JsonNode)new JsonObject
+            {
+                ["url"] = s.Url,
+                ["label"] = customLabel ?? string.Empty,
+            };
         }).ToArray());
 
         var json = new JsonObject
@@ -467,11 +480,5 @@ public sealed partial class ContentPackInstallService
         }
 
         handlers.Invoke();
-    }
-
-    private static string BuildDefaultRepoLabel(Uri uri)
-    {
-        var seg = Path.GetFileName(uri.AbsolutePath.TrimEnd('/'));
-        return string.IsNullOrWhiteSpace(seg) ? uri.Host : $"{uri.Host}/{seg}";
     }
 }

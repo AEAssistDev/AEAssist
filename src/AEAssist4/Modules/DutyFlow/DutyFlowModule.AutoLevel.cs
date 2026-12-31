@@ -51,6 +51,7 @@ internal sealed partial class DutyFlowModule
     private int _cachedAutoPreviewSourceVersion = -1;
     private string _cachedAutoPreviewLang = string.Empty;
     private string _cachedAutoPreviewText = string.Empty;
+    private string? _cachedAutoPreviewSourceTooltip;
     private Vector4 _cachedAutoPreviewColor = UiColors.Info;
     private bool _cachedAutoPreviewNeedsSetPos;
     private bool _hasAutoPreviewCache;
@@ -181,6 +182,8 @@ internal sealed partial class DutyFlowModule
         UiText.Disabled(App.Loc("dutyflow.auto_level_next_label")); // 当前匹配：
         UiLayout.SameLine();
         StatusBadge.Draw(_cachedAutoPreviewText, _cachedAutoPreviewColor, id: "df-al-next-match");
+        if (!string.IsNullOrEmpty(_cachedAutoPreviewSourceTooltip))
+            UiTooltip.ForLast(_cachedAutoPreviewSourceTooltip);
 
         UiLayout.Spacer();
 
@@ -479,6 +482,9 @@ internal sealed partial class DutyFlowModule
                     ResolveSourceDisplayNameById(eval.Spec.SourceId),
                     isBuiltIn ? UiColors.Info : accent,
                     id: "df-al-src");
+                var srcTip = ResolveSourceTooltipById(eval.Spec.SourceId);
+                if (!string.IsNullOrEmpty(srcTip))
+                    UiTooltip.ForLast(srcTip);
             }
 
             UiLayout.SameLine();
@@ -578,6 +584,7 @@ internal sealed partial class DutyFlowModule
         if (reachedCap)
         {
             _cachedAutoPreviewText = App.Loc("dutyflow.auto_level_reached_cap", effectiveTarget); // 已达目标 Lv.{0}
+            _cachedAutoPreviewSourceTooltip = null;
             _cachedAutoPreviewColor = UiColors.Success;
             return;
         }
@@ -590,6 +597,9 @@ internal sealed partial class DutyFlowModule
             _cachedAutoPreviewText = _sourceGroups.Count > 1 && !string.IsNullOrWhiteSpace(matchedSourceId)
                 ? $"[Lv.{matched.MinLevel}] {flowName} · {ResolveSourceDisplayNameById(matchedSourceId)}"
                 : $"[Lv.{matched.MinLevel}] {flowName}";
+            _cachedAutoPreviewSourceTooltip = _sourceGroups.Count > 1 && !string.IsNullOrWhiteSpace(matchedSourceId)
+                ? ResolveSourceTooltipById(matchedSourceId)
+                : null;
             _cachedAutoPreviewColor = UiColors.Success;
             return;
         }
@@ -597,6 +607,7 @@ internal sealed partial class DutyFlowModule
         _cachedAutoPreviewText = _service.IsPreviewFlowsLoading && _availableFlows.Count == 0
             ? _cachedLoadingLabel
             : App.Loc("dutyflow.auto_level_next_none"); // 暂无可进练级副本
+        _cachedAutoPreviewSourceTooltip = null;
         _cachedAutoPreviewColor = needsSetPos ? UiColors.Warning : UiColors.TextMuted();
     }
 
