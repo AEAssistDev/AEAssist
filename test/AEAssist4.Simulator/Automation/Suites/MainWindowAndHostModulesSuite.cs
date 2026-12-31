@@ -241,15 +241,17 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             catAction.Click();
             catAction.ExpectChecked(true);
 
+            var initialDisableInHighEnd = cr.DisableAutoActionsInHighEnd;
+            var disableInHighEndCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.disable_auto_actions_in_high_end"));
+            disableInHighEndCheckbox.Click();
+            Require(cr.DisableAutoActionsInHighEnd == !initialDisableInHighEnd, "DisableAutoActionsInHighEnd did not flip after checkbox click");
+
+            session.CaptureWindow(MainWin, "02b_actions_control_expanded.png");
+
             var initialStance = cr.AutoTankStance;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_tank_stance")).Click();
             Require(cr.AutoTankStance == !initialStance, "AutoTankStance did not flip after checkbox click");
 
-            var initialAutos = cr.AutoAutos;
-            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_autos")).Click();
-            Require(cr.AutoAutos == !initialAutos, "AutoAutos did not flip after checkbox click");
-
-            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_peloton")).Click();
             var initialAntiKnockback = cr.AutoAntiKnockback;
             var antiKnockbackCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_anti_knockback"));
             antiKnockbackCheckbox.Click();
@@ -262,6 +264,15 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AutoTrueNorth == !initialTrueNorth, "AutoTrueNorth did not flip after checkbox click");
             trueNorthCheckbox.Click();
             Require(cr.AutoTrueNorth == initialTrueNorth, "AutoTrueNorth did not flip back after second click");
+
+            disableInHighEndCheckbox.Click();
+            Require(cr.DisableAutoActionsInHighEnd == initialDisableInHighEnd, "DisableAutoActionsInHighEnd did not flip back after second click");
+
+            var initialAutos = cr.AutoAutos;
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_autos")).Click();
+            Require(cr.AutoAutos == !initialAutos, "AutoAutos did not flip after checkbox click");
+
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_peloton")).Click();
             session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##actions-bmr-skip-dash-112").ExpectCount(0);
 
             catAction.Click();

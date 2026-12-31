@@ -167,6 +167,8 @@
   "actions.peloton_scope_duty_only": "仅副本内",
   "actions.peloton_scope_dungeon_only": "仅迷宫与深宫",
   "actions.peloton_scope_duty_and_fate": "副本与 FATE",
+  "actions.disable_auto_actions_in_high_end": "高难环境自动无效化",
+  "actions.disable_auto_actions_in_high_end_hint": "处于高难副本或强制高难模式时，自动盾姿、自动防击退与自动真北临时不生效。",
   "actions.auto_anti_knockback": "自动防击退",
   "actions.auto_anti_knockback_hint": "在副本战斗中收到机制避险或时间轴的击退预测时，自动使用亲疏自行或沉稳咏唱。",
   "actions.auto_true_north": "自动真北",
