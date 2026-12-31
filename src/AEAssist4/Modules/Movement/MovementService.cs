@@ -29,6 +29,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private const long LandingSettleHysteresisMs = 400L;
     private const long SelfTeleportMatchWindowMs = 500L;
     private const float SelfTeleportMatchRadiusSqYalms = 4.0f;
+    private const float HoldPositionGravitySlackYalms = 12.0f;
     private const float CombatNavFailLogThrottleSec = 10f;
 
     private readonly Configuration _configuration;
@@ -69,6 +70,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private long _lastSelfTeleportAtMs = long.MinValue;
     private bool _selfTeleportArrivalPending;
     private bool _selfTeleportSnapBackArmed;
+    private bool _lastSelfTeleportWasHoldPosition;
     private bool _lastCpLoggedDutyActive;
     private bool _lastCpLoggedActive;
     private string _lastCpLoggedSkipReason = string.Empty;
@@ -360,10 +362,17 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
         var combatPositioningOwnsVerifiedRoute = combatPositioningReq.IsActive
             || combatPositioningReq.SuppressMacroFallback;
+        // 宏观纯 3D SetPos 传送（无方向直走、非高空持位，例如高空拉 NPC 进战后立即落回地面点位）直接瞬移到已校地面坐标，
+        // 不经存疑地面步行，不得因玩家此刻正悬于空中（不在 Navex 网格上）把 RequiresVerifiedPath 转为 HoldPosition 卡死在天上。
+        var macroSetPosTeleport = macro.IsActive
+            && macro.UseSetPos
+            && !macro.HoldPosition
+            && macro.DirectMoveDirection3D.LengthSquared() <= 1e-6f;
         // 实时战斗标志可早于避险快照到达，或战斗中无 CombatPositioning 接管时，严禁把地面约束放行给脱战宏导航；
         // 仅当帧停步（HoldPosition = true），不置 HasActiveHazard 以免自激续期 _microHoldUntilSec 导致 CombatPositioning 永久 YieldToPlanarMechanics。
         if (micro.RequiresVerifiedPath
             && !combatPositioningOwnsVerifiedRoute
+            && !macroSetPosTeleport
             && (micro.CombatOnlyVerifiedPath || inCombat || (_condition is null && _auras is null)))
         {
             micro = micro with
@@ -433,7 +442,14 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             };
         }
         var preTeleportPos3D = player.Position;
-        var transitLockRemainingSec = UpdateTransitLockout(preTeleportPos3D, nowMs, inCombat, locoFlags);
+        var macroSetPosHoldActive = macro.IsActive && macro.UseSetPos && macro.HoldPosition;
+        var transitLockRemainingSec = UpdateTransitLockout(
+            preTeleportPos3D,
+            nowMs,
+            inCombat,
+            locoFlags,
+            macroSetPosHoldActive,
+            macro.Destination3D);
 
         ArbitrationCount++;
         LastArbitrationUpdateSeq = updateScope?.Sequence ?? 0;
@@ -463,6 +479,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             _lastSelfTeleportAtMs = nowMs;
             _selfTeleportArrivalPending = true;
             _selfTeleportSnapBackArmed = false;
+            _lastSelfTeleportWasHoldPosition = macro.HoldPosition;
         }
 
         // 仅在机制避险实际启用且非转场锁定时采样走廊可行走位图；有界首领场地内无宏观/战斗寻路时跳过走廊探测，避免浪费 Navex IPC。
@@ -549,7 +566,13 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         }
     }
 
-    private float UpdateTransitLockout(Vector3 playerPos3D, long nowMs, bool inCombat, PlayerLocomotionFlags flags)
+    private float UpdateTransitLockout(
+        Vector3 playerPos3D,
+        long nowMs,
+        bool inCombat,
+        PlayerLocomotionFlags flags,
+        bool macroSetPosHoldActive,
+        Vector3 macroHoldDest3D)
     {
         // 仅跳板/强制腾空（Jumping61）与跨区读图触发滞空安全锁；严禁将纯普通起跳（IsNormalJumping）或战斗水平突进/击退锁死。
         var flagTransit = flags.HasSpecialJumping()
@@ -563,6 +586,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         {
             _selfTeleportArrivalPending = false;
             _selfTeleportSnapBackArmed = false;
+            _lastSelfTeleportWasHoldPosition = false;
         }
 
         var suppressSelfTeleportDiscontinuity = false;
@@ -571,8 +595,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             && float.IsFinite(playerPos3D.Y)
             && float.IsFinite(playerPos3D.Z))
         {
-            if (_selfTeleportArrivalPending
-                && Vector3.DistanceSquared(playerPos3D, _lastSelfTeleportTarget3D) <= SelfTeleportMatchRadiusSqYalms)
+            if (_selfTeleportArrivalPending && MatchesSelfTeleportArrival(playerPos3D, _lastSelfTeleportTarget3D, _lastSelfTeleportWasHoldPosition))
             {
                 suppressSelfTeleportDiscontinuity = true;
                 _selfTeleportArrivalPending = false;
@@ -598,7 +621,25 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
                     var dx = playerPos3D.X - _lastPlayerPos3D.X;
                     var dz = playerPos3D.Z - _lastPlayerPos3D.Z;
                     var deltaXZ = MathF.Sqrt((dx * dx) + (dz * dz));
+                    // 处于 SetPos 高空持位期（或刚结束高空持位准备落地的过渡帧）且保持在悬停柱内时，重力下坠或抗重力重钉带来的纯垂直位移不得误触滞空安全锁。
+                    var inActiveHoldColumn = macroSetPosHoldActive
+                        && float.IsFinite(macroHoldDest3D.X)
+                        && float.IsFinite(macroHoldDest3D.Y)
+                        && float.IsFinite(macroHoldDest3D.Z)
+                        && HorizontalDistanceSquared(playerPos3D, macroHoldDest3D) <= SelfTeleportMatchRadiusSqYalms
+                        && playerPos3D.Y <= macroHoldDest3D.Y + 2.0f;
+                    var inExitingHoldColumn = inSelfTeleportWindow
+                        && _lastSelfTeleportWasHoldPosition
+                        && float.IsFinite(_lastSelfTeleportTarget3D.X)
+                        && float.IsFinite(_lastSelfTeleportTarget3D.Y)
+                        && float.IsFinite(_lastSelfTeleportTarget3D.Z)
+                        && HorizontalDistanceSquared(playerPos3D, _lastSelfTeleportTarget3D) <= SelfTeleportMatchRadiusSqYalms
+                        && playerPos3D.Y <= _lastSelfTeleportTarget3D.Y + 2.0f
+                        && playerPos3D.Y < _lastPlayerPos3D.Y;
+                    var suppressHoldGravityDrop = deltaXZ <= NonCombatHorizontalTeleportThresholdYalms
+                        && (inActiveHoldColumn || inExitingHoldColumn);
                     hasTeleportDiscontinuity = !suppressSelfTeleportDiscontinuity
+                        && !suppressHoldGravityDrop
                         && (absDy > VerticalTeleportThresholdYalms
                             || (!inCombat && deltaXZ > NonCombatHorizontalTeleportThresholdYalms));
                 }
@@ -677,6 +718,26 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             $"[CombatPositioning] Navex {combatNav.Status} (x{combatNav.ConsecutiveFailures}, status={combatNav.LastPathStatus}, reason={req.Reason}): start=({playerPos.X:F1},{playerPos.Y:F1},{playerPos.Z:F1}) -> target=({target.X:F1},{target.Y:F1},{target.Z:F1}), ready={ready}, startOnMesh={startOnMesh}, targetOnMesh={targetOnMesh}, connected={connected}");
     }
 
+    private static bool MatchesSelfTeleportArrival(Vector3 playerPos3D, Vector3 target3D, bool wasHoldPosition)
+    {
+        if (Vector3.DistanceSquared(playerPos3D, target3D) <= SelfTeleportMatchRadiusSqYalms)
+            return true;
+
+        if (!wasHoldPosition)
+            return false;
+
+        return HorizontalDistanceSquared(playerPos3D, target3D) <= SelfTeleportMatchRadiusSqYalms
+            && playerPos3D.Y <= target3D.Y + 2.0f
+            && playerPos3D.Y >= target3D.Y - HoldPositionGravitySlackYalms;
+    }
+
+    private static float HorizontalDistanceSquared(Vector3 a, Vector3 b)
+    {
+        var dx = a.X - b.X;
+        var dz = a.Z - b.Z;
+        return (dx * dx) + (dz * dz);
+    }
+
     private void ResetCombatPositioningLogState()
     {
         _lastCpLoggedDutyActive = false;
@@ -706,6 +767,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _lastSelfTeleportAtMs = long.MinValue;
         _selfTeleportArrivalPending = false;
         _selfTeleportSnapBackArmed = false;
+        _lastSelfTeleportWasHoldPosition = false;
         _combatPositioning?.Reset();
         ResetCombatPositioningLogState();
         _arbiter.Reset();

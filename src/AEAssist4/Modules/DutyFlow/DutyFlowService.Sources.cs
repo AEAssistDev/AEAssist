@@ -17,6 +17,15 @@ public sealed partial class DutyFlowService
     /// <summary>多来源分组目录版本号（每次分组快照更新时单调递增，供 UI 零分配缓存失效判定）。</summary>
     public int SourceCatalogVersion { get; private set; }
 
+    /// <summary>当前活跃或已选流程文档是否显式声明 <c>requiresDirectTeleport</c>。</summary>
+    public bool ActiveDocumentRequiresDirectTeleport =>
+        (_flowEngine.ActiveDocument ?? _cycle.SelectedDocument)?.RequiresDirectTeleport == true;
+
+    /// <summary>当前活跃流程文档是否旁路自动高空拉取亲信 NPC（显式声明直接传送或自带高空/集合等待节点）。</summary>
+    public bool IsSetPosPullNpcBypassedByDocument =>
+        _flowEngine.IsSetPosPullNpcBypassedByDocument
+        || _cycle.SelectedDocument?.RequiresDirectTeleport == true;
+
     /// <summary>返回当前已缓存的全部配置来源分组（首项固定为内置官方分组，随后为第三方仓库、内容包与自定义目录分组）。</summary>
     public IReadOnlyList<DutyFlowSourceGroup> GetSourceGroups()
     {
@@ -101,13 +110,110 @@ public sealed partial class DutyFlowService
             plan.EntryMode,
             liveLevel,
             playerItemLevel,
-            plan.AutoLevelTargetLevel,
+            DutyCycleOrchestrator.ResolveEffectiveAutoLevelCap(plan.AutoLevelTargetLevel),
             caps,
             _dutyControl.GetDutyItemLevelRequired,
             _dutyControl.IsDutyUnlocked,
             _candidateEvalScratch);
 
         return _candidateEvalScratch;
+    }
+
+    /// <summary>读取当前实时玩家等级与平均装等（零分配，供副本流程主卡片状态徽章展示）。</summary>
+    public void ReadLivePlayerStats(out int playerLevel, out int playerItemLevel)
+    {
+        playerLevel = ResolveLivePlayerLevel();
+        playerItemLevel = _dutyControl.ReadAverageItemLevel();
+    }
+
+    /// <summary>
+    /// 预览自动升级模式当前将匹配的下一个副本（零磁盘 I/O）：
+    /// 若用户配置了自定义候选列表则直接复用候选评估；否则按当前预览目录的等级、装等、入口模式与练级迷宫过滤匹配最高可用副本。
+    /// </summary>
+    public DutyFlowDocument? PreviewAutoLevelNextMatch(
+        DutyRunPlan plan,
+        out int playerLevel,
+        out int playerItemLevel,
+        out string matchedSourceId,
+        out bool reachedLevelCap,
+        out bool blockedByDirectTeleport)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        PumpPendingPreviewFlows();
+
+        playerLevel = ResolveLivePlayerLevel();
+        playerItemLevel = _dutyControl.ReadAverageItemLevel();
+        matchedSourceId = string.Empty;
+        blockedByDirectTeleport = false;
+
+        var effectiveTarget = DutyCycleOrchestrator.ResolveEffectiveAutoLevelCap(plan.AutoLevelTargetLevel);
+        reachedLevelCap = playerLevel > 0 && playerLevel >= effectiveTarget;
+        if (reachedLevelCap)
+            return null;
+
+        if (plan.AutoLevelCandidates.Count > 0)
+        {
+            var evals = EvaluateAutoLevelCandidates(plan, out playerLevel, out playerItemLevel);
+            var hasBlockedBySetPos = false;
+            for (var i = 0; i < evals.Count; i++)
+            {
+                if (evals[i].IsSelected)
+                {
+                    matchedSourceId = evals[i].Spec.SourceId;
+                    return evals[i].Document;
+                }
+
+                if (evals[i].BlockReason == DutyFlowCandidateBlockReason.DirectTeleportRequired)
+                    hasBlockedBySetPos = true;
+            }
+
+            blockedByDirectTeleport = hasBlockedBySetPos;
+            return null;
+        }
+
+        if (playerLevel <= 0)
+            return null;
+
+        var caps = _flowPort?.Capabilities ?? _flowEngine.HostCapabilities;
+        var canDirectTeleport = caps.HasFlag(DutyFlowCapabilities.DirectTeleport);
+        var all = _previewCatalog.Documents;
+        DutyFlowDocument? best = null;
+        var sawBlockedBySetPos = false;
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            var doc = all[i];
+            if (playerLevel < doc.MinLevel || !DutyFlowExpansionCatalog.SupportsMode(doc, plan.EntryMode))
+                continue;
+
+            var cfcId = doc.ContentFinderConditionId;
+            var isLeveling = (doc.TerritoryId == 1048u && cfcId == 830u)
+                || (doc.MinLevel is not (>= 50 and < 67) && (_cyclePort?.IsLevelingDungeon(cfcId) ?? true));
+            if (!isLeveling)
+                continue;
+
+            if (playerItemLevel > 0 && cfcId != 0u && _dutyControl.GetDutyItemLevelRequired(cfcId) > playerItemLevel)
+                continue;
+
+            if (doc.RequiresDirectTeleport && !canDirectTeleport)
+            {
+                sawBlockedBySetPos = true;
+                continue;
+            }
+
+            if (best is null
+                || doc.MinLevel > best.MinLevel
+                || (doc.MinLevel == best.MinLevel && doc.TerritoryId > best.TerritoryId)
+                || (doc.MinLevel == best.MinLevel && doc.TerritoryId == best.TerritoryId && doc.ContentFinderConditionId > best.ContentFinderConditionId))
+            {
+                best = doc;
+            }
+        }
+
+        if (best is null)
+            blockedByDirectTeleport = sawBlockedBySetPos;
+
+        return best;
     }
 
     private byte ResolveLivePlayerLevel()
@@ -185,12 +291,10 @@ public sealed partial class DutyFlowService
             for (var i = 0; i < snapshot.Sources.Count; i++)
             {
                 var src = snapshot.Sources[i];
-                var label = !string.IsNullOrWhiteSpace(src.Manifest?.Name)
-                    ? src.Manifest.Name!.Trim()
-                    : !string.IsNullOrWhiteSpace(src.Label)
-                        ? src.Label.Trim()
-                        : src.Url;
-                sourceLabelByUrl[src.Url] = label;
+                sourceLabelByUrl[src.Url] = RepositoryDisplayNameResolver.Resolve(
+                    customLabel: src.Label,
+                    manifestName: src.Manifest?.Name,
+                    url: src.Url);
             }
 
             var packages = _repositoryService.GetEnabledInstalledPackages();
@@ -211,7 +315,11 @@ public sealed partial class DutyFlowService
                     groupId = $"repo:{normalizedUrl}";
                     displayName = sourceLabelByUrl.TryGetValue(normalizedUrl, out var knownLabel)
                         ? knownLabel
-                        : ExtractHostOrName(normalizedUrl, pkg.DisplayName);
+                        : RepositoryDisplayNameResolver.Resolve(
+                            customLabel: null,
+                            manifestName: null,
+                            url: normalizedUrl,
+                            fallback: pkg.DisplayName);
                 }
                 else
                 {
@@ -280,24 +388,6 @@ public sealed partial class DutyFlowService
         }
 
         return specs;
-    }
-
-    private static string ExtractHostOrName(string url, string fallback)
-    {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            var segs = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            for (var i = segs.Length - 1; i >= 0; i--)
-            {
-                if (!segs[i].EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                    return segs[i];
-            }
-
-            if (!string.IsNullOrWhiteSpace(uri.Host))
-                return uri.Host;
-        }
-
-        return string.IsNullOrWhiteSpace(fallback) ? url : fallback;
     }
 
     private static string? ResolveDutyRootFromFlowFile(string flowFilePath)
@@ -594,6 +684,70 @@ public sealed partial class DutyFlowService
         }
 
         return false;
+    }
+
+    private string? ResolvePinnedSourceIdForTerritory(DutyRunPlan runPlan, uint territoryId, bool preferActiveCycle = true)
+    {
+        if (preferActiveCycle && _running)
+        {
+            if (!string.IsNullOrWhiteSpace(_cycle.SelectedSourceId)
+                && (territoryId == 0u || _cycle.SelectedDocument is null || _cycle.SelectedDocument.TerritoryId == territoryId))
+            {
+                return _cycle.SelectedSourceId.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(_lastBoundSelectedSourceId)
+                && (territoryId == 0u || _lastBoundSelectedTerritoryId == 0u || _lastBoundSelectedTerritoryId == territoryId))
+            {
+                return _lastBoundSelectedSourceId.Trim();
+            }
+        }
+
+        if (runPlan.SelectionMode == DutySelectionMode.SpecificDuty
+            && !string.IsNullOrWhiteSpace(runPlan.TargetSourceId)
+            && (territoryId == 0u || runPlan.TargetTerritoryId == 0u || runPlan.TargetTerritoryId == territoryId))
+        {
+            return runPlan.TargetSourceId.Trim();
+        }
+
+        if (runPlan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates
+            && runPlan.AutoLevelCandidates.Count > 0
+            && territoryId != 0u)
+        {
+            for (var i = 0; i < runPlan.AutoLevelCandidates.Count; i++)
+            {
+                var cand = runPlan.AutoLevelCandidates[i];
+                if (cand.TerritoryId == territoryId && !string.IsNullOrWhiteSpace(cand.SourceId))
+                    return cand.SourceId.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private bool TryResolvePreferredSingleFlowSource(
+        string? pinnedSourceId,
+        uint territoryId,
+        string? dutyKey,
+        uint conditionId,
+        out ResolvedFlowSource source,
+        out string? scriptRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(pinnedSourceId)
+            && TryResolveFlowFileForPinnedSource(
+                pinnedSourceId,
+                territoryId,
+                dutyKey,
+                conditionId,
+                out var pinnedPath,
+                out scriptRoot))
+        {
+            source = new ResolvedFlowSource(pinnedPath, DutyFlowCatalog.UserPriority);
+            return true;
+        }
+
+        scriptRoot = null;
+        return TryResolveCurrentSingleFlowSource(territoryId, dutyKey, conditionId, out source);
     }
 
     private void SyncSelectedSourceExecutionBinding()

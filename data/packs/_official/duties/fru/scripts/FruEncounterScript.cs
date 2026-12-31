@@ -3590,7 +3590,7 @@ public sealed class FruEncounterScript : EcsEncounterModule
 
         public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {
-            if (tether.TetherId is not (TetherLightRampantChains or TetherLightRampantCurse))
+            if (tether.TetherId != 0u && tether.TetherId is not (TetherLightRampantChains or TetherLightRampantCurse))
                 return;
 
             for (var i = _linkCount - 1; i >= 0; i--)
@@ -4055,6 +4055,7 @@ public sealed class FruEncounterScript : EcsEncounterModule
             sink.RegisterOwnedActionId(AidSinboundBlizzardAoe);
             sink.RegisterOwnedActionId(AidHiemalStormAoe);
             sink.RegisterOwnedActionId(AidHiemalRay);
+            sink.RegisterOwnedTetherId(TetherHiemalRay);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

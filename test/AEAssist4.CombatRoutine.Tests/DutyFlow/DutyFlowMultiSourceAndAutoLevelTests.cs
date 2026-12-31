@@ -207,6 +207,176 @@ public sealed class DutyFlowMultiSourceAndAutoLevelTests : IDisposable
         Assert.True(eval3[2].IsSelected);
     }
 
+    [Fact]
+    public void InDutyStartCycleAndReloadAndResumePreservePinnedTargetSourceId()
+    {
+        _duty.GetAvailableFlows(forceReload: true);
+        var repoGroupId = _duty.GetSourceGroups()[1].SourceId;
+        var routine = _provider.GetRequiredService<AEAssist4.CombatRoutine.CombatRoutineService>();
+        var hotkeys = _provider.GetRequiredService<AEAssist4.CombatRoutine.CombatRoutineHotkeys>();
+        var timeline = _provider.GetRequiredService<AEAssist4.CombatRoutine.TimelineInterpreter>();
+        var dispatcher = _provider.GetRequiredService<AEAssist4.CombatRoutine.Ui.IBindingDispatcher>();
+
+        void StepFrame(long dtMs = 100)
+        {
+            _world.Advance(dtMs);
+            routine.ProcessFrame(hotkeys, timeline, dispatcher);
+            ((AEAssist4.Framework.Lifecycle.IFrameworkUpdate)_duty).OnFrameworkUpdate();
+        }
+
+        // 模拟玩家已身处 1040 副本内（同时存在内置流程与更高覆盖优先级的外部仓库 TP 流程）。
+        _world.SetHeader(1040u, 1);
+        _world.SetPlayer(_world.Player with { Level = 72, PositionYalms = new Vector3(0f, 1f, 0f) });
+        _world.SetEncounter(default(EncounterSnapshot) with
+        {
+            InCombat = false,
+            IsPvp = false,
+            DutyState = DutyState.InProgress,
+            IsDutyStarted = true
+        });
+
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = 1040u;
+        plan.TargetConditionId = 6u;
+        plan.TargetDutyKey = "d06haukke";
+
+        // 1. 固定选择 Built-in 来源在副本内 StartCycle + ReloadAndResume：
+        //    必须始终保持 BuiltIn-Haukke（RequiresDirectTeleport=false）与内置脚本，绝不静默切到外部仓库流程！
+        plan.TargetSourceId = DutyFlowSourceGroup.BuiltInSourceId;
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.Navex;
+        _duty.StartCycle();
+        for (var i = 0; i < 3; i++)
+            StepFrame();
+
+        Assert.Equal("BuiltIn-Haukke", _duty.GetDebugSnapshot().SelectedDisplayName);
+        Assert.False(_duty.ActiveDocumentRequiresDirectTeleport);
+        Assert.True(_scriptHost.TryResolve("haukke_test", "d06haukke", 1040u, out var builtInStartScript, out _));
+        Assert.Equal("builtin_step", builtInStartScript!.TickStep(new DutyFlowScriptContext { StepKey = "probe" }).SkipToNodeId);
+
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.ByOriginalNodeId, 0, out var reloadBuiltInMsg), reloadBuiltInMsg);
+        StepFrame();
+        Assert.Equal("BuiltIn-Haukke", _duty.GetDebugSnapshot().SelectedDisplayName);
+        Assert.False(_duty.ActiveDocumentRequiresDirectTeleport);
+        Assert.True(_scriptHost.TryResolve("haukke_test", "d06haukke", 1040u, out var builtInReloadScript, out _));
+        Assert.Equal("builtin_step", builtInReloadScript!.TickStep(new DutyFlowScriptContext { StepKey = "probe" }).SkipToNodeId);
+
+        // 2. 不先调用 StopCycle()，直接把运行计划 TargetSourceId 切到外部仓库来源并再次 StartCycle() + ReloadAndResume()：
+        //    不得被上一轮残留的 _cycle.SelectedSourceId/_lastBoundSelectedSourceId（builtin）覆盖，必须立刻生效为 ExternalTP-Haukke！
+        plan.TargetSourceId = repoGroupId;
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.SetPos;
+        _duty.StartCycle();
+        for (var i = 0; i < 3; i++)
+            StepFrame();
+
+        Assert.Equal("ExternalTP-Haukke", _duty.GetDebugSnapshot().SelectedDisplayName);
+        Assert.True(_duty.ActiveDocumentRequiresDirectTeleport);
+        Assert.True(_scriptHost.TryResolve("haukke_test", "d06haukke", 1040u, out var repoStartScript, out _));
+        Assert.Equal("repo_step", repoStartScript!.TickStep(new DutyFlowScriptContext { StepKey = "probe" }).SkipToNodeId);
+
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.ByOriginalNodeId, 0, out var reloadRepoMsg), reloadRepoMsg);
+        StepFrame();
+        Assert.Equal("ExternalTP-Haukke", _duty.GetDebugSnapshot().SelectedDisplayName);
+        Assert.True(_duty.ActiveDocumentRequiresDirectTeleport);
+        Assert.True(_scriptHost.TryResolve("haukke_test", "d06haukke", 1040u, out var repoReloadScript, out _));
+        Assert.Equal("repo_step", repoReloadScript!.TickStep(new DutyFlowScriptContext { StepKey = "probe" }).SkipToNodeId);
+        _duty.StopCycle();
+    }
+
+    [Fact]
+    public void AutoLevelingModeRunsUntilLevelCapIgnoringFreeModeTargetRunCount()
+    {
+        _duty.GetAvailableFlows(forceReload: true);
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.AutoByLevel;
+        plan.AutoLevelTargetLevel = DutyRunPlan.DefaultMaxLevel;
+        plan.TargetRunCount = 1; // 自由模式默认 1 次，不得限制自动升级模式
+
+        _duty.StartCycle();
+        Assert.Equal(0, _duty.GetDebugSnapshot().TargetRuns);
+        _duty.StopCycle();
+
+        // 切回自由模式后应严格遵循 TargetRunCount
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = 1040u;
+        plan.TargetConditionId = 6u;
+        plan.TargetDutyKey = "d06haukke";
+        plan.TargetRunCount = 5;
+        _duty.StartCycle();
+        Assert.Equal(5, _duty.GetDebugSnapshot().TargetRuns);
+        _duty.StopCycle();
+    }
+
+    [Fact]
+    public void PreviewAutoLevelNextMatchRespectsCapAndLiveLevel()
+    {
+        _duty.GetAvailableFlows(forceReload: true);
+        _control.LevelingDungeons.Add(6u);
+        _control.LevelingDungeons.Add(676u);
+
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.AutoByLevel;
+        plan.AutoLevelTargetLevel = DutyRunPlan.DefaultMaxLevel;
+        plan.AutoLevelCandidates.Clear();
+        // 1) 外部 TP 仓库覆写了 837/1040 且当前为 Navex -> 提示需要 SetPos，不误匹配不可执行的 TP 流程
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.Navex;
+        _world.SetPlayer(_world.Player with { Level = 72 });
+        var docNavex = _duty.PreviewAutoLevelNextMatch(plan, out var lvNavex, out _, out _, out var capNavex, out var needsSetPos);
+        Assert.Equal(72, lvNavex);
+        Assert.False(capNavex);
+        Assert.True(needsSetPos);
+        Assert.Null(docNavex);
+
+        // 2) 切换为 SetPos 后，Lv 72 立即预览匹配 Lv 71 霍尔敏斯特
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.SetPos;
+        var doc72 = _duty.PreviewAutoLevelNextMatch(plan, out var lv72, out _, out _, out var cap72, out var needsSetPosAfter);
+        Assert.Equal(72, lv72);
+        Assert.False(cap72);
+        Assert.False(needsSetPosAfter);
+        Assert.NotNull(doc72);
+        Assert.Equal(837u, doc72!.TerritoryId);
+
+        // 3) Lv 100 -> 已达满级上限
+        _world.SetPlayer(_world.Player with { Level = 100 });
+        var doc100 = _duty.PreviewAutoLevelNextMatch(plan, out var lv100, out _, out _, out var cap100, out _);
+        Assert.Equal(100, lv100);
+        Assert.True(cap100);
+        Assert.Null(doc100);
+    }
+
+    [Fact]
+    public void SourceGroupResolvesFriendlySlugWhenRepositorySourceHasRawUrlLabel()
+    {
+        const string rawRepoUrl = "https://34-96-201-240.sslip.io:8443/repos/dutyflow-pro/trust-repo.json";
+
+        // 模拟旧配置将完整原始 URL 持久化为 Label 且尚未探查清单的场景
+        _configuration.DutyFlow.RepositorySources.Add(new DutyFlowRepositorySourceEntry
+        {
+            Url = rawRepoUrl,
+            Label = rawRepoUrl,
+            Enabled = true,
+        });
+
+        WriteInstalledRepoPackage(
+            _reposRootDir,
+            packageId: "dutyflow-pro-pack",
+            displayName: "DutyFlow Pro Pack",
+            sourceUrl: rawRepoUrl,
+            dutyKey: "d06haukke",
+            territoryId: 1040u,
+            cfcId: 6u,
+            minLevel: 28,
+            flowDisplayName: "Pro-Haukke",
+            requiresTp: true);
+
+        _repoService.RefreshInstalledSnapshot();
+        _duty.GetAvailableFlows(forceReload: true);
+
+        var groups = _duty.GetSourceGroups();
+        var proGroup = Assert.Single(groups, g => string.Equals(g.SourceId, $"repo:{rawRepoUrl}", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("dutyflow-pro", proGroup.DisplayName);
+    }
+
     public void Dispose()
     {
         _duty.StopCycle();

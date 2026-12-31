@@ -836,6 +836,8 @@ public sealed partial class EncounterPerceptionPipeline : IPreTargetFrameConsume
             var useGatedArenaForValidation = !hasEncounterEngine
                 || (frame.Encounter.InDeepDungeon == true && (!_arenaGate.IsBossEngaged || !_arenaGate.LastAllows));
             ref readonly var validationArena = ref (useGatedArenaForValidation ? ref arena : ref rawArena);
+            var suppressOutsideFallback = HasLocalPlayerBoundaryDot(in frame)
+                || (_deathwallLearner is { HasLearnedBounds: true });
             _arenaPhysicsValidator?.Observe(
                 in validationArena,
                 activeFloorGrid,
@@ -845,14 +847,45 @@ public sealed partial class EncounterPerceptionPipeline : IPreTargetFrameConsume
                 _arenaGate.IsBossEngaged,
                 _encounterHost.ActiveDutyKey,
                 curStageId,
-                _baseHazards.AsSpan(0, baseCount));
+                _baseHazards.AsSpan(0, baseCount),
+                suppressOutsideFallback: suppressOutsideFallback);
 
             if (activeFloorGrid is { HasData: true, HasCompletedInitialScan: true }
                 && !arena.IsUnbounded
                 && _arenaPhysicsValidator is { IsScriptBoundsFallbackActive: true })
             {
-                domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), activeCorridorPatch, activeFloorGrid, learnedDeathwall);
+                arena = ArenaBounds.CreateUnbounded();
+                _lastArenaBounds = arena;
+                domain = new WalkableDomain(arena, activeCorridorPatch, activeFloorGrid, learnedDeathwall);
                 _lastDomain = domain;
+
+                if (baseCount > 0)
+                {
+                    var writeIdx = 0;
+                    for (var i = 0; i < baseCount; i++)
+                    {
+                        if (IsUnsafeUnboundedAutoRaidwideCircle(
+                            in _baseHazards[i],
+                            in _baseHazardMeta[i],
+                            in arena,
+                            hasPlayerPos: true,
+                            playerXZ,
+                            activeFloorGrid,
+                            hasLearnedDeathwall: _deathwallLearner is { HasLearnedBounds: true },
+                            in learnedDeathwall))
+                        {
+                            continue;
+                        }
+                        if (writeIdx != i)
+                        {
+                            _baseHazards[writeIdx] = _baseHazards[i];
+                            _baseHazardMeta[writeIdx] = _baseHazardMeta[i];
+                        }
+                        writeIdx++;
+                    }
+                    baseCount = writeIdx;
+                    _baseHazardCount = baseCount;
+                }
             }
         }
 
