@@ -43,6 +43,19 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
     /// <summary>模拟玩家当前平均装等（0 表示未设置）。</summary>
     public int MockAverageItemLevel { get; set; }
 
+    public Dictionary<byte, int> JobLevels { get; } = [];
+    public List<byte> RequestedJobs { get; } = [];
+    public bool CanChangeJob { get; set; } = true;
+
+    public int? ReadJobLevel(byte jobId) => JobLevels.GetValueOrDefault(jobId,
+        (byte)world.Player.Job == jobId ? world.Player.Level : 0);
+
+    public bool? EquipLevelJob(byte jobId)
+    {
+        RequestedJobs.Add(jobId);
+        return CanChangeJob;
+    }
+
     /// <summary>记录 <see cref="InvalidateItemLevelCache"/> 被调用次数。</summary>
     public int InvalidateItemLevelCacheCount { get; private set; }
 

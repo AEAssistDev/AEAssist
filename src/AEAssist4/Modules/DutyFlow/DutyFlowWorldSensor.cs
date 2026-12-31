@@ -117,6 +117,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
             IsCasting: frame.Player.IsCasting == true,
             PlayerId: frame.Player.ObjectId,
             PlayerLevel: frame.Player.Level ?? 0,
+            PlayerJobId: (byte)(frame.Player.JobId ?? 0),
             PlayerRole: ToRole(frame.Player.JobId, frame.Player.Role),
             PlayerPosition: playerPosition,
             FoodRemainingSec: food,
