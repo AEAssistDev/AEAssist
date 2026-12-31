@@ -22,7 +22,8 @@ public static class OpenerAndManualRecoveryPolicy
         || (allowEarlyPull && frame.Encounter.CountdownRemainingMs is >= 0 and var remaining && remaining <= leadMs);
 
     public static bool IsManual(in ExecutionHistoryEntry entry) =>
-        entry.ActionKey.Value?.StartsWith("host.manual.", StringComparison.Ordinal) == true;
+        entry.ActionKey.Value is { } key && (key.StartsWith("host.manual.", StringComparison.Ordinal)
+            || key.StartsWith("host.custom-hotkey.", StringComparison.Ordinal));
 
     public static bool Matches(in ExecutionHistoryEntry entry, in ActionCatalogEntry action) =>
         entry.ActionKey == action.Key || (entry.ActualId == action.CanonicalId && IsManual(in entry));

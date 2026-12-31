@@ -49,6 +49,26 @@ public sealed class PullWindowTests
     }
 
     [Fact]
+    public void RestartingTheCountdownRevokesThePreviousPullWindow()
+    {
+        var scheduler = new CombatScheduler();
+        var rotation = new GcdTestRotation(Intent(10, ActionLane.Gcd));
+        var host = new Host();
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 1_500), host, rotation, true, false),
+            countdownMs: 100, nowMs: 100);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(200, gcd: 1_400), host, rotation, true, false),
+            countdownMs: null, nowMs: 200);
+        Assert.True(scheduler.LastWindow.PullWindowOpen);
+        Assert.Empty(scheduler.Attempts);
+
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(500, gcd: 0), host, rotation, true, false),
+            countdownMs: 15_000, nowMs: 500);
+        Assert.False(scheduler.LastWindow.PullWindowOpen);
+        Assert.Equal(15_000L, scheduler.LastWindow.PrePullOpenMs);
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
     public void ACancelledCountdownDoesNotOpenThePullWindow()
     {
         var scheduler = new CombatScheduler();

@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
@@ -574,7 +575,78 @@ public sealed class ManualActionTests
         }
     }
 
-    private static ManualPlanRotation RegisterManualOpener(CombatScheduler scheduler, HeadlessCombatHarness harness, bool gcd)
+    [Theory]
+    [InlineData(250)]
+    [InlineData(350)]
+    public void ManualReceiptCannotAdvanceAnotherStepAfterTheRotationSkipsItsOwnStep(long effectAt)
+    {
+        var scheduler = new CombatScheduler();
+        var harness = new HeadlessCombatHarness();
+        var host = new ManualHost();
+        using var rotation = RegisterManualOpener(scheduler, harness, gcd: true, skipFirst: true);
+        Execute(harness, scheduler, host, rotation, 100, 1_500);
+        Assert.True(scheduler.TryQueueManualAction(Press(23, true, 1)));
+        Execute(harness, scheduler, host, rotation, 200, 100);
+        Assert.Equal(23u, Assert.Single(host.Requests).Id);
+
+        var effect = new CombatEvent(CombatEventKind.ActionEffect, 1, 23, effectAt, 1, 1, 1, ErrorCode.None);
+        if (effectAt < 300)
+            harness.Events.Add(effect);
+        Execute(harness, scheduler, host, rotation, 300, 1_300, animationLock: 400);
+        Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        if (effectAt > 300)
+            harness.Events.Add(effect);
+        Execute(harness, scheduler, host, rotation, 400, 1_200, animationLock: 300);
+
+        Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.StepIndex);
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(ActionTargetKind.Location, true)]
+    [InlineData(ActionTargetKind.Location, false)]
+    [InlineData(ActionTargetKind.PartySlot, true)]
+    [InlineData(ActionTargetKind.PartySlot, false)]
+    [InlineData(ActionTargetKind.LastSelectedPartyMember, true)]
+    [InlineData(ActionTargetKind.LastSelectedPartyMember, false)]
+    public void ManualRecoveryRequiresTheSameResolvedTarget(ActionTargetKind kind, bool sameTarget)
+    {
+        var target = kind switch
+        {
+            ActionTargetKind.Location => ActionTarget.ForLocation(Vector3.UnitX),
+            ActionTargetKind.PartySlot => ActionTarget.ForPartySlot(2),
+            _ => ActionTarget.LastSelectedPartyMember
+        };
+        var frame = default(CombatFrame) with
+        {
+            Party = new[] { new PartyMemberSnapshot(2, 20, JobId.Paladin, 100, 100, 100, 100, 100, false) },
+            Entities = new[] { new EntitySnapshot(20, 1, CombatEntityCategory.PartyMember, Vector3.UnitX,
+                0.5f, 0f, false, false, null, null, true, false, false, true, 100, 100, 0, 0, null) },
+            TargetMemory = new(null, new TargetMemoryEntry(20, CombatEntityCategory.PartyMember, 0, 0, 0), null)
+        };
+        var intent = Intent(23, ActionLane.Gcd) with { Target = target };
+        var plan = new ActivePlan(PlanDefinition.Create("test", PlanKind.Opener, PlanActivationPolicy.CombatStart)
+            .WithSteps([new("first"), new("follow")])
+            .WithCallback((_, _) => PlanStepResult.Execute(intent)), new ActivationId(1));
+        var location = kind == ActionTargetKind.Location;
+        var manual = new ActionAttempt(new(1, 1), 1, intent.ActionKey, intent.Kind, 23, ActionLane.Gcd,
+            location ? null : sameTarget ? 20UL : 21UL, 0, 1_000, ActionAttemptState.Confirmed)
+        {
+            TargetLocationYalms = location ? sameTarget ? Vector3.UnitX : Vector3.UnitY : null
+        };
+        plan.ManualSubmitted(manual.Id, manual.Lane);
+        plan.ManualSettled(in manual, manual.State, 0);
+        var result = PlanStepResult.Execute(intent);
+        Assert.True(plan.RecoverManualStep(in frame, in result, new ActionCatalog([])));
+        Assert.Equal(sameTarget ? PlanState.Active : PlanState.Completed, plan.State);
+        if (sameTarget)
+            Assert.Equal(1, plan.StepIndex);
+    }
+
+    private static ManualPlanRotation RegisterManualOpener(CombatScheduler scheduler, HeadlessCombatHarness harness,
+        bool gcd, bool skipFirst = false)
     {
         var planAction = Intent(23, gcd ? ActionLane.Gcd : ActionLane.Ogcd);
         harness.ConfigureActions([new ActionSamplerEntry(planAction.ActionKey, 23, (byte)planAction.Kind, (byte)ActionTargetCompatibility.Self, false)]);
@@ -582,17 +654,27 @@ public sealed class ManualActionTests
             .WithoutResolverFallback()
             .WithSteps([new("first"), new("follow")])
             .WithCallback((_, _) => PlanStepResult.Execute(planAction))]);
-        return new ManualPlanRotation(planAction);
+        return new ManualPlanRotation(planAction, skipFirst);
     }
 
     private sealed class ManualPlanRotation : TestRotation
     {
         private readonly ActionIntent _intent;
 
-        public ManualPlanRotation(ActionIntent intent) : base(intent) => _intent = intent;
+        private readonly bool _skipFirst;
 
-        public override PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) =>
-            frame.Header.SampledAtMs < 250 || invocation.StepKey != "first" ? PlanStepResult.Wait : PlanStepResult.Execute(_intent);
+        public ManualPlanRotation(ActionIntent intent, bool skipFirst) : base(intent)
+        {
+            _intent = intent;
+            _skipFirst = skipFirst;
+        }
+
+        public override PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
+        {
+            if (frame.Header.SampledAtMs < 250 || invocation.StepKey != "first")
+                return PlanStepResult.Wait;
+            return _skipFirst ? PlanStepResult.Skip : PlanStepResult.Execute(_intent);
+        }
     }
 
     private static ManualActionPress Press(uint id, bool isGcd, ulong target)

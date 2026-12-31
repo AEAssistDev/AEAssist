@@ -15,11 +15,12 @@ public sealed class OpenerAndManualRecoveryTests
 {
     [Theory]
     [InlineData(JobId.Samurai, "samurai", "jinpu", "gekko", "hakaze")]
+    [InlineData(JobId.Samurai, "samurai", "jinpu", "gekko", "hakaze", true)]
     [InlineData(JobId.Reaper, "reaper", "slice", "waxing-slice", "slice")]
     [InlineData(JobId.Ninja, "ninja", "spinning-edge", "gust-slash", "spinning-edge")]
     [InlineData(JobId.RedMage, "redmage", "enchanted-riposte", "enchanted-zwerchhau", "jolt")]
     public void ConfirmedHotbarGcdBridgesOneStaleComboSnapshot(
-        JobId job, string prefix, string pressed, string expected, string starter)
+        JobId job, string prefix, string pressed, string expected, string starter, bool customHotkey = false)
     {
         var package = CollaborationRollbackAcrTests.LoadPackage(job + "AI");
         var frozen = package.CreateRotation(Assert.Single(package.GetRotations()).RotationId).Freeze();
@@ -51,6 +52,8 @@ public sealed class OpenerAndManualRecoveryTests
             };
         });
         var receipt = Manual(entry, frame.Header.SampledAtMs - 100);
+        if (customHotkey)
+            receipt = receipt with { ActionKey = new("host.custom-hotkey." + entry.CanonicalId) };
         frame = frame with { ExecutionHistory = new(new[] { receipt }) };
         frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
@@ -11,6 +12,7 @@ internal struct OpenerAndManualRecoveryPolicy
         public ActionCatalogKey Key;
         public uint ActualId;
         public ulong? TargetId;
+        public Vector3? Location;
         public long ConfirmedAtMs;
 
         public bool HasRecentConfirmation(long nowMs, long windowMs)
@@ -60,10 +62,12 @@ internal struct OpenerAndManualRecoveryPolicy
         slot.Key = attempt.ActionKey;
         slot.ActualId = attempt.ActualId;
         slot.TargetId = attempt.TargetObjectId;
+        slot.Location = attempt.TargetLocationYalms;
         slot.ConfirmedAtMs = nowMs;
     }
 
-    public void StepChanged() => _lastPlanned = null;
+    // Both pending and settled receipts belong to the step that submitted them.
+    public void StepChanged() => this = default;
 
     public bool Recover(ActivePlan plan, in CombatFrame frame, in PlanStepResult result, ActionCatalog catalog)
     {
@@ -98,18 +102,24 @@ internal struct OpenerAndManualRecoveryPolicy
 
     private static bool Matches(in CombatFrame frame, in ManualSlot slot, in ActionIntent intent, ActionCatalog catalog)
     {
-        if (slot.TargetId is > 0 and var id && intent.Target.Kind switch
-            {
-                ActionTargetKind.Self => frame.Player.ObjectId != id,
-                ActionTargetKind.CurrentTarget => frame.CurrentTarget.ObjectId != id,
-                ActionTargetKind.ObjectId => intent.Target.Value != id,
-                _ => true
-            })
+        var state = FrameQuery.Action(frame, intent.ActionKey);
+        if (slot.Key != intent.ActionKey && state?.CanonicalId != slot.ActualId && state?.ResolvedId != slot.ActualId
+            && (!catalog.TryGetEntry(intent.ActionKey, out var action) || action.CanonicalId != slot.ActualId))
             return false;
 
-        return slot.Key == intent.ActionKey
-            || (FrameQuery.Action(frame, intent.ActionKey) is { } state
-                && (state.CanonicalId == slot.ActualId || state.ResolvedId == slot.ActualId))
-            || (catalog.TryGetEntry(intent.ActionKey, out var action) && action.CanonicalId == slot.ActualId);
+        var target = ActionTargetResolver.DeclaredTarget(state, intent.Target);
+        if (target.Kind == ActionTargetKind.Location)
+            return slot.Location == target.Location;
+        if (slot.TargetId is not > 0 || slot.Location.HasValue)
+            return false;
+
+        return target.Kind switch
+        {
+            ActionTargetKind.Self => frame.Player.ObjectId == slot.TargetId,
+            ActionTargetKind.CurrentTarget => frame.CurrentTarget.ObjectId == slot.TargetId,
+            ActionTargetKind.ObjectId => target.Value == slot.TargetId,
+            _ => ActionTargetResolver.Resolve(in frame, target,
+                state?.TargetCompatibility == ActionTargetCompatibility.DeadPartyMember).Target?.ObjectId == slot.TargetId
+        };
     }
 }
