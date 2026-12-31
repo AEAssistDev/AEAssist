@@ -442,7 +442,12 @@ public sealed class MemApiActionStateTests
     {
         const uint fullMetalFieldId = 36982;
         const uint unlockLink = 1;
-        var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) => method.Name switch
+        {
+            "get_Level" => (byte)100,
+            "get_EntityId" => 0x1000_0001u,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
         var zoning = CreateMemApiAction();
         var onMap = CreateMemApiAction(player);
         zoning.SeedActionMetaForTest(fullMetalFieldId, classJobLevel: 1, unlockLink: unlockLink);
@@ -463,18 +468,24 @@ public sealed class MemApiActionStateTests
             Assert.False(sampled.IsLevelEnough);
             Assert.False(sampled.IsResourceSufficient);
             Assert.False(sampled.AreConditionsMet);
+            Assert.False(zoning.AreUseConditionsMet(fullMetalFieldId, targetSelf));
             Assert.Equal(0, state.ActionStatusQueries);
             Assert.Equal(0, state.ResourceQueries);
             Assert.Equal(0, state.UnlockLinkQueries);
 
-            // 2. 回到地图后本地角色存在：照常查询原生使用条件。
+            // 2. 回到地图后本地角色存在：照常查询原生使用条件并校验等级门槛。
             sampled = onMap.SampleHotkeyUiState(fullMetalFieldId, includeConditionChecks: true, targetSelfForConditions: targetSelf);
             Assert.True(sampled.IsUnlocked);
+            Assert.True(sampled.IsLevelEnough);
             Assert.True(sampled.IsResourceSufficient);
             Assert.True(sampled.AreConditionsMet);
             Assert.True(state.ActionStatusQueries > 0);
             Assert.True(state.ResourceQueries > 0);
             Assert.True(state.UnlockLinkQueries > 0);
+
+            var statusQueriesBefore = state.ActionStatusQueries;
+            Assert.True(onMap.AreUseConditionsMet(fullMetalFieldId, targetSelf));
+            Assert.True(state.ActionStatusQueries > statusQueriesBefore);
         });
     }
 
