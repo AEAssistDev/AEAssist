@@ -241,14 +241,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d05mt_gulg/scripts",
-      "sha256": "41e314fc9b43df993ef0afd491239ef6d99dfdb986a11c0fc841416facce0d78",
+      "sha256": "dbfcf6e23c5dd2ac5dd32e731328458169718b548953aa9dadbcb9981c62af79",
       "sourceId": "_official",
       "territoryId": 822,
       "scriptDirectory": "duties/d05mt_gulg/scripts",
       "files": [
         {
           "path": "duties/d05mt_gulg/scripts/D05mtGulgEncounterScript.cs",
-          "sha256": "601fed60d03311dd5f69e1157d95a2b139195262733b68bb9b867da3d974b251"
+          "sha256": "a184526c46f1f294f92947b6458554c43b5aeb9b49baa91d7671ca35286643ea"
         }
       ]
     },
