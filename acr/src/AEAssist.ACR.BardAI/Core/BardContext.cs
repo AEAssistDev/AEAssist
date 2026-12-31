@@ -110,9 +110,7 @@ public readonly ref struct BardContext
         || (BurstStartGcd == 1 && !Runtime.HasOpenedBurstOnce && TimelineNowMs < 15_000);
     public bool TimelineBurstAllowed => Timeline.BurstAllowanceAt(TimelineNowMs) is not false;
 
-    public long FightRemainingMs => Timeline.FightEndMs is { } fightEnd
-        ? Math.Max(0L, fightEnd - TimelineNowMs)
-        : long.MaxValue;
+    public long FightRemainingMs => Timeline.FightRemainingMs(TimelineNowMs);
 
     public long NextDowntimeInMs
     {
