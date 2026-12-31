@@ -132,6 +132,12 @@
 - **易踩陷阱**：允许玩家踏入吃 DoT/即死的外圈特效环通常不带 `CollisionBox(PushPlayerOut)` 或 `BG(ColReplace/ColBox)`；同时 `ExtractClassFeatures` 若漏扫 `ArenaObstacleTracker` 或同文件外置组件类（如 `m4s`），会产生反向误报。
 - **核查不变量**：离线审计须区分碰撞型 `HighRisk`、仅覆盖子集索引的 `PartialCoverage` 与非碰撞环形特效 `VfxOnlyWarning` 三类信号；脚本特征提取须同时识别 `TileGridMapEffectComponent`、`ArenaObstacleTracker` 与模块实例化的同文件外置组件类。
 
+### 1.23 常驻无读条顺劈/持久破洞误设短滚动 `EndSec` 诱发 SIPP 原地无限 `Wait`
+- **现象特征**：近战躲完机制回归时长期停在 Boss 正面顺劈外缘（或持久破洞边缘）持续扔远程飞刀，即使手动微挪一步后仍立刻退回外缘原地站定。
+- **日志信号**：`trust.move.plan` 显示 `hazards=1` 且来源为常驻 `Cleave`（`activeOnlyDuringCast: false`）或持久破洞降级 `Voidzone`；若组件每帧把 `EndSec` 刷为 `nowSec + 1.0~1.5f`，会落入 `AftermathMaxWaitSec`（2.2s）与 SIPP 位图，欺骗求解器输出首段 `Wait` → `SyncRealtimeGuard` 输出 `NeedsMove=false` → `takeover=None` 无限续期冻住。
+- **易踩陷阱**：只修单副本或仅调大 `AftermathMaxWaitSec` 无法根治，须把所有无明确结算时刻的常驻/持久危险统一对齐 `Voidzone` 长期视界（`3600f`）。
+- **核查不变量**：常驻无读条顺劈（`Cleave.PersistentCleaveDurationSec`）与持久破洞降级危险（`TileGridMapEffectComponent.PersistentBrokenTileDurationSec`）统一使用 `nowSec + 3600f`（有读条顺劈与有限警告格保持真实 `EndSec`）；同时近战超距回归须采用进出双阈值迟滞内收（并在活跃近身危险阻挡内收点时安全解除锁存），避免回归后卡在 `2.83~2.92y` 外缘。见 `Issue399MeleeCleaveReEngageRegressionTests`。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层

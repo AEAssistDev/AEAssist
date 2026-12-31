@@ -271,7 +271,7 @@ internal static class WalkAndFacingArbiterSystem
             var needsTightMeleeArrival = objective.EffectiveCombatValue.IsActive
                 && objective.EffectiveCombatValue.IsMelee
                 && objective.EffectiveCombatValue.HasCombatTarget
-                && !objective.EffectiveCombatValue.IsWithinAttackRange(playerXZ);
+                && (!objective.EffectiveCombatValue.IsWithinAttackRange(playerXZ) || objective.MeleeApproachTuckActive);
             var tightGoalDeadband = float.PositiveInfinity;
             if (objective.GoalIsMandatory
                 && goal.Kind == GoalKind.PointAnchor
