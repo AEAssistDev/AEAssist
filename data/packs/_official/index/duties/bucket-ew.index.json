@@ -283,14 +283,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d04ktisis_hyperboreia/scripts",
-      "sha256": "69fb673138a66a6d2686443a246d7eead8ad8850bfb8e91c4bb08cef5830ecbd",
+      "sha256": "13d03f99ad7948f7655fbfda65b01f365cb6b838a9eb9a03a070cf2a0ba872a8",
       "sourceId": "_official",
       "territoryId": 974,
       "scriptDirectory": "duties/d04ktisis_hyperboreia/scripts",
       "files": [
         {
           "path": "duties/d04ktisis_hyperboreia/scripts/D04ktisisHyperboreiaEncounterScript.cs",
-          "sha256": "811588123d61323243486679749f10cb3441b16f86eac94f85d387ec4f270ef6"
+          "sha256": "8e87142020a78e4f78d0ba3049c899ef6ec96b09c8da4f6c89ca3632f7765199"
         }
       ]
     },

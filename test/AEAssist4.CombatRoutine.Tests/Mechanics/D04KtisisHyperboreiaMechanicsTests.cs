@@ -211,6 +211,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
                 for (var i = 0; i < b3Actions.Length; i++)
                     Assert.True(ContainsId(sink.EngineOwnedActionIds, b3Actions[i]), $"Missing Hermes action {b3Actions[i]}");
                 Assert.True(ContainsId(sink.EngineOwnedHeadmarkerIds, 218u));
+                Assert.True(ContainsId(sink.EngineOwnedHeadmarkerIds, 139u));
             }
         }
         finally
@@ -519,6 +520,200 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
                 ],
                 out _);
             Assert.Equal(0, sink.Hazards.Length);
+
+            b3Module.ResetRun();
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void Issue438_Boss3Hermes_TrueAeroFirstRealCoords_ResolvesMultiAllyLinesAndMovesOutOfTankBeam()
+    {
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            ulong seq = 1UL;
+
+            // Live coordinates from 20261231_151705_T974_NIN_0220.jsonl (80.537s - 84.0s).
+            var playerPos = new Vector2(-2.788f, -50.356f);
+            var tankPos = new Vector2(-0.107f, -55.283f);
+            var healerPos = new Vector2(0.839f, -43.87f);
+            var dpsPos = new Vector2(8.225f, -50.401f);
+
+            const ulong tankId = 0x1000_0002UL;
+            const ulong healerId = 0x1000_0003UL;
+            const ulong dpsId = 0x1000_0004UL;
+            const ulong c1 = 0x4000_5001UL;
+            const ulong c2 = 0x4000_5002UL;
+            const ulong c3 = 0x4000_5003UL;
+            const ulong c4 = 0x4000_5004UL;
+
+            static EntitySnapshot MakePartyEntity(ulong id, uint dataId, Vector2 posXZ, JobRole role) => new(
+                ObjectId: id,
+                DataId: dataId,
+                Category: CombatEntityCategory.Friendly,
+                PositionYalms: new Vector3(posXZ.X, 0f, posXZ.Y),
+                HitboxRadiusYalms: 0.5f,
+                FacingRadians: 0f,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: true,
+                IsHostile: false,
+                IsDead: false,
+                InCombat: true,
+                CurrentHp: 40_000u,
+                MaxHp: 40_000u,
+                CurrentMp: 10_000u,
+                MaxMp: 10_000u,
+                CurrentTargetObjectId: BossEntityId)
+            {
+                ObjectKind = EntityObjectKind.Player,
+                Role = role
+            };
+
+            CombatFrame BuildPartyFrame(long nowMs, CombatEvent[] events)
+            {
+                var entities = new EntitySnapshot[]
+                {
+                    MakeNpc(BossEntityId, OidHermes, new Vector2(0f, -50f)),
+                    MakePartyEntity(SelfPlayerId, 0u, playerPos, JobRole.MeleeDps),
+                    MakePartyEntity(tankId, 0u, tankPos, JobRole.Tank),
+                    MakePartyEntity(healerId, 0u, healerPos, JobRole.Healer),
+                    MakePartyEntity(dpsId, 0u, dpsPos, JobRole.RangedDps)
+                };
+                return new CombatFrame
+                {
+                    Header = new CombatFrameHeader(nowMs, TerritoryKtisis, frameIdx++),
+                    Player = new PlayerSnapshot(
+                        ObjectId: SelfPlayerId,
+                        JobId: JobId.Ninja,
+                        Level: 87,
+                        PositionYalms: new Vector3(playerPos.X, 0f, playerPos.Y),
+                        FacingRadians: 0f,
+                        CurrentHp: 40_000u,
+                        MaxHp: 40_000u,
+                        CurrentMp: 10_000u,
+                        MaxMp: 10_000u,
+                        IsMoving: false,
+                        IsCasting: false,
+                        CastActionId: null,
+                        CastRemainingMs: null,
+                        IsDead: false,
+                        InCombat: true,
+                        CurrentTargetObjectId: BossEntityId)
+                    {
+                        Role = JobRole.MeleeDps
+                    },
+                    Entities = entities,
+                    Party = new PartyMemberSnapshot[]
+                    {
+                        new(0, SelfPlayerId, JobId.Ninja, 87, 40_000u, 40_000u, 10_000u, 10_000u, false)
+                        {
+                            Role = JobRole.MeleeDps,
+                            PositionYalms = new Vector3(playerPos.X, 0f, playerPos.Y)
+                        },
+                        new(1, tankId, JobId.DarkKnight, 87, 61_901u, 61_901u, 10_000u, 10_000u, false)
+                        {
+                            Role = JobRole.Tank,
+                            PositionYalms = new Vector3(tankPos.X, 0f, tankPos.Y)
+                        },
+                        new(2, healerId, JobId.Sage, 87, 38_853u, 38_853u, 10_000u, 10_000u, false)
+                        {
+                            Role = JobRole.Healer,
+                            PositionYalms = new Vector3(healerPos.X, 0f, healerPos.Y)
+                        },
+                        new(3, dpsId, JobId.Machinist, 87, 39_000u, 39_000u, 10_000u, 10_000u, false)
+                        {
+                            Role = JobRole.RangedDps,
+                            PositionYalms = new Vector3(dpsPos.X, 0f, dpsPos.Y)
+                        }
+                    },
+                    Statuses = Array.Empty<StatusSnapshot>(),
+                    Events = new CombatEventBatch(Math.Max(0L, nowMs - 16L), nowMs, new EventLoss(EventLossKind.Complete, null), events)
+                };
+            }
+
+            var frame0 = BuildPartyFrame(80_537L,
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, c1, 25887u, 80_537L, 0, seq++, TargetObjectId: SelfPlayerId),
+                new CombatEvent(CombatEventKind.ActionEffect, c2, 25887u, 80_537L, 0, seq++, TargetObjectId: tankId),
+                new CombatEvent(CombatEventKind.ActionEffect, c3, 25887u, 80_537L, 0, seq++, TargetObjectId: healerId),
+                new CombatEvent(CombatEventKind.ActionEffect, c4, 25887u, 80_537L, 0, seq++, TargetObjectId: dpsId)
+            ]);
+            var b3Module = script.SyncActiveBoss(in frame0);
+            Assert.NotNull(b3Module);
+            var world0 = tracker.ProcessFrame(in frame0, activeModule: b3Module);
+            sink.BeginFrame(world0.NowSec);
+            b3Module!.Update(in world0);
+            b3Module.Emit(in world0, sink);
+
+            Assert.Equal(4, sink.Hazards.Length);
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(HazardKind.Rect, sink.Hazards[i].Kind);
+                Assert.Equal(25900u, sink.HazardMeta[i].ActionId);
+                Assert.Equal(0.35f, sink.Hazards[i].EndSec - sink.Hazards[i].StartSec, 2);
+                Assert.True(sink.Hazards[i].StartSec > world0.NowSec + 5.0f,
+                    $"Expected delayed snapshot StartSec for 25900u, got StartSec={sink.Hazards[i].StartSec}, NowSec={world0.NowSec}.");
+            }
+            Assert.NotNull(sink.NextPersonalDamageInSec);
+            Assert.InRange(sink.NextPersonalDamageInSec!.Value, 5.5f, 6.2f);
+
+            // At 84.0s (inside MultiAllyImmediateLeadSec = 5.0s), resolve cooperative hazards and solve.
+            var frame1 = BuildPartyFrame(84_000L, Array.Empty<CombatEvent>());
+            var world1 = tracker.ProcessFrame(in frame1, activeModule: b3Module);
+            sink.BeginFrame(world1.NowSec);
+            b3Module.Update(in world1);
+            b3Module.Emit(in world1, sink);
+
+            var kinTracker = new AllyKinematicsTracker();
+            AllySnapshot[] allies =
+            [
+                new AllySnapshot { EntityId = SelfPlayerId, Position = playerPos, Role = JobRole.MeleeDps },
+                new AllySnapshot { EntityId = tankId, Position = tankPos, Role = JobRole.Tank },
+                new AllySnapshot { EntityId = healerId, Position = healerPos, Role = JobRole.Healer },
+                new AllySnapshot { EntityId = dpsId, Position = dpsPos, Role = JobRole.RangedDps }
+            ];
+            kinTracker.Update(allies, new Vector2(0f, -50f), world1.NowSec);
+            var coopResolver = new CooperativeHazardResolver();
+            var resolved = new HazardPrimitive[16];
+            var visuals = new CooperativeHazardVisual[16];
+            var coopOut = coopResolver.Resolve(
+                sink.Hazards,
+                kinTracker,
+                SrdResolverOptions.Default,
+                playerPos,
+                6.0f,
+                world1.NowSec,
+                0.25f,
+                resolved,
+                visuals,
+                selfEntityId: SelfPlayerId);
+            Assert.Equal(3, coopOut.ResolvedHazardCount);
+
+            var activeResolved = resolved.AsSpan(0, coopOut.ResolvedHazardCount);
+            var solver = new HybridAvoidanceSolver();
+            var ws = new SolverWorkspace();
+            var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(new Vector2(0f, -50f), 20f));
+            var cfg = SolverConfig.Default with { SafetyMarginYalms = 0.25f };
+            var plan = solver.Solve(ws, in domain, activeResolved, GoalSpec.None(), SolverPlayerState.Standing(playerPos, 6.0f), world1.NowSec, in cfg);
+            Assert.NotEqual(SolveTier.Unavoidable, plan.Tier);
+            Assert.True(plan.NeedsMove);
+            for (var i = 0; i < activeResolved.Length; i++)
+            {
+                var sdf = activeResolved[i].SignedDistance(plan.TargetPoint);
+                Assert.True(sdf >= 0.25f - 1e-2f,
+                    $"Expected TargetPoint {plan.TargetPoint} outside ally beam {i} with margin, got sdf={sdf}.");
+            }
 
             b3Module.ResetRun();
         }
