@@ -113,10 +113,10 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
                         64.9f,
                         2.5f,
                         MathF.Max(world.NowSec, _endSec - 0.35f),
-                        _endSec,
+                        MathF.Max(world.NowSec, _endSec),
                         certainty: HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: member.EntityId,
-                        id: HitActionId + (uint)i,
+                        id: HazardSpec.InstanceId(HitActionId, member.EntityId),
                         dangerWeight: 1.5f,
                         actionId: HitActionId));
                 }
@@ -272,7 +272,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
                 if (_shrunk)
                     sink.SetArenaBounds(ArenaBoundsSpec.Circle(center, 19.9f));
                 if (_warningActive)
-                    sink.SubmitHazard(HazardSpec.Donut(center, 19.9f, 27f, MathF.Max(world.NowSec, _warningEndSec - 0.35f), _warningEndSec, id: FumesActionId, actionId: FumesActionId));
+                    sink.SubmitHazard(HazardSpec.Donut(center, 19.9f, 27f, MathF.Max(world.NowSec, _warningEndSec - 0.35f), MathF.Max(world.NowSec, _warningEndSec), id: FumesActionId, actionId: FumesActionId));
             }
         }
 
@@ -309,7 +309,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
                 if (_active)
-                    sink.SubmitHazard(HazardSpec.Donut(center, 9f, 27f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: BodySlamActionId, dangerWeight: 2f, actionId: BodySlamActionId));
+                    sink.SubmitHazard(HazardSpec.Donut(center, 9f, 27f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: BodySlamActionId, dangerWeight: 2f, actionId: BodySlamActionId));
             }
         }
     }
@@ -456,7 +456,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
                         40f,
                         world.NowSec,
                         world.NowSec + 1f,
-                        id: SablePriceDataId,
+                        id: HazardSpec.InstanceId(SablePriceDataId, fetter.EntityId),
                         dangerWeight: 1.5f,
                         actionId: SableWeaveActionId));
                     break;

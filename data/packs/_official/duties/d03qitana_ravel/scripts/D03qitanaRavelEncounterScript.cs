@@ -107,7 +107,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                     _active = false;
                     return;
                 }
-                var spec = HazardSpec.Rect(ArenaCenter, _facingRad, 60f, 20f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: _actionId, actionId: _actionId);
+                var spec = HazardSpec.Rect(ArenaCenter, _facingRad, 60f, 20f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: _actionId, actionId: _actionId);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -770,6 +770,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(15916u);
                 sink.RegisterOwnedActionId(15917u);
                 sink.RegisterOwnedActionId(15918u);
+                sink.RegisterOwnedTetherId(37u);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)

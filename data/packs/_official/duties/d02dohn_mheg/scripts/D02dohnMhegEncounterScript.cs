@@ -158,7 +158,6 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xF08u], priority: 10, reasonCode: "focus_painted_root"));
             ActivatePersistentComponent(new FeedingTimeComponent(this));
             ActivatePersistentComponent(new SwingeComponent(this));
-            ActivatePersistentComponent(new TetherComponent(this, 8899u, TetherMechanicKind.InterceptTether, distanceYalms: 20f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8915u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -174,6 +173,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             public override void Reset() => _active = false;
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(8906u);
+
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 8906u)
+                    Reset();
+            }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
@@ -196,7 +201,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             {
                 if (!_active)
                     return;
-                var spec = HazardSpec.Cone(_originXZ, _facingRad, _radius, MathF.PI / 6f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: 8906u, actionId: 8906u);
+                if (world.NowSec > _endSec + 1.5f)
+                {
+                    Reset();
+                    return;
+                }
+                var spec = HazardSpec.Cone(_originXZ, _facingRad, _radius, MathF.PI / 6f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 8906u, actionId: 8906u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -204,20 +214,84 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
         private sealed class FeedingTimeComponent(EncounterModule module) : EncounterComponent(module)
         {
             private const uint SaplingDataId = 0xEFBu;
+            private const uint FeedingTime = 8899u;
+            private const uint FeedingTether = 84u;
+            private readonly (ulong Source, ulong Target)[] _links = new (ulong, ulong)[8];
+            private int _count;
             private float _activationSec;
 
-            public override void Reset() => _activationSec = 0f;
+            public override void Reset()
+            {
+                _count = 0;
+                _activationSec = 0f;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(FeedingTime);
+                sink.RegisterOwnedTetherId(FeedingTether);
+            }
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)
             {
-                if (actor.DataId == SaplingDataId)
-                    _activationSec = nowSec + 10.9f;
+                if (actor.DataId != SaplingDataId)
+                    return;
+                if (nowSec > _activationSec)
+                    _count = 0;
+                _activationSec = nowSec + 10.9f;
+            }
+
+            private void SetTarget(ulong source, ulong target)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_links[i].Source != source)
+                        continue;
+                    _links[i].Target = target;
+                    return;
+                }
+                if (_count < _links.Length)
+                    _links[_count++] = (source, target);
+            }
+
+            public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+            {
+                if (tether.TetherId == FeedingTether && source.DataId == SaplingDataId)
+                    SetTarget(source.EntityId, tether.TargetEntityId);
+            }
+
+            public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+            {
+                if (tether.TetherId != 0u && tether.TetherId != FeedingTether)
+                    return;
+                for (var i = 0; i < _count; i++)
+                {
+                    var link = _links[i];
+                    if ((link.Source == source.EntityId && (tether.TargetEntityId == 0UL || link.Target == tether.TargetEntityId))
+                        || (link.Target == source.EntityId && (tether.TargetEntityId == 0UL || link.Source == tether.TargetEntityId)))
+                        _links[i].Target = 0UL;
+                }
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == FeedingTime && caster.DataId == SaplingDataId)
+                    SetTarget(caster.EntityId, 0UL);
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (!world.HasPrimaryBoss || world.PlayerSlot < 0)
+                if (!world.HasPrimaryBoss || world.PlayerSlot < 0 || (_activationSec <= 0f && _count == 0)
+                    || (_activationSec > 0f && world.NowSec > _activationSec + 1.5f))
                     return;
+
+                // Keep an intercepted sapling instead of chasing a second assignment.
+                var held = 0UL;
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_links[i].Target == world.Player.EntityId)
+                        held = _links[i].Source;
+                }
 
                 var saplingIndex = 0;
                 for (var i = 0; i < world.Actors.Length; i++)
@@ -226,9 +300,15 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
                     if (a.DataId != SaplingDataId || a.IsDead)
                         continue;
 
-                    if (saplingIndex == world.PlayerSlot)
+                    if (held != 0UL ? held == a.EntityId : saplingIndex == world.PlayerSlot)
                     {
                         var boss = world.PrimaryBoss;
+                        for (var j = 0; j < _count; j++)
+                        {
+                            if (_links[j].Source == a.EntityId && _links[j].Target != boss.EntityId
+                                && _links[j].Target != world.Player.EntityId)
+                                return;
+                        }
                         var delta = a.PosXZ - boss.PosXZ;
                         var len = delta.Length();
                         if (len > 0.1f)
@@ -602,6 +682,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(13548u);
             }
 
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 13547u)
+                    Reset();
+            }
+
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId != 13547u)
@@ -615,8 +701,9 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId is 13547u or 13548u)
+                if (_active && (cast.ActionId is 13547u or 13548u))
                 {
+                    _endSec = MathF.Max(_endSec, nowSec);
                     if (++_numCasts >= 6)
                     {
                         _active = false;
@@ -629,7 +716,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             {
                 if (!_active)
                     return;
-                var spec = HazardSpec.Cone(_originXZ, _facingRad, 24.875f, MathF.PI * 0.25f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: 13547u, actionId: 13547u);
+                if (world.NowSec > _endSec + 1.5f)
+                {
+                    Reset();
+                    return;
+                }
+                var spec = HazardSpec.Cone(_originXZ, _facingRad, 24.875f, MathF.PI * 0.25f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 13547u, actionId: 13547u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -654,6 +746,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(13953u);
             }
 
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 13952u)
+                    Reset();
+            }
+
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId != 13952u)
@@ -667,8 +765,9 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId is 13952u or 13953u)
+                if (_active && (cast.ActionId is 13952u or 13953u))
                 {
+                    _endSec = MathF.Max(_endSec, nowSec);
                     if (++_numCasts >= 5)
                     {
                         _active = false;
@@ -681,7 +780,12 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             {
                 if (!_active)
                     return;
-                var spec = HazardSpec.Cross(_originXZ, _facingRad, 38.875f, 3.5f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: 13953u, actionId: 13953u);
+                if (world.NowSec > _endSec + 1.5f)
+                {
+                    Reset();
+                    return;
+                }
+                var spec = HazardSpec.Cross(_originXZ, _facingRad, 38.875f, 3.5f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 13953u, actionId: 13953u);
                 sink.SubmitHazard(in spec);
             }
         }
