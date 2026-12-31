@@ -3294,7 +3294,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             UseSetPos: useSetPos,
             SetPosCooldownSec: setPosCooldownSec,
             HoldPosition: move.HoldPosition,
-            AllowOffMeshTransition: move.AllowOffMeshTransition);
+            AllowOffMeshTransition: move.AllowOffMeshTransition,
+            IsAutoSlopeBypass: move.IsAutoSlopeBypass);
     }
 
     internal static DutyPrepOptions BuildPrepOptions(DutyRunPlan runPlan) => new()
