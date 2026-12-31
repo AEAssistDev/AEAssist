@@ -49,7 +49,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
             ActivatePersistentComponent(new HermeticaMeteorShelterComponent(this, cosmicKiss));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25889u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25898u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3.5f));
-            ActivatePersistentComponent(new SpreadFromCastComponent(this, 25897u, 6f, defaultDurationSec: 5.0f));
+            ActivatePersistentComponent(new SpreadFromCastComponent(this, 25897u, 6f, suppressHeadmarkerId: 139u, defaultDurationSec: 5.0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25901u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 2.5f));
             ActivatePersistentComponent(cosmicKiss);
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -102,7 +102,8 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
         private sealed class TrueAeroFirstComponent(EncounterModule module) : EncounterComponent(module)
         {
             private const int MaxSlots = 4;
-            private const float DurationSec = 5.9f;
+            private const float DurationSec = 6.0f;
+            private const float SnapshotWindowSec = 0.35f;
             private const float ExpireGraceSec = 0.3f;
 
             private struct AeroSlot
@@ -210,12 +211,13 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                     var delta = target.PosXZ - origin;
                     var facing = delta.LengthSquared() > 1e-4f ? MathF.Atan2(delta.X, delta.Y) : world.PrimaryBoss.FacingRad;
                     var selfOwned = _slots[i].TargetEntityId == world.Player.EntityId;
+                    var startSec = MathF.Max(world.NowSec, _slots[i].EndSec - SnapshotWindowSec);
                     var spec = HazardSpec.Rect(
                         origin,
                         facing,
                         40f,
                         3f,
-                        _slots[i].StartSec,
+                        startSec,
                         _slots[i].EndSec,
                         certainty: selfOwned ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: _slots[i].TargetEntityId,
@@ -223,6 +225,20 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                         dangerWeight: 2f,
                         actionId: 25900u);
                     sink.SubmitHazard(in spec);
+
+                    if (selfOwned)
+                    {
+                        sink.SubmitCombatHint(new CombatHintSpec
+                        {
+                            Kind = CombatHintKind.PersonalDamage,
+                            TargetEntityId = world.Player.EntityId,
+                            TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.Empty,
+                            ActionOrStatusId = 25900u,
+                            TriggerAtSec = MathF.Max(world.NowSec, _slots[i].EndSec),
+                            Severity = 3,
+                            HintCode = "true_aero_self"
+                        });
+                    }
                 }
             }
         }
@@ -748,8 +764,11 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var e = ref _entries[i];
-                    var start = MathF.Max(world.NowSec, e.EndSec - 0.35f);
-                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, start, e.EndSec, ownerEntityId: e.CasterId, id: 25375u, actionId: 25375u);
+                    var endSec = e.EndSec;
+                    if (endSec <= world.NowSec)
+                        continue;
+                    var start = MathF.Max(world.NowSec, endSec - 0.35f);
+                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, start, endSec, ownerEntityId: e.CasterId, id: HazardSpec.InstanceId(25375u, e.CasterId), actionId: 25375u);
                     sink.SubmitHazard(in spec);
                 }
             }

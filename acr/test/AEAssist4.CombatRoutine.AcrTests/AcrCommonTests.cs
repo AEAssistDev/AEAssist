@@ -957,7 +957,7 @@ public sealed class AcrCommonTests
 
         WithLoadedPackage("WhiteMageAI", "ai.whm", (_, rotation) =>
         {
-            var gcdReg = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Gcd);
+            var gcdReg = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:white-mage-gcd");
             var gcd = rotation.ResolverHandlers[gcdReg.Key];
             var fillerEntry = Assert.Single(rotation.ActionCatalog.Entries, e => e.CanonicalId == WhiteMageActions.Filler.CanonicalId);
             var friendlyMechanicTarget = HostileEntity(TargetId, new(0, 0, 8)) with

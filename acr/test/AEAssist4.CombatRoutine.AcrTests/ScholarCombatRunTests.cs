@@ -271,7 +271,7 @@ public sealed class ScholarCombatRunTests
                 ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
             };
 
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var decision = rotation.Resolve(frame, gcdKey, 1);
             if (expectedSummon)
             {
@@ -1708,7 +1708,7 @@ public sealed class ScholarCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
@@ -1843,7 +1843,7 @@ public sealed class ScholarCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
@@ -1938,7 +1938,7 @@ public sealed class ScholarCombatRunTests
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
             var pullKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Pull).Key;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
@@ -2051,7 +2051,7 @@ public sealed class ScholarCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
@@ -2360,7 +2360,7 @@ public sealed class ScholarCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:scholar-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
