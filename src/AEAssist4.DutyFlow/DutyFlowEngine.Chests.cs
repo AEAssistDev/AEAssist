@@ -125,6 +125,12 @@ public sealed partial class DutyFlowEngine
         return false;
     }
 
+    private bool WaitForChest(out DutyFlowStepResult result)
+    {
+        result = BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        return true;
+    }
+
     private bool TryLootOnRoute(in DutyFlowContext ctx, out DutyFlowStepResult result)
     {
         result = default;
@@ -139,10 +145,10 @@ public sealed partial class DutyFlowEngine
             var nextIsRoomChest = explicitChest && ChestInside(boss, node.Position.ToVector3());
             if (!nextIsRoomChest && ctx.NowSec < _bossChestUntil && ChestInside(boss, ctx.PlayerPosition) && !ctx.InCombat)
             {
-                if (!CanLoot(in ctx)) return true;
+                if (!CanLoot(in ctx)) return WaitForChest(out result);
                 if (float.IsNegativeInfinity(_roomSearchStart)) _roomSearchStart = ctx.NowSec;
-                if (TryNearbyChest(in ctx, boss, out result) || ctx.NowSec - _roomSearchStart < RoomSpawnSec)
-                    return true;
+                if (TryNearbyChest(in ctx, boss, out result)) return true;
+                if (ctx.NowSec - _roomSearchStart < RoomSpawnSec) return WaitForChest(out result);
             }
             _lootRoom = null;
             _chestId = 0;
@@ -162,10 +168,10 @@ public sealed partial class DutyFlowEngine
         // 最后一个节点可能是宝箱、出口或路点。只在尾王场地内寻找通关奖励。
         var boss = _document.Nodes.FindLast(static n => n.Kind == DutyFlowNodeKind.BossArena);
         if (boss == null || !ChestInside(boss, ctx.PlayerPosition)) return false;
-        if (!CanLoot(in ctx)) return true;
+        if (!CanLoot(in ctx)) return WaitForChest(out result);
         if (float.IsNegativeInfinity(_clearSearchStart)) _clearSearchStart = ctx.NowSec;
         if (TryNearbyChest(in ctx, boss, out result)) return true;
-        return ctx.NowSec - _clearSearchStart < ChestSearchSec;
+        return ctx.NowSec - _clearSearchStart < ChestSearchSec && WaitForChest(out result);
     }
 
     private bool TryNearbyChest(in DutyFlowContext ctx, DutyFlowNode? roomToLoot, out DutyFlowStepResult result)
@@ -181,7 +187,7 @@ public sealed partial class DutyFlowEngine
                     // 短暂丢帧不能视作开启成功。通关后还要给战利品列表留出刷新时间。
                     if (float.IsNegativeInfinity(_chestGoneSince)) _chestGoneSince = ctx.NowSec;
                     if (ctx.NowSec - _chestGoneSince < (roomToLoot == null ? 0.3f : 1f) &&
-                        ctx.NowSec - _chestStart < ChestAttemptTimeoutSec) return true;
+                        ctx.NowSec - _chestStart < ChestAttemptTimeoutSec) return WaitForChest(out result);
                     _handledChests.Add(_chestId);
                 }
                 _chestId = 0;

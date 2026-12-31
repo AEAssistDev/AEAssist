@@ -208,6 +208,53 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void MissingRestedExperienceTimesOutWithoutCountingItAsExhausted()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().LoopOptions.StopNoRestedXp = true;
+        _duty.StartCycle();
+        RunSeconds(2f);
+        Assert.Equal(DutyCycleState.SelectingDuty, _duty.CycleState);
+        RunSeconds(15f);
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("stop conditions", _duty.ErrorDetail);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+    }
+
+    [Fact]
+    public void SelfRepairWithoutGameAgentsDoesNotStartWork()
+    {
+        var control = ActivatorUtilities.CreateInstance<MemApiDutyControl>(_provider);
+        Assert.False(control.TrySelfRepairEquipped());
+        Assert.False(control.SelfRepairPending);
+        control.ContinueSelfRepairCleanup();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExitingBeforeLeaveRequestRefreshesItemLevelForFinalMaintenance(bool duringDelay)
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = Territory;
+        plan.TargetConditionId = 6u;
+        plan.LoopOptions.WaitPhases = DutyLoopPhase.After;
+        plan.LoopOptions.Settings(DutyLoopPhase.After).WaitMs = 3000;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunUntil(DutyCycleState.RunningDuty);
+        Encounter(DutyState.Complete, started: false);
+        RunUntil(duringDelay ? DutyCycleState.WaitingExitDelay : DutyCycleState.PostDutyLooting);
+        var before = _control.InvalidateItemLevelCacheCount;
+        Outside();
+        RunUntil(DutyCycleState.LoopMaintenance);
+        Assert.Equal(before + 1, _control.InvalidateItemLevelCacheCount);
+        RunUntil(DutyCycleState.Finished);
+        Assert.Equal(1, _duty.CompletedRuns);
+    }
+
+    [Fact]
     public void RegularPartyChecksLocalGearOnceBeforeEachQueueAndNeverAfterFinalExit()
     {
         var plan = _configuration.DutyFlow.GetActiveRunPlan();

@@ -79,10 +79,18 @@ internal sealed unsafe partial class MemApiDutyLoop(
     {
         hasRestedXp = false;
         if (!player.IsLoaded || UnsafeState || objects.LocalPlayer == null) return false;
-        var hud = AgentHUD.Instance();
-        if (hud == null) return false;
-        hasRestedXp = hud->ExpRestedExperience > 0;
-        return true;
+        try
+        {
+            var hud = AgentHUD.Instance();
+            if (hud == null) return false;
+            hasRestedXp = hud->ExpRestedExperience > 0;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // 离线或原生地址尚未解析时无法判定，不能当作休息经验已耗尽。
+            return false;
+        }
     }
 
     // 图鉴编号和动作表行号不同。只缓存表内解锁条件，每次都读当前角色的习得状态。

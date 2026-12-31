@@ -478,7 +478,12 @@ public sealed partial class DutyCycleLoopTests
         var opened = Chest(81, 1, usable: false);
         var spawn = _now + 1;
         while (_now + 0.2f < spawn)
-            Assert.False(ChestFrame(player, [opened]).MoveRequest.IsActive);
+        {
+            var waiting = ChestFrame(player, [opened]);
+            Assert.False(waiting.MoveRequest.IsActive);
+            Assert.Equal("gate", waiting.FlowResult.NodeId);
+            Assert.Equal(1, waiting.FlowResult.NodeIndex);
+        }
         Assert.Empty(_ports.Interactions);
 
         var first = Chest(82, 6);
@@ -488,6 +493,9 @@ public sealed partial class DutyCycleLoopTests
         ChestUntil(first.Position, [opened, second, first], _ => _ports.Interactions.Count > 0);
         Assert.Equal(first.GameObjectId, Assert.Single(_ports.Interactions).ObjectId);
         var used = first with { IsInteractable = false };
+        var confirming = ChestFrame(first.Position, [used, second]);
+        Assert.False(confirming.MoveRequest.IsActive);
+        Assert.Equal("gate", confirming.FlowResult.NodeId);
         var next = ChestUntil(first.Position, [used, second], step => step.MoveRequest.IsActive);
         Assert.Equal(second.Position, next.MoveRequest.TargetPosition);
         ChestUntil(second.Position, [used, second], _ => _ports.Interactions.Count > 1);

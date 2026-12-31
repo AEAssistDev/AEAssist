@@ -864,6 +864,25 @@ internal sealed unsafe class MemApiDutyControl(
     public void ContinueSelfRepairCleanup()
     {
         if (_repairStep != RepairStep.Cancelling) return;
+        try
+        {
+            ClosePendingSelfRepair();
+        }
+        catch (InvalidOperationException)
+        {
+            ResetUnavailableSelfRepair();
+        }
+    }
+
+    private void ResetUnavailableSelfRepair()
+    {
+        _repairStep = RepairStep.Idle;
+        _repairWindow = 0;
+        _awaitingRepairDialog = false;
+    }
+
+    private void ClosePendingSelfRepair()
+    {
         if (clock.ElapsedMs >= _repairNext || !playerState.IsLoaded || _repairOwner != playerState.ContentId ||
             !CanOpenDutyAgent())
         {
@@ -904,6 +923,20 @@ internal sealed unsafe class MemApiDutyControl(
     public bool TrySelfRepairEquipped()
     {
         if (_repairStep == RepairStep.Cancelling) return false;
+        try
+        {
+            return AdvanceSelfRepair();
+        }
+        catch (InvalidOperationException)
+        {
+            // 无法访问原生窗口时不再提交操作，也不递归调用依赖同一代理的清理路径。
+            ResetUnavailableSelfRepair();
+            return false;
+        }
+    }
+
+    private bool AdvanceSelfRepair()
+    {
         var now = clock.ElapsedMs;
         var agent = AgentRepair.Instance();
         if (!CanOpenDutyAgent() || condition[ConditionFlag.InCombat] || !playerState.IsLoaded

@@ -1469,8 +1469,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         {
             var prevState = _lastObservedCycleState;
             _lastObservedCycleState = _cycle.State;
-            if (prevState is DutyCycleState.RunningDuty or DutyCycleState.LeavingDuty
-                && _cycle.State is DutyCycleState.CooldownBetweenRuns or DutyCycleState.SelectingDuty or DutyCycleState.Finished)
+            // 手动退本可能跳过离开请求，末轮还可能直接转入结束维护。
+            if (prevState is (DutyCycleState.RunningDuty or DutyCycleState.PostDutyLooting or
+                    DutyCycleState.WaitingExitDelay or DutyCycleState.LeavingDuty)
+                && _cycle.State is (DutyCycleState.CooldownBetweenRuns or DutyCycleState.SelectingDuty or
+                    DutyCycleState.Preparing or DutyCycleState.LoopMaintenance or DutyCycleState.Finished))
             {
                 _dutyControl.InvalidateItemLevelCache();
             }
