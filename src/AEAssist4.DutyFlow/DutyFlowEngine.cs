@@ -947,6 +947,13 @@ public sealed partial class DutyFlowEngine
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 
+        // 若已提前踩过紧邻的跨楼层步行转场并落到目标楼层（即使瞬间与目标楼层怪交战），优先衔接至转场节点避免滞留旧拉怪锚点。
+        if (TryAdvanceLandedCrossFloorTransition(in ctx, node))
+        {
+            advancedNode = true;
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
         var profile = _roleProfile ?? DutyFlowRoleProfile.CreateDefault(ctx.PlayerRole);
         var effectivePolicy = node.PullPolicy ?? profile.PullPolicy;
 
@@ -969,7 +976,9 @@ public sealed partial class DutyFlowEngine
             var nearPullTarget = IsWithin(ctx.PlayerPosition, target, MathF.Max(node.ClearRadiusYalms, node.ToleranceYalms));
             // 仅队友在远端开怪、本地玩家未进战且尚未靠近接敌射程或锚点时，继续沿路径前移靠近，不提前打断寻路停在原地。
             var shouldHoldForPartyCombat = partyOrEnemyCombat && (hasEngagedHostileInPlayerRange || nearPullTarget);
-            var inCombatNow = !ignoreCombat && (ctx.InCombat || shouldHoldForPartyCombat);
+            var crossFloorOnlyCombat = !ignoreCombat && IsCrossFloorOnlyCombat(in ctx);
+            var effectiveLocalInCombat = ctx.InCombat && !crossFloorOnlyCombat;
+            var inCombatNow = !ignoreCombat && (effectiveLocalInCombat || shouldHoldForPartyCombat);
 
             // WallToWall 策略在尚未抵达终锚点且队伍安全（治疗存活且未超出牵引/低蓝阈值、自身未濒危）时继续往前拉怪，不中途停步。
             var allowWallToWallPush = effectivePolicy == DutyPullPolicy.WallToWall
@@ -1080,9 +1089,10 @@ public sealed partial class DutyFlowEngine
                         return HoldForCombat(in ctx);
                 }
 
+                var suspendCombat = ignoreCombat || crossFloorOnlyCombat;
                 if (ShouldWaitAfterSetPosPullAnchorLanding(in ctx, node, target))
                 {
-                    ApplyCombatState(active: !ignoreCombat, suspendAutoTarget: ignoreCombat);
+                    ApplyCombatState(active: !suspendCombat, suspendAutoTarget: suspendCombat);
                     _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
                     SetState(DutyFlowState.RunningNode);
                     return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
@@ -1093,7 +1103,8 @@ public sealed partial class DutyFlowEngine
                 return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
             }
 
-            ApplyCombatState(active: !ignoreCombat, suspendAutoTarget: ignoreCombat);
+            var suspendMoveCombat = ignoreCombat || crossFloorOnlyCombat;
+            ApplyCombatState(active: !suspendMoveCombat, suspendAutoTarget: suspendMoveCombat);
             SetState(DutyFlowState.RunningNode);
             var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, target);
             var stopDist = Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f);
@@ -1234,6 +1245,38 @@ public sealed partial class DutyFlowEngine
 
         return ctx.EncounterInBossBattle
             && IsWithinHeight(ctx.PlayerPosition, bossNode.Position.ToVector3(), ResolveArenaLeashRadius(bossNode) + 5f, MaxArrivalHeightDeltaYalms);
+    }
+
+    private bool TryAdvanceLandedCrossFloorTransition(in DutyFlowContext ctx, DutyFlowNode currentNode)
+    {
+        if (_document is null || _document.RequiresDirectTeleport || _setPosPullNpcActive || _setPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count)
+            return false;
+
+        var currPos = currentNode.Position.ToVector3();
+        if (HasHostileWithin(in ctx, currPos, currentNode.ClearRadiusYalms))
+            return false;
+
+        var nextNode = _document.Nodes[_nodeIndex + 1];
+        if (nextNode.Kind != DutyFlowNodeKind.Transition
+            || nextNode.UseReturnSpell
+            || IsVerticalLiftTransition(nextNode)
+            || nextNode.ExpectedDestination is not { } transDest)
+        {
+            return false;
+        }
+
+        var playerPos = ctx.PlayerPosition;
+        var transPos = nextNode.Position.ToVector3();
+        var destPos = transDest.ToVector3();
+        var notNearCurrent = !IsWithinHeight(playerPos, currPos, MathF.Max(currentNode.ToleranceYalms, 6f), MaxArrivalHeightDeltaYalms);
+        var landedOnDestFloor = MathF.Abs(transPos.Y - destPos.Y) > CrossFloorDeltaYalms
+            && MathF.Abs(playerPos.Y - transPos.Y) > CrossFloorDeltaYalms
+            && MathF.Abs(playerPos.Y - destPos.Y) <= MaxArrivalHeightDeltaYalms;
+        if (!notNearCurrent || !landedOnDestFloor)
+            return false;
+
+        AdvanceDirectlyToNode(_nodeIndex + 1, playerPos, ctx.NowSec);
+        return true;
     }
 
     private bool TryAdvancePassedPullNodes(in DutyFlowContext ctx, DutyFlowNode currentNode, Vector3 currentTarget)
@@ -2451,7 +2494,9 @@ public sealed partial class DutyFlowEngine
 
         // 队友可能先开打：无论是否配置 PrimaryBossDataId，仍在场外（或仅踩在紫线边缘）时必须继续走入安全场地内，避免被封锁线关在门外。
         var inArena = _arrivedAtNode || IsPlayerSafelyInsideBossArena(node, ctx.PlayerPosition);
-        if (ctx.InCombat)
+        var crossFloorOnlyCombat = IsCrossFloorOnlyCombat(in ctx);
+        var allowCrossFloorBossDefeatConfirm = crossFloorOnlyCombat && _bossEngaged && !bossAlive && inArena;
+        if (ctx.InCombat && !allowCrossFloorBossDefeatConfirm)
         {
             if (effectiveBossDataId != 0u)
             {
@@ -2487,6 +2532,9 @@ public sealed partial class DutyFlowEngine
             SetState(DutyFlowState.CombatHold);
             return IssueMoveWithWatchdog(in ctx, engagePos, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: false);
         }
+
+        if (allowCrossFloorBossDefeatConfirm)
+            _arrivedAtNode = true;
 
         if (!_arrivedAtNode)
         {
@@ -2801,7 +2849,8 @@ public sealed partial class DutyFlowEngine
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 
-        if (!ctx.IsBetweenAreas && !node.AllowInCombat && ctx.InCombat)
+        var allowCrossFloorWalkThrough = node.DataId == 0u && !node.UseReturnSpell && IsCrossFloorOnlyCombat(in ctx);
+        if (!ctx.IsBetweenAreas && !node.AllowInCombat && ctx.InCombat && !allowCrossFloorWalkThrough)
         {
             ResetInteractionAndTransitionAttemptTimers();
             return HoldForCombat(in ctx);
@@ -4849,6 +4898,30 @@ public sealed partial class DutyFlowEngine
         }
 
         return false;
+    }
+
+    /// <summary>当前战斗状态是否仅由其他楼层（垂直高度差超过 <see cref="CrossFloorDeltaYalms"/>）的敌对单位维持，且非首领战。</summary>
+    private static bool IsCrossFloorOnlyCombat(in DutyFlowContext ctx)
+    {
+        if (!ctx.InCombat || ctx.EncounterInBossBattle)
+            return false;
+
+        var hasCrossFloorHostile = false;
+        foreach (ref readonly var actor in ctx.NearbyActors.Span)
+        {
+            if (actor.Kind != DutyFlowActorKind.Enemy || actor.IsDead)
+                continue;
+            if (!actor.IsHostile && !actor.IsBoss && !actor.InCombat)
+                continue;
+
+            if (MathF.Abs(actor.Position.Y - ctx.PlayerPosition.Y) <= CrossFloorDeltaYalms)
+                return false;
+
+            if (actor.IsHostile)
+                hasCrossFloorHostile = true;
+        }
+
+        return hasCrossFloorHostile;
     }
 
     private static bool TryFindActor(in DutyFlowContext ctx, ulong gameObjectId, out DutyFlowActor found)
