@@ -576,19 +576,39 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal(2, _control.EquipRecommendedGearCount);
     }
 
-    [Fact]
-    public void NoRecommendedUpgradeContinuesRegularQueueWithoutReportingAnEquip()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoRecommendedUpgradeContinuesRegularQueueWithoutReportingAnEquip(bool fromBags)
     {
         var plan = _configuration.DutyFlow.GetActiveRunPlan();
         plan.EntryMode = DutyEntryMode.DutyFinder;
         plan.AutoEquipRecommendedGear = true;
+        plan.LoopOptions.Settings(DutyLoopPhase.Before).EquipFromBags = fromBags;
         _control.RecommendedUpgradeAvailable = false;
         _duty.StartCycle();
         RunUntil(DutyCycleState.EnteringDuty);
         Assert.Equal(6u, _control.LastQueuedRegularConditionId);
         Assert.Equal(1, _control.RecommendedGearCheckCount);
+        Assert.Equal(fromBags ? 1 : 0, _control.BagGearCheckCount);
         Assert.Equal(0, _control.EquipRecommendedGearCount);
         Assert.False(_duty.GetDebugSnapshot().LastPrepStatus.EquippedRecommendedGear);
+    }
+
+    [Fact]
+    public void BagSourceUnavailableDoesNotFallBackToNativeRecommendation()
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.EntryMode = DutyEntryMode.DutyFinder;
+        plan.AutoEquipRecommendedGear = true;
+        plan.LoopOptions.Settings(DutyLoopPhase.Before).EquipFromBags = true;
+        _control.BagGearSourceAvailable = false;
+        _duty.StartCycle();
+        RunSeconds(2f);
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Equal(1, _control.BagGearCheckCount);
+        Assert.Equal(0, _control.EquipRecommendedGearCount);
+        Assert.Null(_control.LastQueuedRegularConditionId);
     }
 
     [Theory]
@@ -719,11 +739,16 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.False(_control.SelfRepairClosing);
     }
 
-    [Fact]
-    public void LongPauseSuspendsPendingRecommendedGearCheck()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LongPauseSuspendsPendingRecommendedGearCheck(bool fromBags)
     {
         var plan = _configuration.DutyFlow.GetActiveRunPlan();
         plan.AutoEquipRecommendedGear = true;
+        var settings = plan.LoopOptions.Settings(DutyLoopPhase.Before);
+        settings.EquipFromBags = fromBags;
+        settings.TimeoutSec = 10;
         _control.DelayRecommendedGear = true;
         _duty.StartCycle();
         RunUntil(() => _control.RecommendedGearPending, "gear recommendation");

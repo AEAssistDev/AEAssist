@@ -149,6 +149,12 @@ public interface IMemApiDutyControl
     /// <summary>只在确认本角色实际换上更优装备后返回 true。无升级、不可用或尚在等待时返回 false。</summary>
     bool TryEquipRecommendedGear();
 
+    /// <summary>从背包及兵装库推荐时不能悄悄改用原生来源。旧实现仅支持原生推荐。</summary>
+    bool TryEquipRecommendedGear(bool fromBags) => !fromBags && TryEquipRecommendedGear();
+
+    /// <summary>背包检查失败的原因。正常无升级时返回 null，旧实现明确报告不支持。</summary>
+    string? RecommendedGearFailure => "Backpack gear checks are unavailable.";
+
     /// <summary>仍在等待推荐结果或换装落地。</summary>
     bool RecommendedGearPending => false;
 
