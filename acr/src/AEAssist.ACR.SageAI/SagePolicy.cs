@@ -12,6 +12,7 @@ internal sealed class SagePolicy
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
     private readonly HealerPartySnapshot _party = new(HealRange);
+    private readonly HealerPartySnapshot _previewParty = new(HealRange);
     private readonly SageTracker _tracker = new();
 
     public SagePolicy(ICombatTimeline? timelineSource = null)
@@ -23,6 +24,7 @@ internal sealed class SagePolicy
     public void Reset()
     {
         _party.Invalidate();
+        _previewParty.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _tracker.Reset();
@@ -54,6 +56,11 @@ internal sealed class SagePolicy
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
         ObserveFrame(frame);
+        return ProbeGcd(frame, context, out ruleId);
+    }
+
+    internal ResolverResult ProbeGcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
+    {
         var state = new AdviceEvalState(this, context);
         if (AoeTargetingHelper.TryResolveAdvice(
                 frame,
@@ -85,7 +92,8 @@ internal sealed class SagePolicy
             return ResolverResult.NoDecision;
         }
 
-        _party.Refresh(frame);
+        var party = frame is GcdPreviewFrame ? _previewParty : _party;
+        party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
@@ -95,7 +103,7 @@ internal sealed class SagePolicy
         var ctx = new SageContext(
             frame,
             level,
-            _party,
+            party,
             gauge,
             _timeline,
             _tracker.Snapshot,

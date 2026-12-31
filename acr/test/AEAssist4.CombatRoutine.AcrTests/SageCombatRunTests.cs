@@ -604,7 +604,7 @@ public sealed class SageCombatRunTests
 
         InRotation(World(100, tank, ally2, ally3), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
         {
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             rotation.SettingsValues = ui.ContractSettings;
 
@@ -676,7 +676,7 @@ public sealed class SageCombatRunTests
 
         InRotation(World(100, walkingTank), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
         {
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             rotation.SettingsValues = ui.ContractSettings;
@@ -778,7 +778,7 @@ public sealed class SageCombatRunTests
         var tank = Ally(FirstAlly, 2, 100, 4);
         InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
         {
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             rotation.SettingsValues = ui.ContractSettings;
@@ -846,7 +846,7 @@ public sealed class SageCombatRunTests
 
             // P-10：空设置字典（未声明设置键）下求值不抛 SettingAccessException。
             rotation.SettingsValues = null;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var frame = BuildResolveFrame(
                 rotation.ActionCatalog,
@@ -960,7 +960,7 @@ public sealed class SageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var epoch = combat.Snapshot.Epoch;
 
             // 均衡激活但 MP < 400：打 0 蓝箭毒避免 GcdPhases 死锁返回 NoDecision。
@@ -1133,7 +1133,7 @@ public sealed class SageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var epoch = combat.Snapshot.Epoch;
 
             // 剩余 3500ms（> 2800ms）时继续填充注药 III，不提前进均衡浪费 DoT 跳数。
@@ -1277,7 +1277,7 @@ public sealed class SageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var epoch = combat.Snapshot.Epoch;
 
             var baseFrame = BuildResolveFrame(
@@ -1345,7 +1345,7 @@ public sealed class SageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
-            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd && r.Key == "Gcd:sage-gcd").Key;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var epoch = combat.Snapshot.Epoch;
 
