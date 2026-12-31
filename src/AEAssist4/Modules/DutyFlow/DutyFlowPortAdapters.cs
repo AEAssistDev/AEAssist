@@ -256,11 +256,18 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
 
     /// <inheritdoc />
     public DutyFlowPortResult EquipRecommendedGear()
-        => _dutyControl.TryEquipRecommendedGear()
-            ? DutyFlowPortResult.Succeeded
-            : _dutyControl.RecommendedGearPending
-                ? DutyFlowPortResult.Waiting("EquipRecommendedPending")
-                : DutyFlowPortResult.Failed("EquipRecommendedUnavailable");
+        => EquipRecommendedGear(false, out _);
+
+    /// <inheritdoc />
+    public DutyFlowPortResult EquipRecommendedGear(bool fromBags, out bool equipped)
+    {
+        equipped = _dutyControl.TryEquipRecommendedGear(fromBags);
+        if (_dutyControl.RecommendedGearPending)
+            return DutyFlowPortResult.Waiting("EquipRecommendedPending");
+        if (fromBags && _dutyControl.RecommendedGearFailure is { } failure)
+            return DutyFlowPortResult.Failed(failure);
+        return equipped || fromBags ? DutyFlowPortResult.Succeeded : DutyFlowPortResult.Failed("EquipRecommendedUnavailable");
+    }
 
     /// <inheritdoc />
     public bool HasUnconfirmedGearChange => _dutyControl.RecommendedGearSubmitted;
