@@ -195,6 +195,12 @@
 - **易踩陷阱**：(a) `RuntimeDeathwallLearner.IsBoundaryDotStatus` 与离线 `DeathwallMiningOptions` 漏收 `288`（感电）等 Lumina 标准场边 DoT 族 ID；(b) 单人本/主坦每 1–3s 都在吃平 A，`hasRecentEnemyAttack`（1.5s 窗）与单帧边沿触发 `gainedNewDot` 叠加会永久吞掉环境 DoT 学习；(c) `MechanicsSolveDispatcher` 的 `playerWithinArena` 与 `HybridAvoidanceSolver.BuildResult` 仅检查 `domain.Arena` 而漏判 `domain.LearnedDeathwall`。
 - **核查不变量**：环境源（`SourceObjectId == 0`）边界 DoT 通道不受普通敌方普攻/技能窗口阻断，并在持续受 DoT 滞留外圈时允许按冷却周期重触发收紧；`MechanicsSolveDispatcher` 的空闲早退与 `HybridAvoidanceSolver.BuildResult` 的紧急断条判据必须同时检查 `domain.Arena` 与 `domain.LearnedDeathwall`。
 
+### 2.11 静态延迟快照 AoE 在激活缓冲窗前误施单调远离约束导致穿集群绕大圈
+- **现象特征**：全队在场中集中诱导多颗重叠黄圈（如核心熔毁 `50041`）后再向八方分散时，角色先朝八方点的反方向跑出黄圈再绕大弧线折返，导致赶八方时间紧张。
+- **日志信号**：`trust.move.plan` 首帧目标点朝向与强制八方槽位方向相反（顺着中心黄圈集群外法线弹出），随后走大弧线；对应地面圈 `StartSec - SnapshotCushionSec > nowSec` 尚未激活，且脚下位置被其他偏移黄圈覆盖。
+- **易踩陷阱**：若在 `AnalyticRefiner.IsSegmentClear` 对所有 `delayedOccupiedMask`（含尚未进入快照缓冲窗的静态未来 AoE）从 `t = 0` 起强检单调远离，会比「起点在圈外、激活前直穿」更严苛；同时脚本对延迟地面圈若把 `StartSec` 过早提前（如 `endSec - 1.10s`），也会叠加提前封死直穿走廊。
+- **核查不变量**：`AnalyticRefiner.IsSegmentClear` 仅对滑步、动态移动/旋转危险以及已进入快照缓冲窗（`evalSec >= h.StartSec - cfg.SnapshotCushionSec`）的静态延迟危险施加单调远离，激活缓冲窗前允许步行先穿出集群，同时保持 `h.StartSec` 精确插值点与 `[activeStart, EndSec]` 全程安全脱出不变量。见 `DelayedHazardPreActiveCrossingRegressionTests`。
+
 ---
 
 ## 层 4–5：轨迹封装、实时护栏、离散位移与执行提示层
