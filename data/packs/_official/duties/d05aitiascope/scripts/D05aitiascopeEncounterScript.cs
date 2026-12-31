@@ -511,7 +511,8 @@ public sealed class D05aitiascopeEncounterScript : MultiBossEncounterScript
                 blockersImpassable: true,
                 gateMapEffectIndex: 0x05,
                 gateMapEffectState: 0x00020001u,
-                defaultDurationSec: 32f));
+                defaultDurationSec: 32f,
+                blockerShadowRadiusScale: 0.55f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25701u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 25700u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
