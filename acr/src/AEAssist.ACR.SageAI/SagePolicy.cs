@@ -265,10 +265,10 @@ internal sealed class SagePolicy
 
     internal static bool HasOwnedStatus(ICombatFrame frame, ulong targetObjectId, uint statusId)
     {
-        if (FrameQuery.OwnedStatusRemaining(frame, targetObjectId, statusId) is not null)
-            return true;
-
         var player = frame.Player.ObjectId;
+        if (player == 0 || targetObjectId == 0 || statusId == 0)
+            return false;
+
         var statuses = frame.Statuses.Span;
         var slot = frame.StatusIndex.First(statuses, targetObjectId, statusId);
         if (slot >= 0)
@@ -277,7 +277,8 @@ internal sealed class SagePolicy
             {
                 if ((uint)current >= (uint)statuses.Length)
                     break;
-                if (statuses[current].SourceObjectId == player)
+                ref readonly var status = ref statuses[current];
+                if (status.SourceObjectId == player && FrameQuery.IsStatusActive(in status))
                     return true;
             }
 
@@ -288,7 +289,8 @@ internal sealed class SagePolicy
             return false;
         foreach (ref readonly var status in statuses)
         {
-            if (status.TargetObjectId == targetObjectId && status.StatusId == statusId && status.SourceObjectId == player)
+            if (status.TargetObjectId == targetObjectId && status.StatusId == statusId
+                && status.SourceObjectId == player && FrameQuery.IsStatusActive(in status))
                 return true;
         }
 

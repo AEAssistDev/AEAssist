@@ -44,7 +44,6 @@ internal static class DancerOpener
                 || level < ClosedPositionLevel
                 || gauge.IsDancing
                 || DancerPolicy.HasStatus(frame, ClosedPositionStatus)
-                || !FrameQuery.ActionReadyForExplicitTarget(frame, ClosedPosition.Key)
                 || DancerPolicy.BestPartner(frame) is not { } partner)
             {
                 return PlanStepResult.Skip;

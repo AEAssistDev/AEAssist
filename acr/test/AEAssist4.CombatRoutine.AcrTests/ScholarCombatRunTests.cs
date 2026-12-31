@@ -217,8 +217,11 @@ public sealed class ScholarCombatRunTests
     [InlineData(false, true, false, false)]
     [InlineData(false, false, false, true)]
     [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, true, -1L)]
+    [InlineData(true, true, false, false, 0L)]
+    [InlineData(true, true, false, false, null)]
     public void AutoSummonEosFiresOnlyWhenFairyIsMissingAndNotDissipated(
-        bool fairyAbilitiesBlocked, bool dissipated, bool petPresent, bool expectedSummon)
+        bool fairyAbilitiesBlocked, bool dissipated, bool petPresent, bool expectedSummon, long? dissipationMs = 20_000)
     {
         InRotation(World(), mitigate: false, heal: true, (_, _, rotation) =>
         {
@@ -262,7 +265,7 @@ public sealed class ScholarCombatRunTests
                     }
                 },
                 Statuses = dissipated
-                    ? new[] { new StatusSnapshot(1, 791, 1, 20_000, 1) }
+                    ? new[] { new StatusSnapshot(1, ScholarJobFacts.DissipationStatus, 1, dissipationMs, 1) }
                     : Array.Empty<StatusSnapshot>(),
                 ActionStates = actionStates,
                 ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
