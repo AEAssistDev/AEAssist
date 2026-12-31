@@ -184,22 +184,16 @@ internal sealed class MachinistTracker
 
             if (entry.State == ExecutionHistoryState.Submitted)
             {
-                if (entry.ActionKey == MachinistActions.Potion.Key
+                // 只允许最近一次提交的常规能力技作为起点，宿主通用动作不能沿用上一条请求。
+                _ignoreNextLock = entry.ActionKey == MachinistActions.Potion.Key
                     || entry.ActionKey == MachinistPolicy.FlamethrowerKey
-                    || entry.ActualId == MachinistJobFacts.Flamethrower)
-                {
-                    _ignoreNextLock = true;
+                    || entry.ActualId == MachinistJobFacts.Flamethrower;
+                var known = MachinistActions.Catalog.TryGetEntry(entry.ActionKey, out var submittedEntry);
+                if (_ignoreNextLock || !known)
                     _trackingActionLock = false;
-                }
-                else
-                {
-                    _ignoreNextLock = false;
-                    if (MachinistActions.Catalog.TryGetEntry(entry.ActionKey, out var submittedEntry)
-                        && submittedEntry.Kind == ActionKind.Ogcd)
-                    {
-                        _recentOgcdSubmitMs = entry.OccurredAtMs;
-                    }
-                }
+                _recentOgcdSubmitMs = !_ignoreNextLock && known && submittedEntry.Kind == ActionKind.Ogcd
+                    ? entry.OccurredAtMs
+                    : long.MinValue;
             }
 
             if (entry.ActualId == MachinistJobFacts.Wildfire)

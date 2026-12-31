@@ -11,8 +11,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     internal static readonly ActionCatalogKey FlamethrowerKey = new("flamethrower");
     internal const long HeatSequenceMs = MachinistJobFacts.OverheatStacks * MachinistJobFacts.BlazingGcdMs;
     internal const long FirstToLastHeatShotMs = HeatSequenceMs - MachinistJobFacts.BlazingGcdMs;
-    // 实机校准：第 5 发烈焰弹计入野火层数的净结算延迟差约 265–305 ms，300 ms 可防止跨拍早插掉第 6 发。
+    // 跨拍时除宿主延迟和安全余量外，额外为第六发预留结算时间。
     internal const long WildfireLandingMarginMs = 300;
+    // 静态时间轴若会损失整轮野火，沿用窄窗的最低结算余量。
+    internal const long TightWindowLandingMarginMs = 100;
     internal const long WildfireWaitTailMarginMs = 150;
     // 双插至少预留一次实机回场常见的采样间隔。
     internal const long PairFrameMarginMs = 60;
@@ -1144,20 +1146,30 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
         var lockMs = window.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
         var latencyMs = window.EstimatedLatencyMs ?? 0;
-        // 第一插自身同样受客户端动画锁与 RTT 膨胀影响（原版客户端实测约 600 ms + RTT ≈ 710–780 ms），
-        // 而第二插放行仍需满足宿主 lockMs + EstimatedLatencyMs + SafetyMarginMs。
-        // 结合宿主延迟估算与实测动作锁推算第一插实际占用，不再按理论 600 ms 将野火压至 ~1,440 ms。
+        // 第一插实际占用可能超过宿主锁预算，第二插仍须满足宿主的锁、延迟和安全余量。
         var observedLockMs = ctx.Tracker.ObservedWeaveLockMs;
         var observedFirstLockMs = observedLockMs > 0
             ? Math.Min(MaxObservedWeaveLockMs, observedLockMs + PairLockJitterMarginMs)
             : 0L;
         var firstLockMs = Math.Max(lockMs + 2 * latencyMs, observedFirstLockMs);
-        // 第一插解锁后要到下一帧才能提交超荷，另为野火自身等待下一帧保留一个采样间隔。
-        var frameMargin = sampleGapMs is > 0 and <= 100
-            ? sampleGapMs + (sampleGapMs - firstLockMs % sampleGapMs) % sampleGapMs
-            : PairFrameMarginMs;
-        var waitTailMarginMs = Math.Max(PairFrameMarginMs, frameMargin);
+        var waitTailMarginMs = PairTailMargin(firstLockMs, sampleGapMs);
         var pairLeadMs = firstLockMs + lockMs + ctx.TimingMarginMs + waitTailMarginMs;
+
+        // 副本内亲疏自行可能临时占用第二插。若按实测锁晚插仍能同拍超荷，
+        // 且跨拍的普通战技与五发烈焰弹也能赶上野火，就保留这两种选择。
+        if (observedLockMs > 0 && ctx.Frame.Encounter is { DutyState: DutyState.InProgress, IsPvp: false })
+        {
+            var measuredLockMs = ctx.EffectiveFirstWeaveLockMs;
+            var measuredMarginMs = PairTailMargin(measuredLockMs, sampleGapMs);
+            var measuredLeadMs = measuredLockMs + lockMs + ctx.TimingMarginMs + measuredMarginMs;
+            if (measuredLeadMs + ctx.NormalGcdMs + FirstToLastHeatShotMs < MachinistJobFacts.WildfireDurationMs
+                && Ready(ctx.Frame, MachinistActions.ArmsLength))
+            {
+                pairLeadMs = measuredLeadMs;
+                waitTailMarginMs = measuredMarginMs;
+            }
+        }
+
         var nextGcdMs = ctx.OgcdNextGcdMs;
         var waitTargetMs = ctx.TimelineNowMs + nextGcdMs - pairLeadMs;
         return nextGcdMs > pairLeadMs
@@ -1166,6 +1178,12 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && MachinistBurstForecast.Allows(in ctx, waitTargetMs + waitTailMarginMs)
             && (!ctx.FreeHeat || ctx.FreeHeatRemainingMs > nextGcdMs);
     }
+
+    // 野火要等到采样帧才能提交，第一插解锁后还要等下一次采样才能交超荷。
+    private static long PairTailMargin(long firstLockMs, long sampleGapMs) =>
+        sampleGapMs is > 0 and <= 100
+            ? Math.Max(PairFrameMarginMs, sampleGapMs + (sampleGapMs - firstLockMs % sampleGapMs) % sampleGapMs)
+            : PairFrameMarginMs;
 
     internal static long ExtendUptime(
         ICombatFrame frame,

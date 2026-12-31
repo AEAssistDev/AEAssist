@@ -722,7 +722,7 @@ internal readonly ref struct MachinistContext
             var secondHalfWaitMs = Frame.ExecutionWindow.SecondHalfOpen
                 ? 0L
                 : AtSample(Math.Max(0L, OgcdNextGcdMs - (NormalGcdMs - EstimatedGcdLockMs) / 2));
-            return Math.Max(EarliestWildfireBeforeGcdMs, secondHalfWaitMs);
+            return Math.Max(WildfireDelayForLanding(), secondHalfWaitMs);
         }
     }
 
@@ -806,11 +806,14 @@ internal readonly ref struct MachinistContext
                 {
                     if (slot.WaitMs > 0 && CanPairBeforeGcd(slot.WaitMs))
                         return slot;
-                    var earlyMs = Math.Max(slot.WaitMs, EarliestWildfireBeforeGcdMs);
-                    // 第六发所需的等待可能跨过禁止段，按新的起点再找允许窗。
+                    // 等待可能跨过禁止段。后续允许窗仍有安全插槽时，优先保留完整结算余量。
+                    var earlyMs = Math.Max(slot.WaitMs, WildfireDelayForLanding());
                     if (MachinistBurstForecast.FindWildfireWeave(in this, earlyMs) is { } early
-                        && early.WaitMs < lateMs && CanOpenWildfireBeforeGcd(early))
+                        && CanOpenWildfireBeforeGcd(early))
                         return early;
+                    if (Policy.TimelineSource is { Current.PhaseGraph: null, BurstState.IsLive: false }
+                        && TightWildfireSlot(slot.WaitMs, lateMs) is { } tight)
+                        return tight;
                 }
 
                 if (MachinistBurstForecast.FindWildfireWeave(in this, lateMs) is not { } late)
@@ -822,9 +825,25 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    internal long EarliestWildfireBeforeGcdMs => AtSample(Math.Max(0L,
+    // 静态轴确认等到常规晚插会丢掉本轮或下一轮时，才允许沿用原有的窄窗余量。
+    private (long WaitMs, long EndMs)? TightWildfireSlot(long readyMs, long lateMs)
+    {
+        var earliestMs = Math.Max(readyMs, WildfireDelayForLanding(TightWindowLandingMarginMs));
+        if (MachinistBurstForecast.FindWildfireWeave(in this, earliestMs) is not { } slot
+            || slot.WaitMs >= lateMs || !CanOpenWildfireBeforeGcd(slot, TightWindowLandingMarginMs))
+            return null;
+
+        // 窄窗内尽量晚插。多等一帧前，给本轮提交和下一轮复唱边界都留一帧采样余量。
+        if (slot.WaitMs == 0 && Tracker.SampleGapMs is > 0 and <= 100 and var stepMs
+            && 2 * stepMs < lateMs && TimelineNowMs + 2 * stepMs < slot.EndMs
+            && MachinistBurstForecast.CanDelayWildfire(in this, 2 * stepMs))
+            return (stepMs, slot.EndMs);
+        return slot;
+    }
+
+    private long WildfireDelayForLanding(long landingMarginMs = WildfireLandingMarginMs) => AtSample(Math.Max(0L,
         AtSample(OgcdNextGcdMs) + NormalGcdMs + FirstToLastHeatShotMs + TimingMarginMs
-        + WildfireLandingMarginMs - MachinistJobFacts.WildfireDurationMs + 1));
+        + landingMarginMs - MachinistJobFacts.WildfireDurationMs + 1));
 
     // 首帧没有采样间隔，不能把两段锁之外的几毫秒当作可靠的第二插。
     private bool HasReliableSecondWeave => HasSecondWeave
@@ -849,7 +868,8 @@ internal readonly ref struct MachinistContext
     }
 
     // 在下一战技前交野火。超荷要等第一发战技解锁，提前插入也须为五发烈焰弹留足时间。
-    private bool CanOpenWildfireBeforeGcd((long WaitMs, long EndMs) slot)
+    private bool CanOpenWildfireBeforeGcd((long WaitMs, long EndMs) slot,
+        long landingMarginMs = WildfireLandingMarginMs)
     {
         var (waitMs, endMs) = slot;
         var window = Frame.ExecutionWindow;
@@ -861,7 +881,7 @@ internal readonly ref struct MachinistContext
         var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
         if (gcdMs - waitMs <= lockMs + TimingMarginMs
             || !CanWeaveAfterNormalGcd
-            || waitMs < EarliestWildfireBeforeGcdMs
+            || waitMs < WildfireDelayForLanding(landingMarginMs)
             || (Gauge.Heat < MachinistJobFacts.HeatCost && FreeHeatRemainingMs <= heatAt)
             || ComboExpiresBy(Frame, gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs))
             return false;
@@ -1041,12 +1061,27 @@ internal readonly ref struct MachinistContext
         return atMs;
     }
 
-    // 宿主仍报两插但锁预算只够一插时，按实际计划的提交帧复核后续轮次。
-    public bool LastWildfireWeave => IsLastWildfireOpportunity && CanSubmitWildfire
-        && !ShouldHoldForCrossCycleWildfire
-        && (HasReliableSecondWeave || Frame.ExecutionWindow.SecondHalfOpen
-            || WildfireWeaveSlot is not { WaitMs: > 0 } slot
-            || !MachinistBurstForecast.CanDelayWildfire(in this, slot.WaitMs));
+    // 只剩最后一次机会时，时间轴算出的立即提交优先于通用的跨拍晚插。
+    public bool LastWildfireWeave
+    {
+        get
+        {
+            if (!IsLastWildfireOpportunity || !CanSubmitWildfire)
+                return false;
+
+            if (HasReliableSecondWeave)
+                return true;
+
+            var slot = WildfireWeaveSlot;
+            if (slot is { WaitMs: 0 })
+                return true;
+
+            return !ShouldHoldForCrossCycleWildfire
+                && (Frame.ExecutionWindow.SecondHalfOpen
+                    || slot is not { } pending
+                    || !MachinistBurstForecast.CanDelayWildfire(in this, pending.WaitMs));
+        }
+    }
 
     private bool IsLastWildfireOpportunity
     {
