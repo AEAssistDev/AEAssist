@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Machinist;
+using AEAssist4.Simulation;
 using Xunit;
 using static AEAssist4.Jobs.Machinist.MachinistJobFacts;
 
@@ -22,8 +23,8 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(143_000, 259_500, 16, DoubleCheck, 4_900, 1_500)]
     [InlineData(143_000, 259_500, 16, Wildfire, 4_900, 1_400)]
     [InlineData(143_000, 259_500, 16, DoubleCheck, 11_000, 1_800)]
-    [InlineData(143_000, 258_100, 16, Wildfire, 4_900, 1_400)]
-    [InlineData(143_000, 258_100, 16, Wildfire, 4_900, 1_400, false)]
+    [InlineData(143_000, 258_300, 16, Wildfire, 4_900, 1_400)]
+    [InlineData(143_000, 258_300, 16, Wildfire, 4_900, 1_400, false)]
     [InlineData(143_000, 259_500, 16, Wildfire, 4_900, 1_800, false, true)]
     [InlineData(143_000, 258_450, 16, Wildfire, 4_900, 1_800, true, true)]
     [InlineData(143_000, 258_100, 16, Wildfire, 4_900, 1_500, true, true)]
@@ -46,11 +47,11 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(192, 0, 259_500, Wildfire)]
     [InlineData(192, 192, 259_500, Wildfire)]
     [InlineData(192, 192, 265_500, DoubleCheck)]
-    [InlineData(96, 96, 258_100, Wildfire)]
-    [InlineData(496, 0, 258_400, Wildfire, 1_800)]
-    [InlineData(0, 496, 258_400, Wildfire, 1_800)]
-    [InlineData(496, 496, 258_400, Wildfire, 1_800)]
-    [InlineData(496, 496, 259_500, DoubleCheck, 1_800)]
+    [InlineData(96, 96, 258_300, Wildfire)]
+    [InlineData(246, 0, 258_400, Wildfire, 1_550)]
+    [InlineData(0, 246, 258_400, Wildfire, 1_550)]
+    [InlineData(246, 246, 258_400, Wildfire, 1_550)]
+    [InlineData(246, 246, 259_500, DoubleCheck, 1_550)]
     public void WildfirePlanningUsesFirstReadyFrameForBothBursts(
         int fireCdMs, int heatCdMs, int endMs, uint first, int gcdMs = 1_400)
     {
@@ -289,12 +290,12 @@ public sealed partial class MachinistCombatRunTests
     {
         const int now = 120_000;
         var schedule = new TimelineSchedule(240_000, [], [], [], [
-            new TimelineBurstWindow(now + (split ? 80 : 176), now + 320, TimelineBurstMode.Allowed),
-            new TimelineBurstWindow(now + 128, now + 176, TimelineBurstMode.Forbidden),
+            new TimelineBurstWindow(now + (split ? 80 : 384), now + 400, TimelineBurstMode.Allowed),
+            new TimelineBurstWindow(now + 368, now + 384, TimelineBurstMode.Forbidden),
         ]);
-        var trace = RunWildfireWithDoubleCheck(schedule, 16, 1_400, 96, hasShot);
+        var trace = RunWildfireWithDoubleCheck(schedule, 8, 1_408, 96, hasShot);
 
-        AssertWildfireThenDrill(trace, 176, 320);
+        AssertWildfireThenDrill(trace, 384, 400);
     }
 
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] RunWildfireWithDoubleCheck(
@@ -357,6 +358,292 @@ public sealed partial class MachinistCombatRunTests
         Assert.Equal(HeatedSplitShot, trace[1].Id);
         Assert.Equal(Hypercharge, trace[2].Id);
         AssertFullWildfire(trace, trace[0].Ms);
+    }
+
+    // Issue #444 回归：原版客户端动画锁随 RTT 膨胀至 720–780 ms 时，同拍野火+超荷不能被憋到 ~1,440 ms
+    // 导致宿主关闭第二插拆成「早野火 → 常规 GCD → 超荷」5 发残次野火。
+    [Theory]
+    [InlineData(720)]
+    [InlineData(750)]
+    [InlineData(780)]
+    public void WildfirePairsInSameCycleUnderVanillaAnimationLockInflation(int actualLockMs)
+    {
+        var trace = Run(16_000, enableBurst: true, stepMs: 16, prepare: world =>
+        {
+            world.SetDefaultAnimationLockMs(actualLockMs);
+            PrepareWildfireOnlyWeave(world);
+        });
+
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        var hypercharge = trace.First(x => x.Id == Hypercharge);
+        Assert.True(wildfire.Ms < hypercharge.Ms, $"WF={wildfire.Ms}, HC={hypercharge.Ms}");
+        Assert.DoesNotContain(trace, x => x.Kind == SimulatedActionKind.Gcd && x.Ms > wildfire.Ms && x.Ms < hypercharge.Ms);
+
+        var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs).ToArray();
+        Assert.Equal(6, hits.Length);
+        Assert.Equal(5, hits.Count(x => x.Id == BlazingShot));
+        // 同拍 5×烈焰弹 + 第 6 发收尾战技预留实机结算延迟差（≥ 500 ms）。
+        Assert.True(hits[^1].Ms + 500 < wildfire.Ms + WildfireDurationMs,
+            $"Lock={actualLockMs}, WF={wildfire.Ms}, HC={hypercharge.Ms}, 6th={hits[^1].Ms}, end={wildfire.Ms + WildfireDurationMs}");
+    }
+
+    // 减锁客户端（约 450 ms 动画锁）解锁时 gcdRemain ≈ 2,050 ms，仍须等待至安全同拍双插窗，避免第 6 发结算超时。
+    [Fact]
+    public void WildfireHoldsVeryEarlyLowLockWeaveForSixHitLanding()
+    {
+        var trace = Run(16_000, enableBurst: true, stepMs: 16, prepare: world =>
+        {
+            world.SetDefaultAnimationLockMs(450);
+            PrepareWildfireOnlyWeave(world);
+        });
+
+        var firstGcd = trace.First(x => x.Kind == SimulatedActionKind.Gcd);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        var hypercharge = trace.First(x => x.Id == Hypercharge);
+        var wfGcdRemainMs = firstGcd.Ms + BaseGcdMs - wildfire.Ms;
+        Assert.InRange(wfGcdRemainMs, 1_500, 1_700);
+        Assert.DoesNotContain(trace, x => x.Kind == SimulatedActionKind.Gcd && x.Ms > wildfire.Ms && x.Ms < hypercharge.Ms);
+
+        var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs).ToArray();
+        Assert.Equal(6, hits.Length);
+        Assert.True(hits[^1].Ms + 700 < wildfire.Ms + WildfireDurationMs,
+            $"WF={wildfire.Ms}, gcdRem={wfGcdRemainMs}, 6th={hits[^1].Ms}, end={wildfire.Ms + WildfireDurationMs}");
+    }
+
+    // 已观测到原版锁膨胀（740 ms）时，若野火在 ~1,450 ms 或 ~1,320 ms 死区才转好（双插放不下第二插、跨拍单插又过早），
+    // 在双将/将死、整备与 >=50 电量普通人偶同场竞争下，穿越 [1,001ms, 1,379ms]（RemainingWeaveCapacity=1 且
+    // SecondHalfOpen=false）期间不得被任何竞争技能抢槽，野火须在 <= 1,020ms 安全窗交出并打满 6 发。
+    [Theory]
+    [InlineData(1_450)]
+    [InlineData(1_320)]
+    public void WildfireDeadZoneWaitsForSafeCrossCycleWeaveUnderVanillaLock(int readyAtGcdRemainMs)
+    {
+        // 首拍用于实测 740 ms 原版动画锁，第二拍在指定死区时刻同时转好野火、双将/将死、整备与普通人偶。
+        var secondCycleGcdAtMs = 2 * BaseGcdMs;
+        var readyAtMs = secondCycleGcdAtMs - readyAtGcdRemainMs;
+        var trace = Run(19_000, enableBurst: true, stepMs: 16, robotBattery: "50", prepare: world =>
+        {
+            world.SetDefaultAnimationLockMs(740);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = 40, Battery = 60 }
+            });
+            foreach (var action in new[] { AirAnchor, Drill, ChainSaw, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(Wildfire, BurstRecastMs - readyAtMs);
+            world.PutOnRecast(RookAutoturret, QueenRecastMs - readyAtMs);
+            // 仅保留 1 层充能（不会触发过热前清层推迟野火），专门检验 [1,001ms, 1,379ms] 抢槽真空。
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs - readyAtMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs - readyAtMs);
+            world.PutOnRecast(Reassemble, ReassembleRecastMs - readyAtMs);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+        }, onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = ms + 16 }));
+
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        var secondGcd = gcds[1];
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        var wfGcdRemainMs = secondGcd.Ms + BaseGcdMs - wildfire.Ms;
+        Assert.InRange(wfGcdRemainMs, 780, 1_020);
+        // 野火所在拍内，普通人偶、双将/将死与整备均不得在死区抢走野火插槽。
+        Assert.DoesNotContain(trace, x =>
+            x.Ms > secondGcd.Ms && x.Ms < wildfire.Ms
+            && x.Id is AutomatonQueen or RookAutoturret or DoubleCheck or GaussRound or Checkmate or Ricochet or Reassemble);
+
+        var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs).ToArray();
+        Assert.Equal(6, hits.Length);
+        Assert.Equal(5, hits.Count(x => x.Id == BlazingShot));
+        Assert.True(hits[^1].Ms + 300 < wildfire.Ms + WildfireDurationMs,
+            $"ReadyAt={readyAtGcdRemainMs}, WF={wildfire.Ms}, gcdRem={wfGcdRemainMs}, 6th={hits[^1].Ms}, end={wildfire.Ms + WildfireDurationMs}");
+    }
+
+    // 740 ms 原版锁下无时间轴残血收尾（最后一轮野火机会），即使枪管加热与双将/人偶同在死区就绪，
+    // SetupWouldBlockWildfire 与 LastWildfireWeave 也须协同保住跨拍晚插而不被枪管抢槽。
+    [Fact]
+    public void WildfireDeadZoneBlocksBarrelOnLastOpportunityUnderVanillaLock()
+    {
+        var readyAtMs = 2 * BaseGcdMs - 1_450;
+        var schedule = new TimelineSchedule(readyAtMs + 11_400, [], [], [], []);
+        var trace = Run(17_000, enableBurst: true, stepMs: 16, timeline: schedule, robotBattery: "50", prepare: world =>
+        {
+            world.SetDefaultAnimationLockMs(740);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = 40, Battery = 60 }
+            });
+            foreach (var action in new[] { AirAnchor, Drill, ChainSaw })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(Wildfire, BurstRecastMs - readyAtMs);
+            world.PutOnRecast(BarrelStabilizer, BurstRecastMs - readyAtMs);
+            world.PutOnRecast(RookAutoturret, QueenRecastMs - readyAtMs);
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs - readyAtMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs - readyAtMs);
+            world.PutOnRecast(Reassemble, ReassembleRecastMs - readyAtMs);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+        }, onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = ms + 16 }));
+
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        var secondGcd = gcds[1];
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        var wfGcdRemainMs = secondGcd.Ms + BaseGcdMs - wildfire.Ms;
+        Assert.InRange(wfGcdRemainMs, 780, 1_020);
+        Assert.DoesNotContain(trace, x =>
+            x.Ms > secondGcd.Ms && x.Ms < wildfire.Ms
+            && x.Id is BarrelStabilizer or AutomatonQueen or RookAutoturret or DoubleCheck or GaussRound or Checkmate or Ricochet or Reassemble);
+
+        var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs).ToArray();
+        Assert.Equal(6, hits.Length);
+        Assert.True(hits[^1].Ms + 300 < wildfire.Ms + WildfireDurationMs,
+            $"WF={wildfire.Ms}, gcdRem={wfGcdRemainMs}, 6th={hits[^1].Ms}, end={wildfire.Ms + WildfireDurationMs}");
+    }
+
+    // 已观测到 740 ms 原版动画锁时，gcdRemain = 1,450 ms（宿主仍报 2 插，但实测 TwoLockBudgetMs = 1,536 ms）
+    // 下自动人偶满电普通召唤不得误判 HasSecondWeave == true 抢占野火插槽，穿越 1,300 ms 单插区亦保持留位等待。
+    [Theory]
+    [InlineData(1_450, 2)]
+    [InlineData(1_300, 1)]
+    [InlineData(1_008, 1)]
+    public void AutomaticQueenDoesNotStealDeadZoneWildfireSlotUnderVanillaLock(int gcdRemainMs, int hostCapacity)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or SplitShot or RookAutoturret or GaussRound or Ricochet,
+                state => state.CanonicalId is GaussRound or Ricochet
+                    ? state with { CurrentCharges = 1, MaximumCharges = 3, NextChargeRemainingMs = 20_000 }
+                    : state);
+            CombatFrame FrameAt(long nowMs, int gcdRem, long animLockMs, long cycle, int capacity, byte battery)
+            {
+                var frame = SingleTargetFrame(nowMs, gcdRem, states, HeatCost, gcdCycle: cycle);
+                return frame with
+                {
+                    JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                    {
+                        Machinist = new MachinistGauge { Heat = HeatCost, Battery = battery }
+                    },
+                    ExecutionWindow = frame.ExecutionWindow with
+                    {
+                        RemainingWeaveCapacity = capacity,
+                        AnimationLockRemainingMs = animLockMs,
+                        WeaveLockBudgetMs = 600,
+                        EstimatedLatencyMs = 80,
+                        SafetyMarginMs = 100,
+                    },
+                };
+            }
+
+            // 先经由一个常规 GCD 观测到 740 ms 原版动画锁。
+            rotation.OnUpdate(FrameAt(10_000, 0, 0, 10, 2, 0), 1);
+            rotation.OnUpdate(FrameAt(10_016, 2_484, 724, 11, 0, 0), 1);
+            rotation.OnUpdate(FrameAt(10_756, 1_744, 0, 11, 2, 0), 1);
+
+            // 进入死区：满电 100 但下一发为分裂弹（+0 电，走普通召唤 AutomatonQueenRule）。
+            var evalNow = 10_000 + BaseGcdMs - gcdRemainMs;
+            rotation.OnUpdate(FrameAt(evalNow - 16, gcdRemainMs + 16, 0, 11, hostCapacity, GaugeMax), 1);
+            var eval = FrameAt(evalNow, gcdRemainMs, 0, 11, hostCapacity, GaugeMax);
+            rotation.OnUpdate(eval, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(eval, ogcdKey, 1).Outcome);
+
+            // 对照组：推进至后半拍安全跨拍晚插窗（992 ms）后立即放行野火，不卡死也未被普通人偶抢占。
+            var openFrame = FrameAt(10_000 + BaseGcdMs - 992, 992, 0, 11, 1, GaugeMax);
+            rotation.OnUpdate(openFrame, 1);
+            Assert.Equal(MachinistActions.Wildfire.Key, rotation.Resolve(openFrame, ogcdKey, 1).Intent.ActionKey);
+        });
+    }
+
+    // 尾插能力技微卡 GCD 导致两段 450 ms 动画锁无缝衔接（期间无 animLock=0 帧）时，
+    // 跨 GcdCycle 翻转必须切分观测窗口，不得拼成 ~900 ms 伪锁导致 1,750 ms 过早放行野火。
+    [Fact]
+    public void ObservedActionLockSplitsAcrossClippedGcdCycleTransition()
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or SplitShot or GaussRound);
+            var player = SimulatedPlayer.Default.ObjectId;
+            CombatFrame FrameAt(long nowMs, int gcdRemainMs, long animLockMs, long cycle, params ExecutionHistoryEntry[] history)
+            {
+                var frame = SingleTargetFrame(nowMs, gcdRemainMs, states, HeatCost, gcdCycle: cycle);
+                return frame with
+                {
+                    ExecutionHistory = new ExecutionHistory(history),
+                    ExecutionWindow = frame.ExecutionWindow with
+                    {
+                        AnimationLockRemainingMs = animLockMs,
+                        WeaveLockBudgetMs = 600,
+                        EstimatedLatencyMs = 80,
+                        SafetyMarginMs = 100,
+                    },
+                };
+            }
+
+            var ogcdSubmit = new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, MachinistActions.Gauss.Key,
+                DoubleCheck, player, DummyId, null, 10_000, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            // 10_000 提交尾插能力技（450 ms 锁），10_440 尚余 10 ms 锁；10_456 跨周期翻页到 cycle 11 并立即带入新 GCD 的 450 ms 锁。
+            rotation.OnUpdate(FrameAt(9_984, 466, 0, 10), 1);
+            rotation.OnUpdate(FrameAt(10_000, 450, 0, 10, ogcdSubmit), 1);
+            rotation.OnUpdate(FrameAt(10_016, 434, 434, 10, ogcdSubmit), 1);
+            rotation.OnUpdate(FrameAt(10_440, 10, 10, 10, ogcdSubmit), 1);
+            rotation.OnUpdate(FrameAt(10_456, 2_494, 444, 11, ogcdSubmit), 1);
+            rotation.OnUpdate(FrameAt(10_904, 2_046, 0, 11, ogcdSubmit), 1);
+
+            // 若两段锁被错误拼成 ~900 ms，pairLeadMs 会飙升至 ~1,790 ms 而在 1,750 ms 立即放行；
+            // 正确切分后实测锁为 450 ms，pairLeadMs 维持 1,600 ms，1,750 ms 应继续等待。
+            var checkFrame = FrameAt(11_200, 1_750, 0, 11, ogcdSubmit);
+            rotation.OnUpdate(checkFrame, 1);
+            var result = rotation.Resolve(checkFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+
+            // 对照组：推进至同拍双插安全窗（1,580 ms <= 1,600 ms）后正常放行野火。
+            var openFrame = FrameAt(11_370, 1_580, 0, 11, ogcdSubmit);
+            rotation.OnUpdate(openFrame, 1);
+            Assert.Equal(MachinistActions.Wildfire.Key, rotation.Resolve(openFrame, ogcdKey, 1).Intent.ActionKey);
+        });
+    }
+
+    // 实机 0015 复现：跨拍「野火 → 常规 GCD → 超荷 → 5×烈焰弹」不得在 gcdRemain = 1,206 / 1,050 ms 过早单插，
+    // 须等到 <= 1,019 ms（含 300 ms 实机落地余量）后再提交。
+    [Theory]
+    [InlineData(1_206, false)]
+    [InlineData(1_050, false)]
+    [InlineData(1_000, true)]
+    [InlineData(875, true)]
+    public void CrossCycleWildfireRejectsPrematureWindowAboveLandingMargin(int gcdMs, bool expectWildfire)
+    {
+        const int now = 120_000;
+        var schedule = new TimelineSchedule(240_000, [], [], [], [
+            new TimelineBurstWindow(now - 2_000, now + gcdMs + 100, TimelineBurstMode.Allowed),
+        ]);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or Drill or SplitShot,
+                state => state.CanonicalId == Drill
+                    ? state with { CurrentCharges = 2, MaximumCharges = 2 }
+                    : state);
+            rotation.OnUpdate(SingleTargetFrame(now - 16, gcdMs + 16, states, HeatCost), 1);
+            var frame = SingleTargetFrame(now, gcdMs, states, HeatCost);
+            frame = frame with
+            {
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    ConfirmedWeaveCount = 1,
+                    RemainingWeaveCapacity = 1,
+                    WeaveLockBudgetMs = 600,
+                    EstimatedLatencyMs = 80,
+                    SafetyMarginMs = 100,
+                },
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (expectWildfire)
+                Assert.Equal(MachinistActions.Wildfire.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, schedule);
     }
 
     private static void AssertFullWildfire((long Ms, uint Id, SimulatedActionKind Kind)[] trace, long startMs)

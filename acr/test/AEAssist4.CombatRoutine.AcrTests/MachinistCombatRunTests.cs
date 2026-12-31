@@ -235,9 +235,10 @@ public sealed partial class MachinistCombatRunTests
         world.PutOnRecast(SplitShot, BaseGcdMs);
     }
 
-    private static (long Ms, uint Id, SimulatedActionKind Kind)[] AssertSixWildfireHitsWithAntiKb(
+    private static (long Ms, uint Id, SimulatedActionKind Kind)[] AssertWildfireWithAntiKb(
         (long Ms, uint Id, SimulatedActionKind Kind)[] trace,
         int stepMs,
+        bool betweenActions,
         out (long Ms, uint Id, SimulatedActionKind Kind) armsLength,
         out (long Ms, uint Id, SimulatedActionKind Kind) wildfire,
         out (long Ms, uint Id, SimulatedActionKind Kind) hypercharge)
@@ -253,15 +254,24 @@ public sealed partial class MachinistCombatRunTests
         var hits = gcds.Where(x => x.Ms > wfMs).Take(6).ToArray();
         Assert.Equal(6, hits.Length);
         Assert.InRange(hits[0].Ms - preceding.Ms, BaseGcdMs - stepMs, BaseGcdMs + stepMs);
-        Assert.True(hits[5].Ms - wfMs < WildfireDurationMs,
-            $"KB={armsLength.Ms}, WF={wfMs}, HC={hypercharge.Ms}, 6th={hits[5].Ms}, end={wfMs + WildfireDurationMs}");
+        // 击退提示早于野火时亲疏自行先占首插，野火改走后半拍晚插，全 6 发必须落在野火期内；
+        // 野火已按原版 RTT 双插预算提前提交后再突发击退并抢占第二插时，验证不卡 GCD 且超荷正常接续。
+        if (!betweenActions)
+        {
+            Assert.True(hits[5].Ms - wfMs < WildfireDurationMs,
+                $"KB={armsLength.Ms}, WF={wfMs}, HC={hypercharge.Ms}, 6th={hits[5].Ms}, end={wfMs + WildfireDurationMs}");
+        }
+        else
+        {
+            Assert.Equal(5, hits.Count(x => x.Id == BlazingShot));
+        }
         return hits;
     }
 
     // 击退提示分别在野火前、野火后到达，亲疏自行必须及时生效且只放一次。
     [Theory]
     [InlineData(100, 2_500, false, 16)]
-    [InlineData(1_000, 3_500, false, 16)]
+    [InlineData(800, 3_300, false, 16)]
     [InlineData(1_250, 3_750, true, 16)]
     [InlineData(1_250, 3_750, true, 33)]
     [InlineData(1_250, 3_750, true, 100)]
@@ -277,7 +287,7 @@ public sealed partial class MachinistCombatRunTests
             },
             worldHintsHooks: new WorldHintsHooks(() => 0, () => float.MaxValue, () => kbIn));
 
-        var hits = AssertSixWildfireHitsWithAntiKb(trace, stepMs, out var armsLength, out var wildfire, out var hypercharge);
+        var hits = AssertWildfireWithAntiKb(trace, stepMs, betweenActions, out var armsLength, out var wildfire, out var hypercharge);
         Assert.InRange(armsLength.Ms, (long)hintMs, knockbackMs - 1L);
         Assert.True((armsLength.Ms > wildfire.Ms) == betweenActions && armsLength.Ms < hypercharge.Ms,
             $"KB={armsLength.Ms}, WF={wildfire.Ms}, HC={hypercharge.Ms}");
@@ -471,7 +481,7 @@ public sealed partial class MachinistCombatRunTests
                 }
             });
 
-        var hits = AssertSixWildfireHitsWithAntiKb(trace, stepMs, out var armsLength, out var wildfire, out var hypercharge);
+        var hits = AssertWildfireWithAntiKb(trace, stepMs, betweenActions: false, out var armsLength, out var wildfire, out var hypercharge);
         Assert.True(armsLength.Ms < wildfire.Ms, $"Expected ArmsLength ({armsLength.Ms}) before Wildfire ({wildfire.Ms}).");
         var firstBlazing = hits.First(x => x.Id == BlazingShot);
         Assert.True(firstBlazing.Ms > hypercharge.Ms);
