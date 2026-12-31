@@ -28,7 +28,8 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
         var monitor = new AcrDebugMonitor<WhiteMageDebugMetrics>(traceCapacity: 24);
         var debugPanel = new WhiteMageDebugPanel(monitor);
         const string windowKey = "white-mage-gcd-window";
-        var window = new CasterWindow(policy.ProbeGcd, monitor.Record);
+        var window = new CasterWindow(policy.ProbeGcd, monitor.Record,
+            static rule => rule is "whm.gcd.heal" or "whm.gcd.heal-emergency" or "whm.gcd.plenary-heal" or "whm.gcd.group-first");
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)

@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.ACR.Common;
 
 /// <summary>Runs the job's read-only GCD priority chain against a bounded cast window.</summary>
-public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record record)
+public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record record, Predicate<string>? isSupport = null)
 {
     public delegate ResolverResult Probe(ICombatFrame frame, ICallbackContext context, out string? ruleId);
     public delegate void Record(long atMs, ResolverLane lane, string ruleId, in ResolverResult result);
@@ -12,7 +12,7 @@ public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record r
 
     public OutlookPlan BuildOutlook(ICombatFrame frame, in DecisionView view)
     {
-        if (!CanProbe(frame, in view)
+        if (!CanProbe(frame, in view) || frame.Player.IsCasting == true
             || frame.ExecutionWindow.GcdRemainingMs is not { } remaining
             || remaining > OutlookPlan.MaxHorizonMs
             || frame.CurrentTarget.ObjectId is not > 0
@@ -65,7 +65,7 @@ public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record r
         _preview.Bind(frame, in view);
         try
         {
-            var result = probe(_preview, _preview, out _);
+            var result = probe(_preview, _preview, out var originalRule);
             if (!TryReadCast(frame, in result, out var castMs))
                 return;
 
@@ -80,18 +80,13 @@ public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record r
                 if (Fits(frame, in view, delay, castMs))
                     return;
 
-                // Re-run all priorities so healing, combo and resource rules still precede filler.
-                var originalTarget = result.Intent.Target;
+                // A self-targeted primer can lead to either a shield or a damage spell.
                 _preview.RequireInstant = true;
-                result = probe(_preview, _preview, out _);
+                result = probe(_preview, _preview, out var instantRule);
                 if (!TryReadCast(frame, in result, out var fallbackCast) || fallbackCast != 0)
                     return;
-                // A movement fallback may redirect an attack, never a heal or a raise.
-                if (result.Intent.Target != originalTarget
-                    && (frame.CurrentTarget.ObjectId is not > 0
-                        || !TargetsCurrent(originalTarget, frame.CurrentTarget.ObjectId.Value)
-                        || !FrameQuery.TryFindEntity(frame, frame.CurrentTarget.ObjectId.Value, out var current)
-                        || current.IsHostile != true))
+                if (isSupport is not null && (originalRule is null || instantRule is null
+                    || isSupport(originalRule) && !isSupport(instantRule)))
                     return;
             }
 
@@ -137,6 +132,7 @@ public sealed class CasterWindow(CasterWindow.Probe probe, CasterWindow.Record r
 
     private static bool Fits(ICombatFrame frame, in DecisionView view, long delayMs, int castMs)
     {
+        // The shared budget does not distinguish slidecast time from an external hard limit.
         var limits = view.Constraints;
         if (HardcastGuard.CannotHardcast(frame, castMs)
             || frame.WorldHints.MaxStationaryMs is { } dwell && dwell - castMs < delayMs

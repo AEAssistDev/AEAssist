@@ -28,7 +28,8 @@ public sealed class SagePackageEntry : IRoutinePackage, ICombatRoutinePackageHos
         var monitor = new AcrDebugMonitor<SageDebugMetrics>(traceCapacity: 24);
         var debugPanel = new SageDebugPanel(monitor);
         const string windowKey = "sage-gcd-window";
-        var window = new CasterWindow(policy.ProbeGcd, monitor.Record);
+        var window = new CasterWindow(policy.ProbeGcd, monitor.Record,
+            static rule => rule is "sge.gcd.heal" or "sge.gcd.heal-emergency");
         return Rotation.Create()
             .ActionCatalog(SageActions.Catalog)
             .Ui(SageSettings.Ui)

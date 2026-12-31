@@ -28,7 +28,8 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
         var debugPanel = new ScholarDebugPanel(monitor);
         var sampleMetrics = new Func<ICombatFrame, ScholarDebugMetrics>(policy.SampleDebugMetrics);
         const string windowKey = "scholar-gcd-window";
-        var window = new CasterWindow(policy.ProbeGcd, monitor.Record);
+        var window = new CasterWindow(policy.ProbeGcd, monitor.Record,
+            static rule => rule is "sch.gcd.heal" or "sch.gcd.heal-emergency" or "sch.gcd.summon-eos");
         return Rotation.Create()
             .ActionCatalog(ScholarActions.Catalog)
             .Ui(ScholarSettings.Ui)

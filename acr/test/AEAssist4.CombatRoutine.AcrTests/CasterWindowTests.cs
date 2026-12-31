@@ -43,6 +43,12 @@ public sealed class CasterWindowTests
         Assert.Equal(1_500, step.CastTimeMs);
         Assert.Equal(ActionTarget.CurrentTarget, step.Target);
         Assert.True(outlook(queued with { CurrentTarget = default }, default).IsEmpty);
+        var casting = queued with
+        {
+            Player = queued.Player with { IsCasting = true, CastRemainingMs = 350 },
+            ExecutionWindow = queued.ExecutionWindow with { GcdRemainingMs = 0 }
+        };
+        Assert.True(outlook(casting, default).IsEmpty);
         Assert.True(outlook(queued with { ExecutionWindow = queued.ExecutionWindow with { GcdRemainingMs = 501 } }, default).IsEmpty);
 
         var constrained = new DecisionView
@@ -84,6 +90,65 @@ public sealed class CasterWindowTests
         Assert.False(BuildCandidates(package, info, frozen, frame, limited).HasCandidates);
     }
 
+    [Theory]
+    [InlineData(JobId.Sage, "prognosis", "dyskrasia", false)]
+    [InlineData(JobId.Sage, "prognosis", "eukrasia", false)]
+    [InlineData(JobId.Sage, "diagnosis", "eukrasia", true)]
+    [InlineData(JobId.Scholar, "succor", "art-of-war", false)]
+    [InlineData(JobId.WhiteMage, "holy", "aero", true)]
+    public void MovementFallbackFollowsRulePurposeAcrossTargetChanges(
+        JobId job, string hardcast, string instant, bool allowed)
+    {
+        var package = CollaborationRollbackAcrTests.LoadPackage(job + "AI");
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+        var window = Assert.Single(frozen.CandidateRegistrations);
+        var original = frozen.ResolverHandlers[window.ResolverKey[..^"-window".Length]];
+        var frame = BuildFrame(frozen, job, hardcast, instant, harness =>
+        {
+            if (job is JobId.WhiteMage or JobId.Scholar)
+            {
+                var enemy = harness.Entities[0] with { IsBoss = false };
+                harness.Entities[0] = enemy;
+                harness.Entities.Add(enemy with { ObjectId = 11 });
+                harness.Entities.Add(enemy with { ObjectId = 12 });
+                if (job == JobId.WhiteMage)
+                    return;
+            }
+
+            var group = hardcast is "prognosis" or "succor";
+            if (hardcast == "prognosis")
+                harness.Player = harness.Player!.Value with { CurrentMp = 800 };
+            for (byte i = 2; i <= (group ? 4 : 2); i++)
+            {
+                harness.Party.Add(new PartyMemberSnapshot(i, i, i == 2 ? JobId.Paladin : JobId.Dragoon,
+                    100, group ? 60_000u : 10_000u, 100_000, 10_000, 10_000, false)
+                {
+                    PositionYalms = Vector3.UnitX,
+                    HitboxRadiusYalms = 0.5f,
+                    IsTargetable = true
+                });
+            }
+        });
+        frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
+        var context = new ResolverContext(1, default);
+        var before = original(frame, context);
+        Assert.Equal(hardcast, before.Intent.ActionKey.Value);
+        var moving = original(frame with { HoldCasts = true }, context);
+        Assert.Equal(instant, moving.Intent.ActionKey.Value);
+        var limited = new DecisionView
+        {
+            Constraints = new ActionConstraintView { IsAvailable = true, MaxStationaryMs = 700 }
+        };
+        var result = BuildCandidates(package, info, frozen, frame, limited);
+        Assert.Equal(allowed, result.HasCandidates);
+        if (allowed)
+        {
+            Assert.True(result.Batch.TryGet(0, out var fallback));
+            Assert.Equal(moving.Intent, fallback.Intent);
+        }
+    }
+
     private static CandidateBuildResult BuildCandidates(
         IRoutinePackage package, RotationInfo info, FrozenRotation frozen, CombatFrame frame, DecisionView view)
     {
@@ -120,7 +185,8 @@ public sealed class CasterWindowTests
         }
     }
 
-    private static CombatFrame BuildFrame(FrozenRotation frozen, JobId job, string hardcast, string instant) =>
+    private static CombatFrame BuildFrame(FrozenRotation frozen, JobId job, string hardcast, string instant,
+        Action<HeadlessCombatHarness>? configure = null) =>
         CollaborationRollbackAcrTests.BuildFrame(frozen, job, harness =>
         {
             harness.Player = harness.Player!.Value with
@@ -150,6 +216,7 @@ public sealed class CasterWindowTests
                 harness.Statuses.Add(new StatusSnapshot(10, AstrologianJobFacts.CombustIIIStatus, 1, 6_000, 1));
             if (job == JobId.Summoner)
                 harness.Statuses.Add(new StatusSnapshot(1, SummonerJobFacts.FurtherRuinStatus, 1, 40_000, 1));
+            configure?.Invoke(harness);
         }, actionOverride: state =>
         {
             var enabled = state.ActionKey.Value == hardcast || state.ActionKey.Value == instant;

@@ -30,7 +30,8 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
         var debugMonitor = new AcrDebugMonitor<BlueMageDebugMetrics>();
         var debugPanel = new BlueMageDebugPanel(debugMonitor);
         const string windowKey = "blue-mage-gcd-window";
-        var window = new CasterWindow(policy.Gcd, debugMonitor.Record);
+        var window = new CasterWindow(policy.Gcd, debugMonitor.Record,
+            static rule => rule is "blu.gcd.cleanse" or "blu.gcd.heal" or "blu.gcd.gobskin");
         return Rotation.Create()
             .ActionCatalog(BlueMageActions.Catalog)
             .Ui(BlueMageSettings.Ui)

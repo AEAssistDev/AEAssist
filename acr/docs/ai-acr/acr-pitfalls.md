@@ -122,7 +122,7 @@
 - **最小断言**：90 级起手星空后 1.5s 内出现 `SubtractivePalette` 且首个星空 GCD 为青/黄/紫；95 级用已预备的 `HammerStamp` 开插槽；关闭爆发期间重锤作画持续；时间轴暂缓且临近允许窗时提前绘制风景。
 
 #### P-24 v3 候选/前瞻接线边界与受理语义
-- **根因与规则**：黑魔、绘灵、赤魔、召唤、青魔和四个治疗包注册受限窗口 `WithCandidates` 与 `WithOutlook`，武士单独注册 `WithOutlook`。`CasterWindow` 沿用八个法系与治疗包各自的 GCD 优先级，最多提前 500ms 预告当前敌人的硬读条。驻留预算不足时按禁读条规则重选，只有实测瞬发动作可进入候选，指定友方目标不得改打他人。普通战斗循环且无激活 Plan 时，宿主对声明候选的 resolver 键只调用一次 `BuildCandidates`、不回退旧 handler；`InvokeOutlook` 在普通决策点至多调用一次（只读预告，不建冻结）。候选只写 1–3 项同 lane 合法动作；只读预检仅跳过明确读条/位置锁放不下、超距/视线、同源禁向/锁向、明确不安全位移；资源/动画锁/窗口等待/用户禁令/实时校验失败不跳过、失败即停且不试下一候选；全批环境跳过则停帧。受理通知仅在请求受理且 attempt 记账后触发一次，不得当作效果确认；通知异常不回滚不重发，重复回执/停止/换代不重通知。
+- **根因与规则**：黑魔、绘灵、赤魔、召唤、青魔和四个治疗包注册受限窗口 `WithCandidates` 与 `WithOutlook`，武士单独注册 `WithOutlook`。`CasterWindow` 沿用八个法系与治疗包各自的 GCD 优先级，当前未读条时最多提前 500ms 预告对当前敌人的硬读条。驻留预算不足时按禁读条规则重选，只有实测瞬发动作可进入候选。按职业规则区分辅助与攻击，允许辅助改目标，禁止治疗、复活、驱散或护盾被攻击替代。契约未区分外部读条硬上限与驻留时长，预览按完整读条计算，不扣除宿主提交时的滑步余量。普通战斗循环且无激活 Plan 时，宿主对声明候选的 resolver 键只调用一次 `BuildCandidates`、不回退旧 handler；`InvokeOutlook` 在普通决策点至多调用一次（只读预告，不建冻结）。候选只写 1–3 项同 lane 合法动作；只读预检仅跳过明确读条/位置锁放不下、超距/视线、同源禁向/锁向、明确不安全位移；资源/动画锁/窗口等待/用户禁令/实时校验失败不跳过、失败即停且不试下一候选；全批环境跳过则停帧。受理通知仅在请求受理且 attempt 记账后触发一次，不得当作效果确认；通知异常不回滚不重发，重复回执/停止/换代不重通知。
 - **公共原语**：`Rotation.WithCandidates` / `WithOutlook`、`DecisionView.Constraints`、`CandidateWriter`、`AcceptedCandidate`、`WorldHints.MaxStationaryMs`、`OutlookCastPreview` / `IOutlookCastPreviewChannel`。
 - **最小断言**：未声明候选的键保持标准 `Resolve`；候选键 0 项/非法批次不提交且不回退旧 handler；全批预检跳过不建 attempt/不占配额；正式校验失败不换招；受理通知异常/重复回执/停止/换代不产生第二次通知；`WithOutlook` 只读预告不建冻结，仅受理且 attempt 记账后的硬读条 GCD 才置 pending 冻结。
 

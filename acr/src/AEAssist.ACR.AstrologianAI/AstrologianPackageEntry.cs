@@ -31,7 +31,8 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
         var targeting = new AstrologianTargeting(policy, () => motionObserved ? motion : null);
         const string windowKey = "astrologian-gcd-window";
         var window = new CasterWindow((ICombatFrame frame, ICallbackContext context, out string? ruleId) =>
-            policy.ProbeGcd(frame, context, motionObserved ? motion : null, out ruleId), monitor.Record);
+            policy.ProbeGcd(frame, context, motionObserved ? motion : null, out ruleId), monitor.Record,
+            static rule => rule is "ast.gcd.heal" or "ast.gcd.heal-emergency");
         return Rotation.Create()
             .ActionCatalog(AstrologianActions.Catalog)
             .Ui(AstrologianSettings.Ui)
