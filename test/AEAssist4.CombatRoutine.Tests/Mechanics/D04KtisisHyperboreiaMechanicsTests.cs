@@ -308,4 +308,223 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
             TryDeleteTempDir(tempDir);
         }
     }
+
+    [Fact]
+    public void Issue427_Boss3Hermes_SurvivingMeteorStaysBlockerAfterFirstWaveCracksIt_AndSolvesSecondWaveNorthShadow()
+    {
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            ulong seq = 1UL;
+
+            static EntitySnapshot MakeMeteor(ulong id, float x, float z, byte animState2) => new(
+                ObjectId: id,
+                DataId: 0x348Cu,
+                Category: CombatEntityCategory.Friendly,
+                PositionYalms: new Vector3(x, 0f, z),
+                HitboxRadiusYalms: 2.5f,
+                FacingRadians: 0f,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: false,
+                IsHostile: false,
+                IsDead: false,
+                InCombat: false,
+                CurrentHp: 65_360u,
+                MaxHp: 65_360u,
+                CurrentMp: 0u,
+                MaxMp: 0u,
+                CurrentTargetObjectId: null)
+            {
+                ObjectKind = EntityObjectKind.BattleNpc,
+                AnimState2 = animState2
+            };
+
+            static EntitySnapshot MakeWindCaster(ulong id, float x, float z, float facingRad) => new(
+                ObjectId: id,
+                DataId: 0x348Bu,
+                Category: CombatEntityCategory.Hostile,
+                PositionYalms: new Vector3(x, 0f, z),
+                HitboxRadiusYalms: 1f,
+                FacingRadians: facingRad,
+                IsMoving: false,
+                IsCasting: true,
+                CastActionId: 27836u,
+                CastRemainingMs: 3700,
+                IsTargetable: false,
+                IsHostile: false,
+                IsDead: false,
+                InCombat: true,
+                CurrentHp: 65_360u,
+                MaxHp: 65_360u,
+                CurrentMp: 0u,
+                MaxMp: 0u,
+                CurrentTargetObjectId: null)
+            {
+                ObjectKind = EntityObjectKind.BattleNpc,
+                CastRotation = facingRad
+            };
+
+            // Live coordinates from 20261231_113212_T974_SMN_0030.jsonl Window 1.
+            var boss = MakeNpc(BossEntityId, OidHermes, new Vector2(0f, -50f));
+            var mCracked1 = MakeMeteor(0x4000_2001UL, -13f, -47f, animState2: 1);
+            var mCracked2 = MakeMeteor(0x4000_2002UL, 3f, -37f, animState2: 1);
+            var mCracked3 = MakeMeteor(0x4000_2003UL, -3f, -63f, animState2: 1);
+            var mIntact = MakeMeteor(0x4000_2004UL, 13f, -53f, animState2: 0);
+
+            var e1 = MakeWindCaster(0x4000_3001UL, 22f, -35f, -MathF.PI * 0.5f);
+            var e2 = MakeWindCaster(0x4000_3002UL, 22f, -45f, -MathF.PI * 0.5f);
+            var e3 = MakeWindCaster(0x4000_3003UL, 22f, -55f, -MathF.PI * 0.5f);
+            var e4 = MakeWindCaster(0x4000_3004UL, 22f, -65f, -MathF.PI * 0.5f);
+
+            var s1 = MakeWindCaster(0x4000_3011UL, -15f, -28f, -MathF.PI);
+            var s2 = MakeWindCaster(0x4000_3012UL, -5f, -28f, -MathF.PI);
+            var s3 = MakeWindCaster(0x4000_3013UL, 5f, -28f, -MathF.PI);
+            var s4 = MakeWindCaster(0x4000_3014UL, 15f, -28f, -MathF.PI);
+
+            // Both Hermetica waves overlap: east-to-west starts at 61.42s, south-to-north starts at 64.39s.
+            StepBoss(script, tracker, sink, 61_418L, ref frameIdx,
+                new Vector2(2.52f, -50.91f),
+                [boss, mCracked1, mCracked2, mCracked3, mIntact, e1, e2, e3, e4],
+                [
+                    new CombatEvent(CombatEventKind.CastStarted, e1.ObjectId, 27836u, 61_418L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, e2.ObjectId, 27836u, 61_418L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, e3.ObjectId, 27836u, 61_418L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, e4.ObjectId, 27836u, 61_418L, 0, seq++)
+                ],
+                out var b3Module);
+
+            StepBoss(script, tracker, sink, 64_417L, ref frameIdx,
+                new Vector2(2.52f, -50.91f),
+                [boss, mCracked1, mIntact, e1, e2, e3, e4, s1, s2, s3, s4],
+                [
+                    new CombatEvent(CombatEventKind.CastStarted, s1.ObjectId, 27836u, 64_417L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, s2.ObjectId, 27836u, 64_417L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, s3.ObjectId, 27836u, 64_417L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastStarted, s4.ObjectId, 27836u, 64_417L, 0, seq++)
+                ],
+                out _);
+
+            Assert.Equal(2, sink.Hazards.Length);
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(HazardKind.LineOfSight, sink.Hazards[i].Kind);
+                Assert.Equal(1, sink.Hazards[i].LoSBlockerCount);
+                Assert.Equal(new Vector2(13f, -53f), sink.Hazards[i].LoSBlockers[0].CenterXZ);
+            }
+
+            // Wave 1 finishes and cracks the surviving meteor (AnimState2 -> 1); decoy (-13,-47) is still alive too.
+            var mSurvivingCracked = MakeMeteor(0x4000_2004UL, 13f, -53f, animState2: 1);
+            var playerAt659 = new Vector2(9.74f, -55.40f);
+            var now659 = StepBoss(script, tracker, sink, 65_917L, ref frameIdx,
+                playerAt659,
+                [boss, mCracked1, mSurvivingCracked, s1, s2, s3, s4],
+                [
+                    new CombatEvent(CombatEventKind.CastFinished, e1.ObjectId, 27836u, 65_451L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastFinished, e2.ObjectId, 27836u, 65_451L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastFinished, e3.ObjectId, 27836u, 65_451L, 0, seq++),
+                    new CombatEvent(CombatEventKind.CastFinished, e4.ObjectId, 27836u, 65_451L, 0, seq++)
+                ],
+                out _);
+
+            Assert.Equal(1, sink.Hazards.Length);
+            Assert.Equal(HazardKind.LineOfSight, sink.Hazards[0].Kind);
+            Assert.Equal(1, sink.Hazards[0].LoSBlockerCount);
+            Assert.Equal(new Vector2(13f, -53f), sink.Hazards[0].LoSBlockers[0].CenterXZ);
+
+            var solver = new HybridAvoidanceSolver();
+            var ws = new SolverWorkspace();
+            var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(new Vector2(0f, -50f), 20f));
+            var cfg = SolverConfig.Default with { SafetyMarginYalms = 0.25f };
+            var plan = solver.Solve(ws, in domain, sink.Hazards, GoalSpec.None(), SolverPlayerState.Standing(playerAt659, 6.0f), now659, in cfg);
+            Assert.NotEqual(SolveTier.Unavoidable, plan.Tier);
+            Assert.InRange(plan.TargetPoint.X, 10.5f, 15.5f);
+            Assert.True(plan.TargetPoint.Y < -55.0f,
+                $"Expected north shadow behind surviving meteor (+13,-53), got {plan.TargetPoint}.");
+
+            b3Module.ResetRun();
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void Issue427_Boss3Hermes_TrueAeroFirstTracksAllFourTargetsWithoutOverwriting()
+    {
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            ulong seq = 1UL;
+
+            var boss = MakeNpc(BossEntityId, OidHermes, new Vector2(0f, -50f));
+            var c1 = 0x4000_4001UL;
+            var c2 = 0x4000_4002UL;
+            var c3 = 0x4000_4003UL;
+            var c4 = 0x4000_4004UL;
+            var t3 = 0x1000_0003UL;
+            var t4 = 0x1000_0004UL;
+            var entities = new EntitySnapshot[]
+            {
+                boss,
+                MakeNpc(t3, 0x9001u, new Vector2(-10f, -50f)),
+                MakeNpc(t4, 0x9002u, new Vector2(0f, -60f))
+            };
+
+            StepBoss(script, tracker, sink, 80_185L, ref frameIdx,
+                new Vector2(0f, -40f),
+                entities,
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, c1, 25887u, 80_185L, 0, seq++, TargetObjectId: SelfPlayerId),
+                    new CombatEvent(CombatEventKind.ActionEffect, c2, 25887u, 80_185L, 0, seq++, TargetObjectId: AllyPlayerId),
+                    new CombatEvent(CombatEventKind.ActionEffect, c3, 25887u, 80_185L, 0, seq++, TargetObjectId: t3),
+                    new CombatEvent(CombatEventKind.ActionEffect, c4, 25887u, 80_185L, 0, seq++, TargetObjectId: t4)
+                ],
+                out var b3Module);
+
+            Assert.Equal(4, sink.Hazards.Length);
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(HazardKind.Rect, sink.Hazards[i].Kind);
+                Assert.Equal(25900u, sink.HazardMeta[i].ActionId);
+            }
+
+            // Clearing one caster leaves the other three lines intact.
+            StepBoss(script, tracker, sink, 85_981L, ref frameIdx,
+                new Vector2(0f, -40f),
+                entities,
+                [new CombatEvent(CombatEventKind.ActionEffect, c1, 25900u, 85_981L, 0, seq++)],
+                out _);
+            Assert.Equal(3, sink.Hazards.Length);
+
+            // Clearing the remaining three clears all hazards.
+            StepBoss(script, tracker, sink, 86_000L, ref frameIdx,
+                new Vector2(0f, -40f),
+                entities,
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, c2, 25900u, 86_000L, 0, seq++),
+                    new CombatEvent(CombatEventKind.ActionEffect, c3, 25900u, 86_000L, 0, seq++),
+                    new CombatEvent(CombatEventKind.ActionEffect, c4, 25900u, 86_000L, 0, seq++)
+                ],
+                out _);
+            Assert.Equal(0, sink.Hazards.Length);
+
+            b3Module.ResetRun();
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
 }
