@@ -144,6 +144,61 @@ public sealed class HazardExpirationRegressionTests
         Assert.False(run.Emit(8f).HasGoal);
     }
 
+    [Fact]
+    public void CorrosiveBileSurvivesTheLongFirstGapAndStopsOnTheLastPulse()
+    {
+        using var run = new ScriptRun("d02dohn_mheg", 0xF14u, stage: 2);
+        run.Start(13547u, 1f, 5f);
+        var initial = Assert.Single(run.Hazards(4f, 13547u));
+        Assert.Equal(5f, initial.EndSec);
+        var first = new ActorCastInfo { ActionId = 13547u };
+        run.Module.DispatchEventCast(run.Boss, first, 5f);
+        var next = Assert.Single(run.Hazards(6.55f, 13547u));
+        Assert.Equal(initial.Id, next.Id);
+        Assert.InRange(next.EndSec, 6.652f, 6.75f);
+        var pulse = new ActorCastInfo { ActionId = 13548u };
+        foreach (var time in new[] { 6.652f, 7.722f, 8.792f, 9.862f })
+        {
+            run.Module.DispatchEventCast(run.Boss, pulse, time);
+            var pending = Assert.Single(run.Hazards(time + 0.05f, 13547u));
+            Assert.InRange(pending.EndSec - time, 1.072f, 1.2f);
+            Assert.True(pending.StartSec < pending.EndSec);
+        }
+        run.Module.DispatchEventCast(run.Boss, pulse, 10.932f);
+        Assert.Empty(run.Hazards(10.94f, 13547u));
+
+        run.Start(13547u, 20f, 24f);
+        run.Module.DispatchEventCast(run.Boss, first, 24f);
+        Assert.Empty(run.Hazards(25.8f, 13547u));
+        run.Module.DispatchEventCast(run.Boss, pulse, 28f);
+        Assert.Empty(run.Hazards(28.1f, 13547u));
+    }
+
+    [Fact]
+    public void FlailingTentaclesKeepsOneWaveAcrossFourSimultaneousHelpers()
+    {
+        using var run = new ScriptRun("d02dohn_mheg", 0xF14u, stage: 2);
+        run.Start(13952u, 1f, 6f);
+        run.Module.DispatchEventCast(run.Boss, new ActorCastInfo { ActionId = 13952u }, 6.3f);
+        var wave = Assert.Single(run.Hazards(7.05f, 13953u));
+        Assert.InRange(wave.EndSec, 7.104f, 7.35f);
+        for (ulong helper = 1; helper <= 4; helper++)
+        {
+            var actor = run.Boss with { EntityId = helper + 100 };
+            run.Module.DispatchEventCast(actor, new ActorCastInfo { ActionId = 13953u }, 7.104f);
+        }
+        Assert.Empty(run.Hazards(7.11f, 13953u));
+    }
+
+    [Fact]
+    public void ElectrocutionBaitsLeaveNoExpiredRectangles()
+    {
+        using var run = new ScriptRun("d_d2d2_1065", 0xEA6u, stage: 0);
+        run.Start(3890u, 1f, 4f);
+        Assert.NotEmpty(run.Hazards(4.8f, 3891u));
+        Assert.Empty(run.Hazards(5f, 3891u));
+    }
+
     private static void Window(HazardPrimitive hazard, float startSec, float endSec)
     {
         Assert.InRange(MathF.Abs(hazard.StartSec - startSec), 0f, 0.0001f);

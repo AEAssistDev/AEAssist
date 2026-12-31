@@ -201,12 +201,13 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             {
                 if (!_active)
                     return;
-                if (world.NowSec > _endSec + 1.5f)
+                var endSec = _endSec;
+                if (endSec <= world.NowSec)
                 {
                     Reset();
                     return;
                 }
-                var spec = HazardSpec.Cone(_originXZ, _facingRad, _radius, MathF.PI / 6f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 8906u, actionId: 8906u);
+                var spec = HazardSpec.Cone(_originXZ, _facingRad, _radius, MathF.PI / 6f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: 8906u, actionId: 8906u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -701,14 +702,20 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (_active && (cast.ActionId is 13547u or 13548u))
+                if (!_active || nowSec > _endSec + 1.5f)
+                    return;
+                // The first follow-up takes about 1.65 s. Later pulses are about 1.07 s apart.
+                if (cast.ActionId == 13547u && _numCasts == 0)
                 {
-                    _endSec = MathF.Max(_endSec, nowSec);
+                    _numCasts = 1;
+                    _endSec = nowSec + 1.7f;
+                }
+                else if (cast.ActionId == 13548u)
+                {
                     if (++_numCasts >= 6)
-                    {
-                        _active = false;
-                        _numCasts = 0;
-                    }
+                        Reset();
+                    else
+                        _endSec = nowSec + 1.1f;
                 }
             }
 
@@ -716,12 +723,14 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             {
                 if (!_active)
                     return;
-                if (world.NowSec > _endSec + 1.5f)
+                var endSec = _endSec;
+                if (endSec <= world.NowSec)
                 {
-                    Reset();
+                    if (world.NowSec > endSec + 1.5f)
+                        Reset();
                     return;
                 }
-                var spec = HazardSpec.Cone(_originXZ, _facingRad, 24.875f, MathF.PI * 0.25f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 13547u, actionId: 13547u);
+                var spec = HazardSpec.Cone(_originXZ, _facingRad, 24.875f, MathF.PI * 0.25f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: 13547u, actionId: 13547u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -765,27 +774,27 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (_active && (cast.ActionId is 13952u or 13953u))
-                {
-                    _endSec = MathF.Max(_endSec, nowSec);
-                    if (++_numCasts >= 5)
-                    {
-                        _active = false;
-                        _numCasts = 0;
-                    }
-                }
+                if (!_active || nowSec > _endSec + 1.5f)
+                    return;
+                // The four helpers resolve the same cross in one wave.
+                if (cast.ActionId == 13952u)
+                    _endSec = nowSec + 1f;
+                else if (cast.ActionId == 13953u && ++_numCasts >= 4)
+                    Reset();
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
                 if (!_active)
                     return;
-                if (world.NowSec > _endSec + 1.5f)
+                var endSec = _endSec;
+                if (endSec <= world.NowSec)
                 {
-                    Reset();
+                    if (world.NowSec > endSec + 1.5f)
+                        Reset();
                     return;
                 }
-                var spec = HazardSpec.Cross(_originXZ, _facingRad, 38.875f, 3.5f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: 13953u, actionId: 13953u);
+                var spec = HazardSpec.Cross(_originXZ, _facingRad, 38.875f, 3.5f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: 13953u, actionId: 13953u);
                 sink.SubmitHazard(in spec);
             }
         }

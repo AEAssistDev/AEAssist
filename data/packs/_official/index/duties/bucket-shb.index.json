@@ -157,14 +157,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d02dohn_mheg/scripts",
-      "sha256": "6bb8dc212ff8a38bd8cda38e18d0846c6db6bc15d626b8f18b5363eec519a204",
+      "sha256": "ea536a3d1ef20508b6427773236c3e565b8ea882267894c2cbce481ccb16eedb",
       "sourceId": "_official",
       "territoryId": 821,
       "scriptDirectory": "duties/d02dohn_mheg/scripts",
       "files": [
         {
           "path": "duties/d02dohn_mheg/scripts/D02dohnMhegEncounterScript.cs",
-          "sha256": "36bdd9ec5f6a677ccff3928302722c31665fde9d7e8509afc0355cc81186f3a0"
+          "sha256": "395619f96ea82f79d6f75a84df4c3734e85b6ffd7bed894d7494a648f14c715c"
         }
       ]
     },
@@ -185,14 +185,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03qitana_ravel/scripts",
-      "sha256": "49b71617085846277951252b4f704a4efc5287ecc5f81e974cb4537ec4ea9949",
+      "sha256": "f509c18ab53de2db45511434e2bcf7375e3a014882f1af0f2dac5169775fd48d",
       "sourceId": "_official",
       "territoryId": 823,
       "scriptDirectory": "duties/d03qitana_ravel/scripts",
       "files": [
         {
           "path": "duties/d03qitana_ravel/scripts/D03qitanaRavelEncounterScript.cs",
-          "sha256": "b41ee0ab4fa8e9d56c3d649002a65f9c62a72228ae5209bee9634ce86def1504"
+          "sha256": "ee23689b6cfad0e6ad4975b2f3e3958871f605a01625d3720997a6681a1a315f"
         }
       ]
     },

@@ -588,14 +588,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d_d2d2_1065/scripts",
-      "sha256": "cdb233256e2b785abc1f2b8d4f5195944ac6463b25336655775612a0cf6b31c3",
+      "sha256": "1874836a3ef05e007e9ff9725550b6395724ecdb21dcdccb5d9c61fafbd8ab0a",
       "sourceId": "_official",
       "territoryId": 1065,
       "scriptDirectory": "duties/d_d2d2_1065/scripts",
       "files": [
         {
           "path": "duties/d_d2d2_1065/scripts/DD2d21065EncounterScript.cs",
-          "sha256": "fdef8c495b2f90af7f840857307b3d04f0b96f88c5f36c8c87faa4a1920dfaf2"
+          "sha256": "714427d7e0c834b93026e5025053e4896793b962c6a3136416262846d198e078"
         }
       ]
     },

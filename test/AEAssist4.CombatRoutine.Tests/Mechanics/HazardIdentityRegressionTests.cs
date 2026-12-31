@@ -154,10 +154,7 @@ public sealed class HazardIdentityRegressionTests
         Assert.Equal(4.65f, normal.StartSec, 3);
         Assert.Equal(5f, normal.EndSec);
 
-        var late = Assert.Single(Emit(module, 31234, 5.2f, boss), h => h.Kind == HazardKind.Donut);
-        Assert.Equal(normal.Id, late.Id);
-        Assert.Equal(5.2f, late.StartSec);
-        Assert.True(late.EndSec >= late.StartSec);
+        Assert.DoesNotContain(Emit(module, 31234, 5.2f, boss), h => h.Kind == HazardKind.Donut);
         module.DispatchCastFinished(boss, cast, 5.3f);
         Assert.DoesNotContain(Emit(module, 31234, 5.4f, boss), h => h.Kind == HazardKind.Donut);
     }

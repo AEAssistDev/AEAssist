@@ -95,7 +95,8 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (!_active || !world.TryFindActor(_casterId, out var caster))
+                var endSec = _endSec;
+                if (!_active || endSec <= world.NowSec || !world.TryFindActor(_casterId, out var caster))
                     return;
                 var selfId = world.Player.EntityId;
                 for (var i = 0; i < world.Party.Length; i++)
@@ -112,8 +113,8 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
                         facing,
                         64.9f,
                         2.5f,
-                        MathF.Max(world.NowSec, _endSec - 0.35f),
-                        MathF.Max(world.NowSec, _endSec),
+                        MathF.Max(world.NowSec, endSec - 0.35f),
+                        endSec,
                         certainty: HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: member.EntityId,
                         id: HazardSpec.InstanceId(HitActionId, member.EntityId),
@@ -308,8 +309,9 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (_active)
-                    sink.SubmitHazard(HazardSpec.Donut(center, 9f, 27f, MathF.Max(world.NowSec, _endSec - 0.35f), MathF.Max(world.NowSec, _endSec), id: BodySlamActionId, dangerWeight: 2f, actionId: BodySlamActionId));
+                var endSec = _endSec;
+                if (_active && endSec > world.NowSec)
+                    sink.SubmitHazard(HazardSpec.Donut(center, 9f, 27f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: BodySlamActionId, dangerWeight: 2f, actionId: BodySlamActionId));
             }
         }
     }

@@ -259,8 +259,7 @@ public sealed class TetherOwnershipRegressionTests
         var first = Hazard(Emit(module, boss, 1.1f, []), action);
         Assert.InRange(first.EndSec - first.StartSec, 0.34f, 0.36f);
         var late = first.EndSec + 0.1f;
-        var delayed = Hazard(Emit(module, boss, late, []), action);
-        Assert.True(delayed.StartSec >= late && delayed.EndSec >= delayed.StartSec);
+        Assert.DoesNotContain(Emit(module, boss, late, []).HazardMeta.ToArray(), h => h.ActionId == action);
         Assert.DoesNotContain(Emit(module, boss, late + 2f, []).HazardMeta.ToArray(), h => h.ActionId == action);
         if (key != "d03qitana_ravel")
         {
