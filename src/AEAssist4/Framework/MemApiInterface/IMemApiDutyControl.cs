@@ -158,6 +158,8 @@ public interface IMemApiDutyControl
     /// <summary>清除当前角色的换装观察状态，不再使用旧的推荐结果。</summary>
     void CancelRecommendedGear() { }
 
+    // ── 自动练级与换职 ─────────────────────────────────────────────
+
     /// <summary>实际职业等级，0 未解锁，null 表示暂时无法读取。</summary>
     int? ReadJobLevel(byte jobId) => null;
 
