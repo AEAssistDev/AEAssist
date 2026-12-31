@@ -114,9 +114,16 @@ internal static class ResolverCandidateGate
 
         var states = frame.ActionStates.Span;
         var slot = FrameQuery.FindActionSlot(states, frame.ActionIndex, intent.ActionKey);
-        var actionId = slot >= 0 ? states[slot].ResolvedId : null;
-        var castTime = slot >= 0 ? states[slot].CastTimeMs : null;
-        var compatibility = slot >= 0 ? states[slot].TargetCompatibility : null;
+        uint? actionId = null;
+        long? castTime = null;
+        ActionTargetCompatibility? compatibility = null;
+        if (slot >= 0)
+        {
+            ref readonly var state = ref states[slot];
+            actionId = state.ResolvedId;
+            castTime = state.CastTimeMs;
+            compatibility = state.TargetCompatibility;
+        }
         var resolvedId = actionId.GetValueOrDefault();
 
         // 已知读条/位置锁放不下：同源运动预算或旧保守上限；未知或停手/动画锁/实测移动不在此列。

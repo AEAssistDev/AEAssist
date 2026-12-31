@@ -369,6 +369,11 @@ public sealed class EncounterForecastFusionTests
             HazardEvidenceEndMs = 2_000
         };
 
+        var sampled = partial with { SampledAtMs = 100 };
+        var past = sampled.Query(new ForecastQuery { Partition = ForecastPartition.Movement, AtMs = 99 });
+        Assert.Equal(ForecastAnswer.Unknown, past.Answer);
+        Assert.True(past.IsExpired);
+
         Assert.False(partial.TryGetWindow(last, out _));
         Assert.Equal(ForecastAnswer.Unknown, partial.Query(ForecastPartition.Movement, 200));
         Assert.Equal(ForecastAnswer.Allowed, partial.CanHardcastAt(200, 300));
