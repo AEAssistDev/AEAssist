@@ -59,8 +59,13 @@ internal static class MapEffectCoverage
     private static MapEffectTerritoryDumpDto Restore(Territory territory)
     {
         var entries = new List<MapEffectIndexDto>();
+        if (territory.Effects is null)
+            throw new InvalidDataException($"Missing effects for territory {territory.Id}.");
+        var seen = new HashSet<ushort>();
         foreach (var effect in territory.Effects)
         {
+            if (effect is null || !seen.Add(effect.Index))
+                throw new InvalidDataException($"Missing or duplicate MapEffect for territory {territory.Id}.");
             var p = effect.Point;
             var b = effect.Bounds;
             if (p is not null and not { Length: 2 } || b is not null and not { Length: 4 })
@@ -77,15 +82,25 @@ internal static class MapEffectCoverage
 
     internal static List<Gap> Regressions(IReadOnlyList<ArenaCatalogItem> arenas, Fixture fixture, out List<Gap> current)
     {
-        if (fixture.SchemaVersion != 1 || fixture.Territories.Count == 0 || arenas.Count == 0)
+        if (fixture is not { SchemaVersion: 1, Territories.Count: > 0, KnownGaps: not null } || arenas is not { Count: > 0 })
             throw new InvalidDataException("Expected a nonempty arena catalog and version 1 collision evidence.");
 
-        var territories = fixture.Territories.ToDictionary(t => t.Id, Restore);
-        var known = fixture.KnownGaps.ToDictionary(g => (g.Territory, g.Duty, g.Module, g.Stage));
+        var territories = new Dictionary<uint, MapEffectTerritoryDumpDto>();
+        foreach (var territory in fixture.Territories)
+            if (territory is null || !territories.TryAdd(territory.Id, Restore(territory)))
+                throw new InvalidDataException("Missing or duplicate territory in collision evidence.");
+
+        var known = new Dictionary<(uint, string, string, int), Gap>();
+        foreach (var gap in fixture.KnownGaps)
+            if (gap is not { Indices.Length: > 0 } || string.IsNullOrWhiteSpace(gap.Duty) || string.IsNullOrWhiteSpace(gap.Module)
+                || !known.TryAdd((gap.Territory, gap.Duty, gap.Module, gap.Stage), gap))
+                throw new InvalidDataException("Incomplete or duplicate MapEffect coverage gap.");
         var regressions = new List<Gap>();
         current = [];
         foreach (var arena in arenas)
         {
+            if (arena is null)
+                throw new InvalidDataException("Missing arena entry.");
             if (!territories.TryGetValue(arena.TerritoryId, out var dump))
                 throw new InvalidDataException($"Missing MapEffect evidence for {arena.DutyKey} (T={arena.TerritoryId}).");
 
@@ -108,7 +123,7 @@ internal static class MapEffectCoverage
     {
         var catalog = JsonSerializer.Deserialize<ArenaCatalogFile>(File.ReadAllText(Program.RequireOption(options, "catalog")), Json);
         var fixture = JsonSerializer.Deserialize<Fixture>(File.ReadAllText(Program.RequireOption(options, "fixture")), Json);
-        if (catalog is null || fixture is null || catalog.EntryCount != catalog.Entries.Count)
+        if (catalog?.Entries is null || fixture is null || catalog.EntryCount != catalog.Entries.Count)
             throw new InvalidDataException("Invalid arena catalog or collision evidence.");
 
         var regressions = Regressions(catalog.Entries, fixture, out var gaps);

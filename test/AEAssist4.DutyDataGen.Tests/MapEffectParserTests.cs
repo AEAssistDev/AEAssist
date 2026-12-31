@@ -524,5 +524,14 @@ public sealed class MapEffectParserTests
         Assert.Single(MapEffectCoverage.Regressions([disabled], dynamicPrior, out _));
         Assert.Throws<InvalidDataException>(() =>
             MapEffectCoverage.Regressions([fullItem with { TerritoryId = 9999 }], prior, out _));
+        foreach (var invalid in new[]
+        {
+            fixture with { Territories = null! },
+            fixture with { KnownGaps = null! },
+            fixture with { Territories = [fixture.Territories[0], fixture.Territories[0]] },
+            fixture with { KnownGaps = [fixture.KnownGaps[0], fixture.KnownGaps[0]] },
+            fixture with { Territories = [fixture.Territories[0] with { Effects = null! }] }
+        })
+            Assert.Throws<InvalidDataException>(() => MapEffectCoverage.Regressions([fullItem], invalid, out _));
     }
 }

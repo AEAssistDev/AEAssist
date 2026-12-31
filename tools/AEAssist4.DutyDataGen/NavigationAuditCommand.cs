@@ -827,7 +827,7 @@ internal static class NavigationAuditCommand
         foreach (var method in ownMethods)
         {
             var methodName = method.Identifier.Text;
-            if (methodName is "OnMapEffect" or "OnLegacyMapEffect")
+            if (IsMapEffectHandler(method))
                 ownHasMapEffect = true;
 
             // 排除 wrapper 方法自身定义体（如 internal void SetArenaModifierSynced(...)）

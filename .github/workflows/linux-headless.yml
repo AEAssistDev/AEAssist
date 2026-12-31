@@ -78,15 +78,15 @@ jobs:
           while IFS= read -r -d '' path; do
             [ -z "$path" ] && continue
             case "$path" in
-              data/packs/_official/*|tools/AEAssist4.DutyDataGen/*|tools/AEAssist4.DutyDataGen.Lumina/*|test/AEAssist4.DutyDataGen.Tests/*|tools/check-pack-hashes.mjs|src/AEAssist4.ContentPacks/*|src/AEAssist4.Mechanics/*|src/AEAssist4.DutyFlow/*|src/AEAssist4.CombatRoutine.Contracts/Timeline/*|.github/workflows/linux-headless.yml)
+              docs/*|openspec/*|acr/docs/*|acr/openspec/*|*.md)
+                continue
+                ;;
+              data/packs/_official/*|tools/AEAssist4.DutyDataGen/*|tools/AEAssist4.DutyDataGen.Lumina/*|test/AEAssist4.DutyDataGen.Tests/*|tools/check-pack-hashes.mjs|src/AEAssist4/Modules/ContentPacks/*|src/AEAssist4.Scripting/*|src/AEAssist4.Mechanics/*|src/AEAssist4.DutyFlow/*|src/AEAssist4.CombatRoutine.Contracts/Timeline/*|.github/workflows/linux-headless.yml)
                 run_pack_audit=true
                 run_host=true
                 ;;
             esac
             case "$path" in
-              docs/*|openspec/*|acr/docs/*|acr/openspec/*|*.md)
-                continue
-                ;;
               data/packs/*)
                 # 内容包（Pack v2 索引、global、duties、timeline 轴、forecast.json、i18n 词典）变更：两侧都跑
                 # （宿主 validate-pack 核对索引，ACR validate --pack 核对索引/预报/轴分层绑定与哈希）。

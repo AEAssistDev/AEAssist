@@ -357,6 +357,8 @@ public sealed class NavigationAndTopologyAuditTests
 
                 private sealed class OneWaySplitComponent(RiskySplitBossModule module) : EncounterComponent(module)
                 {
+                    public override void OnMapEffect(in MapEffectEvent mapEffect) { }
+
                     public override void Reset()
                     {
                         module.ClearArenaModifierSynced(10);
@@ -539,6 +541,8 @@ public sealed class NavigationAndTopologyAuditTests
         var regressions = current.Where(finding => !known.Remove(finding)).ToArray();
         if (regressions.Length > 0)
             Assert.Fail("New navigation findings\n" + string.Join('\n', regressions));
+        if (known.Count != 0)
+            Assert.Fail("Remove resolved navigation findings from the fixture\n" + string.Join('\n', known.Order(StringComparer.Ordinal)));
 
         // Non-regression baseline caps.
         Assert.True(report.ScriptFindingsByCode.GetValueOrDefault("NAV_NORMAL_SAVAGE_ARENA_PARITY_GAP") <= 3);
