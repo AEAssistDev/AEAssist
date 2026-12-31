@@ -952,14 +952,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex_mh/scripts",
-      "sha256": "dda0f8d34676e2a44dc16aeed3b509396ba947abf75deacc704dba662ee39d46",
+      "sha256": "fa639edb88c6ef3996ded552ecd1a737f72597e1acdf52fa5e18c5b74414a10a",
       "sourceId": "_official",
       "territoryId": 1306,
       "scriptDirectory": "duties/ex_mh/scripts",
       "files": [
         {
           "path": "duties/ex_mh/scripts/ExMhEncounterScript.cs",
-          "sha256": "b748e18e46b1af040fb101cbc1f70033b86cbe12e35289edae909156790fb499"
+          "sha256": "d1479d5398da9c85cf4bf26b895e84c7b67b403f26ae880cfa2f290efb2774db"
         }
       ]
     },
