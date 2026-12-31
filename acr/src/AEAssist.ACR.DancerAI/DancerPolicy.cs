@@ -769,9 +769,12 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    internal long EffectiveNextDowntimeInMs(ICombatFrame frame, long nowMs)
+    internal long EffectiveNextDowntimeInMs(ICombatFrame frame, long nowMs, bool hasAttackableTarget = false)
     {
-        var timelineDowntime = _timeline.NextDowntimeInMs(nowMs);
+        var ignoreCurrentUntargetable = hasAttackableTarget
+            && _timeline.IsUntargetableAt(nowMs)
+            && !_timeline.IsActionLockedAt(nowMs);
+        var timelineDowntime = ignoreCurrentUntargetable ? long.MaxValue : _timeline.NextDowntimeInMs(nowMs);
         if (!_timeline.HasFacts
             && frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var worldDowntime })
         {

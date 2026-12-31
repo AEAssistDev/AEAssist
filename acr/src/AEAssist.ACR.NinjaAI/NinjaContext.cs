@@ -79,7 +79,7 @@ internal readonly ref struct NinjaGcdContext(
     public long GcdMs => NinjaPolicy.GcdDuration(Frame);
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs);
+    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs, Target.HasValue);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 4 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -182,7 +182,7 @@ internal readonly ref struct NinjaOgcdContext(
     public long GcdMs => NinjaPolicy.GcdDuration(Frame);
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs);
+    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs, Target.HasValue);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 4 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 

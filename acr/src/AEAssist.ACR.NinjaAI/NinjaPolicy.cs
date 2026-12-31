@@ -330,7 +330,7 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
         var simKamaitachi = kamaitachiRem > 0
             && (inBurst
                 || kamaitachiRem <= 2L * gcdMs + ProcMarginMs
-                || EffectiveDowntimeInMs(frame, timeline, timelineNowMs) <= 2L * gcdMs
+                || EffectiveDowntimeInMs(frame, timeline, timelineNowMs, target.ObjectId != 0) <= 2L * gcdMs
                 || fightRemainingMs <= 4L * gcdMs);
 
         var simCombo = combo;
@@ -798,13 +798,13 @@ internal sealed class NinjaPolicy(IOwnStatusControl? statusControl = null)
             cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId));
     }
 
-    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView? timeline, long timelineNowMs)
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView? timeline, long timelineNowMs, bool hasAttackableTarget = false)
     {
-        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
-        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+        if (timeline is not null)
+            return timeline.EffectiveDowntimeInMs(frame.WorldHints, timelineNowMs, hasAttackableTarget);
+        return frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
             ? hintMs
             : long.MaxValue;
-        return Math.Min(timelineDowntime, hintDowntime);
     }
 
     internal static long TimelineNowMs(ICombatFrame frame) =>

@@ -237,7 +237,7 @@ internal readonly ref struct SummonerContext
             isPrecombat: false, isCountdown: false, hasTarget: true, target, native,
             nowMs,
             policy.Timeline.FightRemainingMs(nowMs),
-            policy.Timeline.NextDowntimeInMs(nowMs));
+            policy.Timeline.EffectiveDowntimeInMs(default, nowMs, hasAttackableTarget: true));
     }
 
     /// <summary>构建用于 oGCD 优先级评估的单帧上下文。</summary>
@@ -259,6 +259,6 @@ internal readonly ref struct SummonerContext
             isPrecombat: false, isCountdown: false, hasTarget: true, target, native,
             nowMs,
             policy.Timeline.FightRemainingMs(nowMs),
-            policy.Timeline.NextDowntimeInMs(nowMs));
+            policy.Timeline.EffectiveDowntimeInMs(default, nowMs, hasAttackableTarget: true));
     }
 }

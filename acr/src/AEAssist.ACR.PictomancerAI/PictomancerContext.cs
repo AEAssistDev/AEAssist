@@ -390,7 +390,7 @@ internal readonly ref struct PictomancerContext
             hasTarget, target, native,
             nowMs,
             policy.Timeline.FightRemainingMs(nowMs),
-            policy.Timeline.NextDowntimeInMs(nowMs),
+            policy.Timeline.EffectiveDowntimeInMs(default, nowMs, hasTarget),
             isOgcd: false);
     }
 
@@ -414,7 +414,7 @@ internal readonly ref struct PictomancerContext
             hasTarget: true, target, native,
             nowMs,
             policy.Timeline.FightRemainingMs(nowMs),
-            policy.Timeline.NextDowntimeInMs(nowMs),
+            policy.Timeline.EffectiveDowntimeInMs(default, nowMs, hasAttackableTarget: true),
             isOgcd: true);
     }
 

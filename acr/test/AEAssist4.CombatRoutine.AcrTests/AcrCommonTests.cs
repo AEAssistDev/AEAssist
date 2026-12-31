@@ -1122,6 +1122,30 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void AcrTimelineViewSeparatesGlobalActionLockFromBossUntargetableWhenLiveTargetExists()
+    {
+        var graph = new TimelinePhaseGraph("untargetable", [
+            new("untargetable", null, null, [new(0, 10_000, TimelineWindowFlags.Untargetable)], [], [], []),
+            new("locked", null, null, [new(0, 10_000, TimelineWindowFlags.ActionLocked)], [], [], []),
+        ]);
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], graph);
+        var view = new AcrTimelineView();
+        var zeroHint = new WorldHints { IsAvailable = true, NextDowntimeInMs = 0 };
+        var futureHint = new WorldHints { IsAvailable = true, NextDowntimeInMs = 500 };
+
+        view.Refresh(new PhaseTimeline(schedule, new("untargetable", 2_000, 0)));
+        Assert.False(view.IsGlobalDowntimeAt(2_000, hasAttackableTarget: true));
+        Assert.True(view.IsGlobalDowntimeAt(2_000, hasAttackableTarget: false));
+        Assert.Equal(long.MaxValue, view.EffectiveDowntimeInMs(zeroHint, 2_000, hasAttackableTarget: true));
+        Assert.Equal(500L, view.EffectiveDowntimeInMs(futureHint, 2_000, hasAttackableTarget: true));
+        Assert.Equal(0L, view.EffectiveDowntimeInMs(zeroHint, 2_000, hasAttackableTarget: false));
+
+        view.Refresh(new PhaseTimeline(schedule, new("locked", 2_000, 1)));
+        Assert.True(view.IsGlobalDowntimeAt(2_000, hasAttackableTarget: true));
+        Assert.Equal(0L, view.EffectiveDowntimeInMs(zeroHint, 2_000, hasAttackableTarget: true));
+    }
+
+    [Fact]
     public void AcrTimelineViewAndHealerThreatQueryInspectGlobalPhaseAndLiveCastsZeroAlloc()
     {
         var globalEvent = new TimelineEncounterEvent(

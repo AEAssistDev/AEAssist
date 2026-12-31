@@ -119,8 +119,11 @@ public readonly ref struct BardContext
             var timelineDowntime = Timeline.NextUntargetableStartMs(TimelineNowMs) is { } nextDowntime
                 ? Math.Max(0L, nextDowntime - TimelineNowMs)
                 : long.MaxValue;
+            var ignoreCurrentUntargetable = Targets.HasPrimary
+                && Timeline.IsUntargetableAt(TimelineNowMs)
+                && !Timeline.IsActionLockedAt(TimelineNowMs);
             var hintDowntime = Frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
-                ? hintMs
+                ? (hintMs == 0 && ignoreCurrentUntargetable ? long.MaxValue : hintMs)
                 : long.MaxValue;
             return Math.Min(timelineDowntime, hintDowntime);
         }
