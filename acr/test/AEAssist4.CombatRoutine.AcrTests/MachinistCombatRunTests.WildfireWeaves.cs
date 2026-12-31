@@ -190,11 +190,16 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(100, 0)]
     [InlineData(120, 16)]
     [InlineData(150, 48)]
-    public void WildfireReservesFullMetalWeaveUntilLandingFits(int safetyMs, int expectedWaitMs)
+    // 250 ms 安全余量时，单插至少要留 930 ms。静态窄窗仍可晚插时也须保留一帧余量。
+    [InlineData(250, 0, 940, 64)]
+    [InlineData(250, 16, 972, 64)]
+    [InlineData(250, 32, 988, 64)]
+    public void WildfireReservesFullMetalWeaveUntilLandingFits(
+        int safetyMs, int expectedWaitMs, int gcdMs = 996, int windowMs = 120)
     {
         const int now = 120_000;
         var schedule = new TimelineSchedule(240_000, [], [], [], [
-            new TimelineBurstWindow(now - 2_000, now + 120, TimelineBurstMode.Allowed),
+            new TimelineBurstWindow(now - 2_000, now + windowMs, TimelineBurstMode.Allowed),
         ]);
         InMachinistRotation((rotation, _, ogcdKey) =>
         {
@@ -202,18 +207,21 @@ public sealed partial class MachinistCombatRunTests
                 id => id is Wildfire or Hypercharge or HeatBlast or FullMetalField or SplitShot or GaussRound,
                 state => state.CanonicalId == GaussRound
                     ? state with { CurrentCharges = 3, MaximumCharges = 3 } : state);
+            var scheduler = new CombatScheduler();
             for (var offset = -16; offset <= expectedWaitMs; offset += 16)
             {
-                var frame = SingleTargetFrame(now + offset, 996 - offset, states, HeatCost);
+                var frame = SingleTargetFrame(now + offset, gcdMs - offset, states, HeatCost);
                 var player = frame.Player.ObjectId;
                 frame = frame with
                 {
                     Statuses = new[] { new StatusSnapshot(player, FullMetalMachinist, player, 2_000 - offset, 0) },
-                    ExecutionWindow = frame.ExecutionWindow with { SafetyMarginMs = safetyMs },
+                    ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(
+                        now + offset, player, gcdMs - offset, BaseGcdMs, 0, false, SafetyMarginMs: safetyMs)),
                 };
                 rotation.OnUpdate(frame, 1);
                 if (offset < 0)
                     continue;
+                Assert.Equal(1, frame.ExecutionWindow.RemainingWeaveCapacity);
                 var result = rotation.Resolve(frame, ogcdKey, 1);
                 if (offset < expectedWaitMs)
                     Assert.True(result.Outcome == ResolverOutcome.NoDecision,

@@ -692,8 +692,7 @@ internal readonly ref struct MachinistContext
             if (crossDelayMs <= 0)
                 return false;
 
-            var nextGcdMs = OgcdNextGcdMs;
-            if (nextGcdMs - crossDelayMs <= lockMs + TimingMarginMs)
+            if (!FitsWildfireWeave(crossDelayMs))
                 return false;
 
             var crossTargetMs = TimelineNowMs + crossDelayMs;
@@ -836,10 +835,14 @@ internal readonly ref struct MachinistContext
         // 窄窗内尽量晚插。多等一帧前，给本轮提交和下一轮复唱边界都留一帧采样余量。
         if (slot.WaitMs == 0 && Tracker.SampleGapMs is > 0 and <= 100 and var stepMs
             && 2 * stepMs < lateMs && TimelineNowMs + 2 * stepMs < slot.EndMs
+            && FitsWildfireWeave(2 * stepMs)
             && MachinistBurstForecast.CanDelayWildfire(in this, 2 * stepMs))
             return (stepMs, slot.EndMs);
         return slot;
     }
+
+    private bool FitsWildfireWeave(long waitMs) =>
+        OgcdNextGcdMs - waitMs > (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs) + TimingMarginMs;
 
     private long WildfireDelayForLanding(long landingMarginMs = WildfireLandingMarginMs) => AtSample(Math.Max(0L,
         AtSample(OgcdNextGcdMs) + NormalGcdMs + FirstToLastHeatShotMs + TimingMarginMs
@@ -878,8 +881,7 @@ internal readonly ref struct MachinistContext
 
         var gcdMs = OgcdNextGcdMs;
         var heatAt = NextWeaveDelayMs(forWildfire: false, afterGcd: true);
-        var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
-        if (gcdMs - waitMs <= lockMs + TimingMarginMs
+        if (!FitsWildfireWeave(waitMs)
             || !CanWeaveAfterNormalGcd
             || waitMs < WildfireDelayForLanding(landingMarginMs)
             || (Gauge.Heat < MachinistJobFacts.HeatCost && FreeHeatRemainingMs <= heatAt)
