@@ -144,8 +144,17 @@ public sealed class DutyRunPlan
     /// <summary>Automatic loot roll rule.</summary>
     public DutyLootRule LootRule { get; set; } = DutyLootRule.NeedThenGreed;
 
+    /// <summary>在副本内开启首领场地的宝箱。</summary>
+    public bool OpenBossChests { get; set; } = true;
+
+    /// <summary>在副本内开启沿途可达的非首领宝箱。</summary>
+    public bool OpenNonBossChests { get; set; } = true;
+
     /// <summary>Whether to auto-equip recommended gear before queueing.</summary>
     public bool AutoEquipRecommendedGear { get; set; } = true;
+
+    /// <summary>当前计划的循环战备和可选军团服务。</summary>
+    public DutyLoopOptions LoopOptions { get; set; } = new();
 
     /// <summary>Automatic gear repair policy.</summary>
     public DutyRepairMode RepairMode { get; set; } = DutyRepairMode.SelfThenNpc;
@@ -232,6 +241,8 @@ public sealed class DutyRunPlan
 
         TargetRunCount = Math.Clamp(TargetRunCount, 0, MaxTargetRunCount);
         RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
+        LoopOptions ??= new();
+        LoopOptions.Normalize();
         NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
             ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)
             : 50f;
