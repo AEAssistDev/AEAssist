@@ -350,14 +350,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d07tendervalley/scripts",
-      "sha256": "318778495c9c5adcf5f6ff37317c524da2459195a6042164fb729f9f133607f3",
+      "sha256": "97b85afb745cda65e15fa5f71b161c7fbf49246a866aeba829f312bd89fe90e7",
       "sourceId": "_official",
       "territoryId": 1203,
       "scriptDirectory": "duties/d07tendervalley/scripts",
       "files": [
         {
           "path": "duties/d07tendervalley/scripts/D07tendervalleyEncounterScript.cs",
-          "sha256": "c803ed2f4633301728a64d4fe081ade6d535bb9ba1b23929c929fc02aa4e8011"
+          "sha256": "a2d8e02d8062ea34f767457a19a775aba3fb78281b93ae7d7fb294caad80cb4a"
         }
       ]
     },
