@@ -3781,10 +3781,11 @@ public sealed partial class DutyFlowEngine
             effectiveBypass = false;
         }
 
-        _wasAutoSlopeBypassLastTick = effectiveBypass
+        var isAutoSlopeBypass = effectiveBypass
             && _hasLatchedSlopeBypass
             && Vector3.DistanceSquared(_latchedSlopeBypassTarget, target) <= 0.25f
             && !IsCurrentNodeExplicitDirectWalk();
+        _wasAutoSlopeBypassLastTick = isAutoSlopeBypass;
 
         var move = new DutyFlowMoveRequest(
             IsActive: true,
@@ -3796,7 +3797,8 @@ public sealed partial class DutyFlowEngine
             ShouldReplan: stuck.ShouldReplan,
             BypassNavmesh: effectiveBypass,
             DirectMoveDirectionXZ: directMoveDirectionXZ,
-            AllowOffMeshTransition: allowOffMeshTransition);
+            AllowOffMeshTransition: allowOffMeshTransition,
+            IsAutoSlopeBypass: isAutoSlopeBypass);
 
         return BuildResult(move, stuck, shouldAbort: false, in ctx);
     }
