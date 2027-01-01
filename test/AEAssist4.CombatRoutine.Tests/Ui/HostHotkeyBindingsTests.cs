@@ -232,6 +232,23 @@ public sealed class HostHotkeyBindingsTests
     }
 
     [Fact]
+    public async Task CompletingCaptureWithTheNewKeyHeldDoesNotReportDisabledOrBlockClicks()
+    {
+        await using var fixture = new BindingFixture();
+        using (fixture.BeginScope())
+            Assert.True(fixture.Facade.BeginCapture("command").Accepted);
+        fixture.Process(0x4B);
+        using (fixture.BeginScope())
+            Assert.Equal(HostHotkeyCaptureState.Applied, fixture.Facade.PollCapture().State);
+
+        // Draw 已写入新绑定，下一次采样手指仍按住该键；只抑制物理键派发。
+        fixture.Process(0x4B);
+        Assert.Equal(0, fixture.Dispatcher.Dispatches);
+        Assert.Equal(HotkeyGateReason.None, fixture.Ui.LastGateDiagnosis.Reason);
+        Assert.True(fixture.Session.InvokeHotkey("command", static _ => true));
+    }
+
+    [Fact]
     public async Task TextInputAndHeldKeysDoNotBecomeCapturedEdges()
     {
         await using var fixture = new BindingFixture();
@@ -402,6 +419,9 @@ public sealed class HostHotkeyBindingsTests
         fixture.Ui.SetCurrent(fixture.Session);
         using (fixture.BeginScope())
             Assert.Equal(HostHotkeyCaptureState.Idle, fixture.Facade.PollCapture().State);
+        // 无会话采样已结束旧录制，重新挂载后第一次主动按键不能继续受旧标记抑制。
+        fixture.Process(0x4A);
+        Assert.Equal(1, fixture.Dispatcher.Dispatches);
     }
 
     [Fact]

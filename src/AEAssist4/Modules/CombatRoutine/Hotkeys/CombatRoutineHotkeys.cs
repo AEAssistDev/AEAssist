@@ -37,11 +37,11 @@ public sealed class CombatRoutineHotkeys
         var session = _ui.Current;
         var wasRecording = _capture.IsRecording;
         _capture.ValidatePanelRecording();
+        // 会话卸载也可能取消录制；无会话时就消费旧抑制标记，不留给后续新会话。
+        wasRecording |= _capture.TakeDispatchSuppression();
         // 没有 ACR 会话时沿用旧行为直接返回；只有正在录制支援栏键位时才需要读键盘。
         if (session is null && _tankSupport?.IsRecording != true)
             return;
-
-        wasRecording |= _capture.TakeDispatchSuppression();
 
         var snapshot = _input.Capture(paused, inCombat) with { IsEnabled = enabled, IsStopped = stopped, MonotonicMs = monotonicMs };
 
@@ -65,7 +65,7 @@ public sealed class CombatRoutineHotkeys
             // 会话根本不知道这些键已经按过）。
             // 录到的新键可能尚未绑定任何热键，必须按物理键抑制到松手；
             // 只让候选回调返回 false 无法阻止下一帧新绑定的键或长按重复补发。
-            session.EvaluateHotkeys(snapshot with { IsEnabled = false }, static _ => false);
+            session.EvaluateHotkeys(snapshot with { SuppressDispatch = true }, static _ => false);
             return;
         }
 
