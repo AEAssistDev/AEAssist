@@ -1101,6 +1101,16 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require((session.Configuration.StatusCapsule?.Visible ?? true) == initialCapsule.Visible,
                 "StatusCapsule.Visible did not restore");
 
+            var capsulePositionLocked = session.Locate(MainWin, UiWidgetRole.Checkbox,
+                label: App.Loc("interface.capsule_position_locked"));
+            capsulePositionLocked.ExpectChecked(initialCapsule.PositionLocked);
+            capsulePositionLocked.Click();
+            Require((session.Configuration.StatusCapsule?.PositionLocked ?? false) == !initialCapsule.PositionLocked,
+                "StatusCapsule.PositionLocked did not flip");
+            capsulePositionLocked.Click();
+            Require((session.Configuration.StatusCapsule?.PositionLocked ?? false) == initialCapsule.PositionLocked,
+                "StatusCapsule.PositionLocked did not restore");
+
             var capsuleCompact = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("interface.capsule_compact"));
             capsuleCompact.ExpectChecked(initialCapsule.Compact);
             if (initialCapsule.Compact)

@@ -122,6 +122,8 @@
   "interface.capsule_section": "状态胶囊",
   "interface.capsule_hint": "控制战斗状态胶囊的显示、外观与位置（全职业共用）。",
   "interface.capsule_visible": "显示状态胶囊",
+  "interface.capsule_position_locked": "锁定位置",
+  "interface.capsule_position_locked_hint": "禁止普通拖动；HUD 布局编辑和重置位置仍可显式调整。",
   "interface.capsule_compact": "精简模式",
   "interface.capsule_compact_hint": "选择精简时显示的功能。状态图标和展开按钮始终保留。",
   "interface.capsule_fields": "战斗信息与开关",
