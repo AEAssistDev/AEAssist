@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "dutyKey": "e06garuda",
+  "encounterId": "ecs-e06garuda",
+  "encounterHash": "abc3201a8cc2ae23",
+  "liveCasts": {"scriptHash":"abc3201a8cc2ae234383a01098eaaaaef234dc439c723f5663fa2168017fb417","cast":[],"area":[19417,19418,19419,19420,19424,19430,19432,19433,19436,19438,19442,19444],"damage":[19415,19437,19441],"knockback":[19488]},
+  "coverage": [],
+  "windows": []
+}

@@ -478,6 +478,8 @@ public static class ContentPackValidator
 
             if (issueList.Count == 0)
                 ValidateCrossEntryRules(dutyEntries, issueList, descriptor.PackId, checkFlowClosure: hasFlow);
+            if (issueList.Count == 0)
+                ContentPackForecastBinding.Validate(dutyEntries, issueList, effectiveRoots.BundleRoot, verifyFiles);
         }
 
         if (issueList.Count > 0)
@@ -572,7 +574,8 @@ public static class ContentPackValidator
                     allowOfficialOverworld: isOfficialOverworldBucket);
                 if (parsed is not null)
                 {
-                    if (parsed.Role is ContentPackRoles.Static or ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis or ContentPackRoles.Forecast)
+                    if (parsed.Role is ContentPackRoles.Static or ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis
+                        || parsed.Role == ContentPackRoles.Forecast && !ContentPackForecastBinding.IsScriptOnly(parsed))
                     {
                         issueList.Add(new ContentPackValidationIssue(
                             "SHARD_SCOPE_MISMATCH",
@@ -637,6 +640,8 @@ public static class ContentPackValidator
 
             if (issueList.Count == 0)
                 ValidateCrossEntryRules(bucketEntries, issueList, descriptor.PackId, checkFlowClosure: hasFlow);
+            if (issueList.Count == 0)
+                ContentPackForecastBinding.Validate(bucketEntries, issueList, effectiveRoots.BundleRoot, verifyFiles);
         }
 
         if (issueList.Count > 0)
@@ -1031,7 +1036,7 @@ public static class ContentPackValidator
                         DescIssue("ROLE_UNKNOWN", $"bucket declares unknown role '{role}'.");
                         valid = false;
                     }
-                    else if (role is ContentPackRoles.Static or ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis or ContentPackRoles.Forecast)
+                    else if (role is ContentPackRoles.Static or ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis)
                     {
                         DescIssue("SHARD_INVALID", $"bucket roles[] must not include '{role}'.");
                         valid = false;
@@ -1658,7 +1663,7 @@ public static class ContentPackValidator
         var axes = IndexEncounterAxes(entries);
         foreach (var forecast in entries)
         {
-            if (forecast.Role != ContentPackRoles.Forecast)
+            if (forecast.Role != ContentPackRoles.Forecast || ContentPackForecastBinding.IsScriptOnly(forecast))
                 continue;
             if (!axes.Contains(forecast))
                 issues.Add(new ContentPackValidationIssue("CROSS_REFERENCE",

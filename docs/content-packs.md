@@ -29,28 +29,28 @@ data/packs/
       overworld/                               # 官方包专属索引资产（195 文件）
         overworld.json                         # static: variant="overworld/registry"（194 条野外/FATE/狩猎/任务/移除幻巧记录）
         scripts/<entryKey>/*.cs                # 194 组野外脚本（bucket-overworld）
-    duties/                                    # 副本中心化资产目录（428 个目录，2,443 文件）
+    duties/                                    # 副本中心化资产目录（428 个目录，2,871 文件）
       <dutyKey>/                               # 与 global/duties/manifest.json 规范小写键一致
         scripts/*EncounterScript.cs            # 428 组（449 份 .cs）
         flow.json                              # 可选：76 份 3D 流程（DawnContent 76/76）
         flow-script.cs                         # 可选：2 份隔离流程脚本（d01sastasha, d26snowcloak）
         strategies.json                        # 可选：27 份 manifest 绑定攻略（每份 3 预设 = 81 条）
         waymarks.json                          # 可选：27 份 manifest 绑定标点（每份 3 预设 = 81 条）
-        timeline/                              # 可选：13 个高难副本
+        timeline/                              # 428 份预报，13 个高难副本另有时间轴
           encounter.json                       # schema v4 副本轴（id == dutyKey）
-          forecast.json                        # 可选：forecast v1 伴随文件（当前基线 0 份）
+          forecast.json                        # forecast v1 预报（428 份，含 415 份纯脚本预报）
           jobs/<acrId>/                        # 每高难 21 个 ACR
             <dutyKey>.job.json                 # schema v4 职业轴（encounterId == dutyKey，平铺 scripts: ["P*.cs"]）
             P*.cs                              # 平铺阶段脚本（共 1,576 文件，零重名）
 ```
 
-- **内容规模**：物理内容共 **2,646** 文件（`global/` 203 + `duties/` 2,443），全部纳入官方索引。2 条深宫末层无专属脚本条目（`deepdungeon_607` `T607/C218`、`deepdungeon_785` `T785/C549`）登记在 `global/duties/manifest.json` 与 `metadata.json`（各 430 条），磁盘无 `duties/<dutyKey>/` 目录。
+- **内容规模**：物理内容共 **3,074** 文件（`global/` 203 + `duties/` 2,871），全部纳入官方索引。2 条深宫末层无专属脚本条目（`deepdungeon_607` `T607/C218`、`deepdungeon_785` `T785/C549`）登记在 `global/duties/manifest.json` 与 `metadata.json`（各 430 条），磁盘无 `duties/<dutyKey>/` 目录。
 - **规范命名**：全包满足 `dutyKey == encounterId == 目录名 == job 文件 stem`（如绝龙诗规范键为 `dsw2`）。
 - **`global/duties/manifest.json` 路径口径**：全部使用**相对包根（bundle-relative）路径**且禁止 `..` 穿越——`dutiesFile: "global/duties/metadata.json"`、`strategiesFile: "duties/<dutyKey>/strategies.json"`、`waymarksFile: "duties/<dutyKey>/waymarks.json"`、`GetEffectiveScriptDirectory()` 返回 `duties/<dutyKey>/scripts`，与索引条目 `path` 字节一致。`DutyDataCatalog.LoadFromDirectory(packRoot)` 直接接收 `<packRoot>` 并在其下校验边界。`pack.json` 的 `version` 取值顺序为 `--version` > `global/duties/manifest.json` `dataVersion` > `"1.0.0"`。
 
 ### 1.2 三层 Merkle 索引结构与 10 种角色
 
-索引树共 **295** 份生成文件（L0 `pack.json` + 294 份 `index/**`），覆盖 **1,157** 条逻辑条目，全部 `root = "bundle"`；职业阶段脚本折叠在 `jobAxis.files[{path,sha256,phaseIds}]` 中；`overworldScript` 角色与 `bucket-overworld` 仅限官方包 `_official`：
+索引树共 **295** 份生成文件（L0 `pack.json` + 294 份 `index/**`），覆盖 **1,585** 条逻辑条目，全部 `root = "bundle"`；职业阶段脚本折叠在 `jobAxis.files[{path,sha256,phaseIds}]` 中；`overworldScript` 角色与 `bucket-overworld` 仅限官方包 `_official`：
 
 | 层级 | Schema / 版本 | 路径与 `_official` 规模 | 职责与 Merkle 承诺 |
 |---|---|---|---|
@@ -68,12 +68,12 @@ data/packs/
 | `encounterScript` | 428 | 449（`files[]`） | `<dutyKey>` | `"main"` | `duties/<dutyKey>/scripts`（目录）；`scriptDirectory`/`files[{path,sha256}]` + 聚合 `sha256` |
 | `overworldScript` | 194 | 194（`files[]`） | `<entryKey>` | `"main"` | `global/overworld/scripts/<entryKey>`（目录，仅官方包 `bucket-overworld`）；`scriptDirectory`/`dataId`/`overworldCategory`/`maturity`/`files[{path,sha256}]` + 聚合 `sha256` |
 | `jobAxis` | 273 | 273 + 1,576（`files[]`） | `<dutyKey>` | `<acrId>` | `duties/<dutyKey>/timeline/jobs/<acrId>/<dutyKey>.job.json`；`territoryId`/`encounterId`/`acrId`/`axisId`/`encounterHash`/`files[{path,sha256,phaseIds}]` |
-| `forecast` | 0 | 0 | `<dutyKey>` | `<encounterId>` | `duties/<dutyKey>/timeline/forecast.json`；`encounterId`/`encounterHash` |
+| `forecast` | 428 | 428 | `<dutyKey>` | `<encounterId>` | `duties/<dutyKey>/timeline/forecast.json`；`encounterId`/`encounterHash` |
 | `flow` | 76 | 76 | `<dutyKey>` | `"default"` | `duties/<dutyKey>/flow.json`；`territoryId`/`cfcId`/`scriptKey`/`scriptNodes[]` |
 | `flowScript` | 2 | 2 | `<dutyKey>` | `<scriptKey>`（`1036_sastasha` / `1062_snowcloak`） | `duties/<dutyKey>/flow-script.cs`；`territoryId`/`scriptKey`/`scriptSteps[]`/`unknownStepResult` |
 | `strategy` | 81 | 27（共享文件） | `<dutyKey>` | `<strategyId>` | `duties/<dutyKey>/strategies.json`；27 绑定副本 × 3 预设；`strategyId` |
 | `waymark` | 81 | 27（共享文件） | `<dutyKey>` | `<strategyId>` | `duties/<dutyKey>/waymarks.json`；27 绑定副本 × 3 预设；`strategyId`/`mapId` |
-| **合计** | **1,157** | **2,646** 索引文件 | | | 含官方 `global/overworld/` 195 文件 |
+| **合计** | **1,585** | **3,074** 索引文件 | | | 含官方 `global/overworld/` 195 文件 |
 
 - **三分支哈希语义**（宿主/工具/打包/脚本统一口径）：
   1. `encounterScript` / `overworldScript`：`path` 为目录，`sha256` 为 `ComputeScriptGroupHash(files)`（按 `path` 序数排序后 `"{path}\0{sha256}\n"` 的 UTF-8 SHA-256），同时逐文件核验 `files[].sha256`。
@@ -86,6 +86,9 @@ data/packs/
 ### 2.1 `DutyDataGen`（索引生成、整包校验与资产校验）
 
 ```powershell
+# 先从同一版本的副本轴与 ECS 脚本生成预报
+dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll derive-forecasts --pack data/packs/_official
+
 # 1. 重建 Pack v2 三层索引（枚举 global/ + duties/；全部 root=bundle）
 dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll index --pack data/packs/_official
 
@@ -99,6 +102,10 @@ dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll validate --data data/p
 - `index --pack`：`flow-script.cs` 的 `scriptKey` 从源码 `ScriptKey` 属性解析并与同目录 `flow.json` 的 `Script` 节点交叉核验；官方包 `_official` 将 `global/overworld/` 以 `static:overworld/registry` + 专用分桶 `bucket-overworld` 纳入索引，第三方包禁止索引 `global/overworld/`，离线作者资产不入索引；可选 `--pack-id`、`--origin`、`--source-id`、`--version`、`--priority`。
 - `validate-pack --pack`：退出码 `0`（通过）/`1`（校验失败）/`2`（参数或输入错误）；校验 schema v2、唯一根别名 `bundle`、路径前缀与符号链接/重解析点/Windows 设备名/ADS 逃逸、L0→L1→L2 Merkle 哈希与描述符一致性、三分支内容哈希、重复键/同源冲突、flow ↔ flowScript 闭合、jobAxis ↔ encounterAxis `encounterHash` 与 `files[].phaseIds` ⊆ `encounterAxis.phaseIds`、forecast 绑定及非官方包 overworld 拒绝（`OVERWORLD_NOT_INDEXABLE`）。
 - 零 `.NET` 独立哈希检查：`node tools/check-pack-hashes.mjs` 独立遍历 L0 → L1 → L2 并按三分支哈希规则核验全部叶文件。
+
+`derive-forecasts` 读取 `scripts/*.cs` 与同目录树的 `timeline/encounter.json`。`--check` 只读检查缺失、陈旧及失去脚本来源的派生文件。删除最后一份脚本时需要同时处理原派生文件。工具保留没有 `liveCasts` 的手写注解。生成后运行 `index` 更新叶文件与上层索引，再运行 `validate-pack`。
+
+有副本轴的 13 份预报绑定 `TimelineScheduleHash.Of`。其余 415 份绑定 `ecs-<dutyKey>` 和脚本组摘要前 16 位，`coverage`、`windows` 为空。两类派生文件都用 `liveCasts.scriptHash` 记录完整脚本组 SHA-256。读条分类与降级规则见 [预报契约](contracts/fight-schedule.md)。
 
 ### 2.2 `Timeline.Validator validate --pack`
 
@@ -117,7 +124,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 
 `src/AEAssist4.ContentPacks/` 提供零 Dalamud 依赖的 Pack v2 模型、路径、解析与校验。宿主、DutyDataGen、CombatReplay、Studio 和 Timeline.Validator 引用同一程序集。宿主的 `src/AEAssist4/Modules/ContentPacks/` 处理定位、安装、授权、来源选择和界面。两处共用 `AEAssist4.ContentPacks` 命名空间。
 
-发布工具使用 `ContentPackValidator.ValidateForDistribution`，要求预报和对应副本轴在同一来源、同一副本内且 `encounterId` 相符。阶段列表为空时仍检查该绑定。宿主加载单独提供预报的受管包时保留原有解析行为。职业轴 JSON 的根节点必须是对象。
+发布工具通过 `ContentPackValidator.ValidateForDistribution` 校验预报。有副本轴时，同一来源、同一副本内的 `encounterId`、实际时间轴摘要及引用的阶段都必须匹配。纯脚本预报只绑定脚本组。宿主仍支持单独安装的手写预报，在选择对应轴时核对绑定。职业轴 JSON 的根节点必须是对象。
 
 | 文件/类型 | 职责 |
 |---|---|
@@ -206,7 +213,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 
 ### 6.2 增量路由与 CI
 
-`linux-headless.yml` 根据 PR 路径运行整包校验。官方包、生成器和场地解析等相关变动还会检查路点与场地变化覆盖。
+`linux-headless.yml` 根据 PR 路径运行整包校验。官方包、生成器、预报和场地解析等相关变动还会检查派生文件是否最新、路点静态体检及场地变化覆盖。
 
 `NavigationAndTopologyAuditTests` 按严重程度、副本、区域和具体节点或脚本组件，对照 `test/AEAssist4.DutyDataGen.Tests/Fixtures/navigation-findings.txt`。新增异常会令检查失败。修复后同步删除对应记录，避免原问题再次出现。原有零容忍规则和总量上限仍然生效。
 

@@ -423,6 +423,9 @@ internal static class ContentPackValidateCommand
         var encounters = ContentPackValidator.IndexEncounterAxes(entries);
         foreach (var forecast in forecasts)
         {
+            // The shared validator has already bound script-only profiles to their complete group digest.
+            if (ContentPackForecastBinding.IsScriptOnly(forecast))
+                continue;
             var encounterId = forecast.EncounterId ?? forecast.Variant;
             if (!encounters.TryGetValue(forecast, out var encounter))
             {

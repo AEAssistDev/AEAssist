@@ -8,7 +8,7 @@
 - `UI/` — `RepositoryUiPrimitives`（机制避险与副本流程共用的配置仓库绘制基元）、`ContentPacksViewModel`（纯逻辑视图模型）与 `ContentPacksPanel`（四卡浮岛配置仓库面板，嵌入 `MechanicsModule.TabRepositories` 与 `SystemDataModule.TabContentPacks`；官方只读置顶且不触发 L1/L2 全量读盘；暴露独立 `jobAxisScripts` 开关与脚本警示，不暴露 `overworldScript`）。
 
 直属 `.cs`：
-- Pack v2 的路径、模型、索引校验与惰性解析见 [AEAssist4.ContentPacks](../../../AEAssist4.ContentPacks/AGENTS.md)。
+- Pack v2 的路径、模型、索引校验、预报绑定与惰性解析见 [AEAssist4.ContentPacks](../../../AEAssist4.ContentPacks/AGENTS.md)。
 - `ContentPackLocator.cs` — 运行期 `IndexOnly` 缓存 `pack.json`；`TryCreate` / `TryResolvePackDirectory` 仅按 `pack.json` 存在定位；`TryResolvePackRootFromPack`（及别名 `TryResolveDutiesRootFromPack`）核验 `duties/manifest` + `duties/metadata` 同根有效。
 - `OfficialPackTrustAnchor.cs` — 官方包 `_official` 信任锚：仅信任随插件安装的只读内置目录或 `Output/<Cfg>/Packs/_official` 开发布局，拒绝用户可写目录或第三方伪造 `_official`。
 - `ICharacterIdentityProvider.cs` / `CharacterIdentityService.cs` — 按 64 位 `ContentId` 识别登录角色（`IFrameworkUpdate` 优先级 13），触发 `CharacterChanged` 驱动按角色隔离快照。

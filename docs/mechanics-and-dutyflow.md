@@ -62,7 +62,7 @@
 
 ## 3. 官方内容包 `data/packs/_official/` 覆盖现状
 
-`data/packs/_official/`（Pack v2：`global/` 203 文件 + `duties/` 2,443 文件 = 2,646 内容文件，三层 Merkle 索引 295 文件，覆盖 1,157 条逻辑条目与 10 种角色；不含 `.bmp` 或 >1 MB 文件）：
+`data/packs/_official/`（Pack v2：`global/` 203 文件 + `duties/` 2,871 文件 = 3,074 内容文件，三层 Merkle 索引 295 文件，覆盖 1,585 条逻辑条目与 10 种角色；不含 `.bmp` 或 >1 MB 文件）：
 
 | 资产类型 | 路径 | 当前规模与口径 |
 |---|---|---|
@@ -75,7 +75,8 @@
 | 标点 presets | `data/packs/_official/duties/<dutyKey>/waymarks.json` | **27** 份真实 CFC `mapId`（每份 3 预设 = **81** 条） |
 | 3D 流程 JSON | `data/packs/_official/duties/<dutyKey>/flow.json` | **76** 份（`DawnContent` 76/76 全覆盖；0 `Unbounded`） |
 | 非编译副本机制脚本 | `data/packs/_official/duties/<dutyKey>/scripts/*EncounterScript.cs` | **428** 组（`scripts/` 下 **449** 个 `.cs` 文件，另加 **2** 份 `duties/<dutyKey>/flow-script.cs`，共 **451** 个脚本文件） |
-| 高难时间轴资产 | `data/packs/_official/duties/<dutyKey>/timeline/` | **13** 个高难副本：`encounter.json`（13）、可选 `forecast.json`（0）、`jobs/<acrId>/<dutyKey>.job.json`（273）与平铺 `P*.cs`（1,576） |
+| 高难时间轴资产 | `data/packs/_official/duties/<dutyKey>/timeline/` | **13** 个高难副本的 `encounter.json`、`jobs/<acrId>/<dutyKey>.job.json`（273）与平铺 `P*.cs`（1,576） |
+| 副本预报 | `data/packs/_official/duties/<dutyKey>/timeline/forecast.json` | **428** 份，13 份绑定副本轴，415 份仅基于现场读条 |
 | 离线时间轴草稿 | `acr/config/timelines/_bmr_drafts/` | **160** 份 StateMachine `.encounter.json` 离线草稿（独立于运行时内容包 `Packs/_official`） |
 
 **运行期行为边界**：
