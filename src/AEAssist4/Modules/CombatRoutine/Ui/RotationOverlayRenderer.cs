@@ -3,6 +3,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
+using AEAssist4.DutyFlow;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Di;
@@ -17,6 +18,7 @@ using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
+using AEAssist4.Mechanics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -50,6 +52,12 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly IMemApiTargetOutline? _targetOutline;
     private readonly RotationManager? _rotationManager;
     private readonly RuntimePathLayout? _pathLayout;
+    private readonly DutyFlowStudioLauncher? _studioLauncher;
+    private readonly ILocalization? _localization;
+    private bool _recordedCombat;
+    private bool _lastFightAvailable;
+    private bool _launchReplay;
+    private bool _replayLaunchFailed;
     private readonly Configuration? _configuration;
     private readonly IDalamudPluginInterface? _pluginInterface;
     private readonly HostWindowSwitchboard? _hostWindows;
@@ -59,7 +67,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly StatusCapsule _capsule;
     private readonly SettingsDrawer _drawer;
     private readonly HostCombatControlsFacade _poppedOutHostControls;
-    private readonly AcrPanelContext _poppedOutPanelContext;
+    private readonly HotkeyCapture? _hotkeyCapture;
+    private readonly HostMechanicsControlsFacade _poppedOutMechanicsControls;
+    private readonly Dictionary<string, (HostHotkeyBindingsFacade Bindings, AcrPanelContext Context)> _poppedOutPanelContexts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _drawnPanelKeys = new(StringComparer.Ordinal);
     private readonly Func<OverlayLayout, bool> _applyHubLayout;
 
     private readonly Dictionary<string, long> _hotkeyActiveUntilMs = new(StringComparer.Ordinal);
@@ -102,7 +113,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         IMemApiAura? aura = null,
         IMemApiDuty? duty = null,
         IDalamudPluginInterface? pluginInterface = null,
-        CompactCapsuleFrameState? compactState = null)
+        CompactCapsuleFrameState? compactState = null,
+        DutyFlowStudioLauncher? studioLauncher = null,
+        IMechanicsControlService? mechanicsControls = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -116,13 +129,16 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _targetOutline = targetOutline;
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
+        _studioLauncher = studioLauncher;
+        _localization = localization;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _hostWindows = hostWindows;
         _hudEditMode = hudEditMode;
         _skin = new HotkeyIconSkin(icons);
         _poppedOutHostControls = new HostCombatControlsFacade(combatRoutine, ui);
-        _poppedOutPanelContext = new AcrPanelContext(isPoppedOut: true, _poppedOutHostControls);
+        _hotkeyCapture = hotkeyCapture;
+        _poppedOutMechanicsControls = new HostMechanicsControlsFacade(mechanicsControls, ui);
         _hubWindow = new AcrHubWindow(
             dispatcher,
             hotkeyCapture,
@@ -130,7 +146,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             clock,
             data,
             combatRoutine,
-            ui);
+            ui,
+            mechanicsControls);
         Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
         _applyHubLayout = mutated => _ui.Current is { } session
             && (ImGui.IsMouseDown(ImGuiMouseButton.Left)
@@ -145,6 +162,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     /// <summary>注销 HUD 布局编辑器的重置事件订阅。</summary>
     public void Dispose()
     {
+        ResetPanelContexts();
+        _hubWindow.CancelPanelRecording();
         if (_hudEditMode is not null)
             _hudEditMode.ResetAllRequested -= OnHudEditResetAll;
     }
@@ -217,6 +236,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     public void Draw()
     {
+        using var panelDrawFrame = BeginPanelDrawFrame();
         // 禁用 PVP：PVP 地图中隐藏所有游戏内浮层，只保留主窗口与恢复图标（默认开启）。
         var hideInPvp = _combatRoutine.IsPvpArea && (_configuration?.DisableInPvp ?? true);
 
@@ -291,6 +311,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     {
         _ui.FlushCapsuleSettings();
         _hubWindow.TickHotkeyRecording();
+        UpdateReplayLauncher();
 
         if (_dirtySinceMs is not { } dirtySince)
             return;
@@ -305,6 +326,35 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _dirtySinceMs = null;
         if (BuildLayout() is { } flushLayout)
             session.ApplyOverlayLayout(flushLayout);
+    }
+
+    private void UpdateReplayLauncher()
+    {
+        if (_studioLauncher is null || _pathLayout is null)
+            return;
+
+        if (CombatLog.IsActive)
+        {
+            _recordedCombat |= _aura?.IsInCombat() == true;
+            _lastFightAvailable = _replayLaunchFailed = _launchReplay = false;
+            return;
+        }
+
+        if (_recordedCombat)
+        {
+            _recordedCombat = false;
+            _lastFightAvailable = true;
+        }
+
+        if (!_launchReplay)
+            return;
+
+        _launchReplay = false;
+        var result = _studioLauncher.Launch(
+            _pathLayout.PacksDirectory, _pathLayout.BundledPacksDirectory,
+            _pathLayout.LogDirectory, _pathLayout.BundledAcrRootDirectory ?? _pathLayout.AcrRootDirectory,
+            _localization?.CurrentLanguage ?? _configuration?.UiLanguage, null, _pathLayout.AcrRootDirectory, openLatestReplay: true);
+        _replayLaunchFailed = !result.Succeeded;
     }
 
     private LoadedRotation? ResolveLoadedRotation(IRotationUiSession session)
@@ -336,6 +386,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private void SyncSession(IRotationUiSession session)
     {
+        ResetPanelContexts();
         _hasSession = true;
         _sessionKey = session.SessionKey;
         _customHotkeysVersion = session.CustomHotkeysVersion;
@@ -443,6 +494,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private void ForgetSession()
     {
+        ResetPanelContexts();
         if (!_hasSession)
             return;
         _hasSession = false;
@@ -573,6 +625,14 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 DrawControlsAlerts(capsuleVisible);
 
             DrawItems(session, pane, layout, currentLayout);
+
+            if (_lastFightAvailable && effectiveVisible && pane.IsPrimaryControls)
+            {
+                if (IslandButton.Draw("##last-fight", App.Loc("combat.replay.last_fight"), IslandButtonKind.Bordered, accent))
+                    _launchReplay = true;
+                if (_replayLaunchFailed)
+                    StatusBadge.Error(App.Loc("combat.replay.launch_failed"));
+            }
 
             if (effectiveVisible && (isHotkeys || !hasVisibleHotkeysPane)
                 && TryGetActiveGateFeedback(out var gateText))
@@ -796,6 +856,35 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             });
     }
 
+    private void ResetPanelContexts()
+    {
+        foreach (var panel in _poppedOutPanelContexts.Values)
+            panel.Bindings.CancelRecording();
+        _poppedOutPanelContexts.Clear();
+        _drawnPanelKeys.Clear();
+    }
+
+    internal PanelDrawFrame BeginPanelDrawFrame()
+    {
+        _hubWindow.BeginPanelDrawFrame();
+        _drawnPanelKeys.Clear();
+        return new PanelDrawFrame(this);
+    }
+
+    // 每轮绘制结束即释放没有继续绘制的面板录制，避免消费隐藏期间的按键边沿。
+    internal readonly struct PanelDrawFrame(RotationOverlayRenderer owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            owner._hubWindow.EndPanelDrawFrame();
+            foreach (var (key, panel) in owner._poppedOutPanelContexts)
+            {
+                if (!owner._drawnPanelKeys.Contains(key))
+                    panel.Bindings.CancelRecording();
+            }
+        }
+    }
+
     private static int CountHiddenRenderableItems(PaneState pane, OverlayPaneLayout current)
     {
         if (current.Hidden.Count == 0)
@@ -864,11 +953,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 continue;
 
             ReadBackPanelGeometry(state, current);
-
             try
             {
-                using var _ = _poppedOutHostControls.BeginScope(session.SessionKey, rotation.Key);
-                rotation.Rotation.DrawStandalonePanel(descriptor.PanelKey, _poppedOutPanelContext);
+                DrawStandalonePanelContent(session, rotation, descriptor.PanelKey);
             }
             catch (Exception ex)
             {
@@ -878,6 +965,30 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
             if (!layout.Clickthrough)
                 DrawStandalonePanelContextMenu(session, state, descriptor.PanelKey, state.Layout ?? current);
+        }
+    }
+
+    internal void DrawStandalonePanelContent(IRotationUiSession session, LoadedRotation rotation, string panelKey)
+    {
+        if (!_poppedOutPanelContexts.TryGetValue(panelKey, out var panel))
+        {
+            var bindings = new HostHotkeyBindingsFacade(_ui, _hotkeyCapture);
+            panel = (bindings, new AcrPanelContext(isPoppedOut: true, _poppedOutHostControls, bindings, _poppedOutMechanicsControls));
+            _poppedOutPanelContexts[panelKey] = panel;
+        }
+
+        try
+        {
+            using var runScope = _poppedOutHostControls.BeginScope(session.SessionKey, rotation.Key);
+            using var hotkeyScope = panel.Bindings.BeginScope(session.SessionKey, rotation.Key);
+            using var mechanicsScope = _poppedOutMechanicsControls.BeginScope(session.SessionKey, rotation.Key);
+            rotation.Rotation.DrawStandalonePanel(panelKey, panel.Context);
+            _drawnPanelKeys.Add(panelKey);
+        }
+        catch
+        {
+            panel.Bindings.CancelRecording();
+            throw;
         }
     }
 
@@ -1515,6 +1626,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         public string Key { get; }
         public string TitleKey { get; }
         public OverlayPaneKind Kind { get; }
+        public bool IsPrimaryControls { get; }
         public Dictionary<string, OverlayItem> Items { get; private set; }
         public void ReplaceItems(Dictionary<string, OverlayItem> items) => Items = items;
         public string WindowIdSuffix { get; }
@@ -1537,6 +1649,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             TitleKey = titleKey;
             Kind = kind;
             Items = items;
+            IsPrimaryControls = kind == OverlayPaneKind.Controls && slotKey == RotationUiService.SynthesizedControlsPaneKey;
             FadeId = PaneFadeIdBase ^ ComputeStableHash(slotKey);
             WindowIdSuffix = "###acr-overlay-" + slotKey;
             ContextMenuId = "##overlay-ctx-" + key;

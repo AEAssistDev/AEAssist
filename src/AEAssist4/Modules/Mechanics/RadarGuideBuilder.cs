@@ -38,6 +38,7 @@ internal sealed class RadarGuideBuilder
             if (count == RadarRenderSnapshot.MaxEntities)
                 break;
             if (member.ObjectId == 0 || member.ObjectId == player.ObjectId
+                || member.IsDead == true
                 || !TryFindPosition(in frame, member.ObjectId, member.PositionYalms, out var point))
                 continue;
             snapshot.Entities[count++] = new RadarEntityItem(
@@ -54,6 +55,7 @@ internal sealed class RadarGuideBuilder
             if (count == RadarRenderSnapshot.MaxEntities)
                 break;
             if (entity.ObjectId == player.ObjectId || entity.IsBoss != true
+                || entity.IsDead == true || entity.IsTargetable != true
                 || entity.Category != CombatEntityCategory.Hostile || !TryXZ(entity.PositionYalms, out var point))
                 continue;
             snapshot.Entities[count++] = new RadarEntityItem(

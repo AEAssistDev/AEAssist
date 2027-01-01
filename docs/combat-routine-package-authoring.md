@@ -112,7 +112,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **第三插**：常规决策受 `CombatRoutineSettings.AllowTripleWeave`（默认关闭）封顶；plan 连续声明的 oGCD 步骤不受此开关限制，只要物理时间容得下即放行。
 - **周期校准**：`GcdCycle` 由宿主检测 GCD 结束时刻跳变递增，自动归位周期计数；plan 的 GCD 步骤携带 `HoldGcdCycle` 时关闭本周期剩余窗口直至进入排队窗或周期翻页。
 - **当前运动约束与提交门**：`CastSubmissionGate` 优先使用 `ExecutionHostState.MaxStationaryMs`（由 `MotionConstraintBudget` 计算的纯驻留上限，配 `ExternalMaxCastTimeMs` 与 `StartDelayMs`），否则回退保守 `MaxCastTimeMs`/`slackToDeadlineSec` 路径。可滑步读条（`castTimeMs > 0` 且位置锁为 0）按 `VerifiedSlideMs`（提交门默认 `DefaultSlidecastWindowMs = 450`）折算必要静止时间；位置锁（取自 `ActionPositionLockCatalog`）、引导与旧字段不享滑步信用，瞬发不受读条预算限制。实测移动（`IsMoving == true` 或 XZ 速度平方 `>= 0.25`）时硬读条直接以 `MeasuredMovement` 拦截。`MovementStartLatch`（800ms）对同一次移动请求仅武装一次，活动期作为 `HoldCasts` 阻断硬读条；StopFlush 独立运作（GCD 归零后连续停步超 150ms 破锁并进入 600ms 冷却，`out_of_range`/`los_blocked` 豁免）。
-- **共享方向门与位移归属**：`CombatObjectiveBuilder` 逐帧发布 `FacingConstraintSnapshot` 经 `ExecutionHostState.FacingGate` 由 `FacingGateEvaluator` 供候选预检与提交门/`ValidateLive` 共用；快照不可用时回退 `SuppressTargetFacingActions`，外部/手操背对始终阻断。`DisplacementAttributionTracker` 在位移受理记账后登记预期，仅回执已到且实测安全落点匹配时确认并暴露 `ReanchorAllowed`。
+- **共享方向门与位移归属**：`CombatObjectiveBuilder` 逐帧发布 `FacingConstraintSnapshot` 经 `ExecutionHostState.FacingGate` 由 `FacingGateEvaluator` 供候选预检与提交门/`ValidateLive` 共用；快照不可用时回退 `SuppressTargetFacingActions`，外部/手操背对始终阻断。`DisplacementAttributionTracker` 在位移受理记账后登记预期，仅回执已到且实测安全落点匹配时确认并暴露 `ReanchorAllowed`。位置和可行走性通过实时复核后才从实测落点重新规划。职业包不需要自行重置轨迹。
 - **Outlook 纯前瞻与受理后冻结**：`CombatScheduler` 在普通 Resolver 决策点（无激活 Plan、未被抢占）于候选构建/`Resolve` 之前对显式声明 `WithOutlook` 的 v3 包调用一次 `InvokeOutlook`；异常或无效结果只记诊断并撤销旧预告。仅消费首步可信硬读条（`CastTimeMs > 0`、`0 <= StartOffsetMs <= HorizonMs <= 500`、目标为当前目标且动作可用/解锁/资源足/已解析，不要求 `IsUsable`/`IsOffCooldown`），经 `OutlookCastPreviewChannel` 发布只读 `OutlookCastPreview` 供 StopFlush 预停。仅实际受理并记账的硬读条 GCD 建立 `_pendingQueuedCast` 冻结；暂停、停止、禁用、手操、换目标、切阶段或 attempt 拒绝/超时/取消均撤销预告与 pending。
 
 ### 帧输入面（`ICombatFrame`）与派生查询（`FrameQuery`）
@@ -166,6 +166,29 @@ if (host.IsAvailable && host.TryReadToggle(HostCombatToggle.Burst, out var burst
         host.SetToggle(HostCombatToggle.Burst, enabled);
 }
 ```
+
+### 自绘面板控制宿主运行状态
+
+`context.HostControls.SetEnabled`、`SetPaused` 与 `SetStopped` 分别修改总启用、暂停和停止状态，返回 `HostSettingWriteResult`；调用后通过 `RunState` 回读。三项相互独立：启用不会隐式恢复暂停或停止，恢复也不会额外清除时间轴和外部停手限制。停止沿用原生停止的队列、生命周期和临时状态清理语义，不等于暂停。
+
+- 入口受当前 `Draw` 与 ACR 会话校验；同次绘制重复写同值幂等，反向改写被限流。面板应只在玩家操作时提交，而不是每帧重写偏好。
+- 对未接入新方法的 `IHostCombatControls` 实现，默认返回 `Unavailable`；调用方不能据此将按钮当成已生效。
+
+### 自绘面板编辑当前循环热键
+
+`context.HotkeyBindings`（`IHostHotkeyBindings`）提供当前循环的热键绑定和共享录制能力：
+
+- `GetSnapshot()` 返回热键键名、本地化标签键、当前启用状态与组合键、声明默认值和冲突热键键名。冲突信息用于提示，不改变宿主既有派发规则，也不检测操作系统或其他插件的全部绑定。
+- `Set(key, enabled, chord)`、`Clear(key)`、`Reset(key)` 分别设置、清除并停用、恢复声明默认值；复用原生作者界面的会话和保存路径。
+- `BeginCapture(key)` 使用宿主共享录制器；面板在录制期间每次 `Draw` 调用 `PollCapture()`，根据返回的 `State` 和 `Result` 显示等待、应用或取消结果。`RecordingFor` 只表示本门面拥有的录制，`CancelCapture()` 不取消其他录制器的工作。
+- 不同弹出面板分别拥有录制会话，隐藏、切换、关闭、异常或卸载会取消对应录制；停止轮询的租约超时作为兜底，不能借用另一面板的按键边沿。
+- 录制沿用宿主按键采集和派发抑制：修饰键不是主键，Esc 取消，退格清除。面板不得另建键盘轮询或技能派发通道。
+
+### 自绘面板编辑机制配置
+
+`context.MechanicsControls`（`IHostMechanicsControls`）复用[官方机制接口的 JSON schema](mechanics-and-dutyflow.md#7-外部-ipc-接口)。`GetConfig()` 读取支持的配置，`GetState()` 读取插件冲突、模式和移动接管等实际状态，`SetConfig(json)` 提交局部配置补丁。修改后应回读；若请求失败，不能只把本地按钮设为成功状态。机制许可与实际移动接管不是同一状态，视觉显示设置不会自行开启移动许可。
+
+这些能力同样挂载于内嵌与弹出的 `IAcrStandalonePanel`，仅在当次绘制中有效；不可用的机制入口返回空字符串，热键快照返回空列表，写入返回 `Unavailable`。`ICustomUiTabContext` 的新能力属性具有默认空实现，保留旧上下文实现在新版 Contracts 下的兼容性；这不保证直接引用新类型的 ACR 能在旧版 Contracts 宿主上加载，跨旧宿主支持需要单独的能力适配。
 
 ### 三档绑定
 

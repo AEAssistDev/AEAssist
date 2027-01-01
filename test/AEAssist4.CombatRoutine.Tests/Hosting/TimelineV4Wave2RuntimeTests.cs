@@ -451,7 +451,7 @@ public sealed class TimelineV4Wave2RuntimeTests
         var world = new SimulatedCombatWorld();
         world.SetHeader(TestTerritoryId, 1);
         world.SetEncounter(world.Encounter with { InCombat = true });
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actionStub,
             CombatRoutineServiceStubs.Aura(),
             CombatRoutineServiceStubs.Client(),
@@ -470,7 +470,7 @@ public sealed class TimelineV4Wave2RuntimeTests
         Assert.False(service.InvokeNamedCommand(FrameworkHostCommands.Sprint));
 
         sprintReady = false;
-        using var service2 = new CombatRoutineService(
+        using var service2 = CombatRoutineTestHost.Create(
             actionStub,
             CombatRoutineServiceStubs.Aura(),
             CombatRoutineServiceStubs.Client(),

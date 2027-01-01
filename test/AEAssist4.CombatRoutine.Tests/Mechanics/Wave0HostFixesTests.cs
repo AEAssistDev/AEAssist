@@ -288,7 +288,7 @@ public sealed class Wave0HostFixesTests
         var auras = CombatRoutineServiceStubs.Aura();
         var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((_, _) => null);
 
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),

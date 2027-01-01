@@ -61,6 +61,11 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
         var inActiveFixedDuty = context.Scene == SmartTargetScene.Fixed
             && frame.Encounter is { IsDutyStarted: not false, DutyState: not DutyState.Complete };
         var inDutyCombat = inActiveFixedDuty && inCombat;
+        var allowBossArenaUnlisted = inDutyCombat
+            && !fieldTreasureHuntArea
+            && frame.Encounter.InBossBattle == true
+            && frame.Encounter.IsDungeon != true
+            && !HasOtherAlliancePlayers(frame);
         if (ordinaryField && settings.ExcludeTrainingDummies && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
             return null;
 
@@ -108,10 +113,10 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
         float? currentFallbackDistance = null;
         (float Distance, bool NotCurrent, ulong ObjectId) fallbackRank = default;
         var bestIndex = -1;
-        (int Parry, long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
+        (int Parry, long RuleDuty, long BoostPriority, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
         var hasCurrentCandidate = false;
         var currentDistance = 0f;
-        (int Parry, long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) currentRank = default;
+        (int Parry, long RuleDuty, long BoostPriority, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) currentRank = default;
         var priority = priorityOverride ?? (context.Scene switch
         {
             SmartTargetScene.Fixed => settings.Priority,
@@ -122,7 +127,7 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
         var excludedCount = 0;
         var candidateCount = 0;
         var canUseAoe = aoe is not null && CanScoreAoe(frame);
-        long candidateDutyPriority = long.MinValue;
+        (long RuleDuty, long BoostPriority) candidatePriority = (long.MinValue, long.MinValue);
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
@@ -163,6 +168,10 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
                 && IsPartyTarget(frame, entity.CurrentTargetObjectId);
             var allianceCombatTarget = inActiveFixedDuty && !fieldTreasureHuntArea && !onEnemyList && hostile && entity.InCombat == true
                 && !partyCombatTarget && IsAlliancePlayerTarget(frame, entity.CurrentTargetObjectId);
+            var friendlyNpcCombatTarget = inDutyCombat && !fieldTreasureHuntArea && !onEnemyList && hostile
+                && entity.InCombat == true
+                && IsFriendlyBattleNpcTarget(frame, entity.CurrentTargetObjectId);
+            var bossArenaUnlistedTarget = allowBossArenaUnlisted && !onEnemyList && hostile;
             var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
             var preDutyExcluded = excluded
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
@@ -186,9 +195,9 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
                 }
                 preDutyExcluded = true;
             }
-            long dutyPriority = 0;
+            long ruleDutyPriority = 0;
             IDutyTargetRule? excludingRule = null;
-            if (preDutyExcluded || !TryGetDutyPriority(rules, frame, entity, out dutyPriority, out _, out excludingRule))
+            if (preDutyExcluded || !TryGetDutyPriority(rules, frame, entity, out ruleDutyPriority, out _, out excludingRule))
             {
                 if (!preDutyExcluded)
                     anyExcludingRule ??= excludingRule;
@@ -198,18 +207,19 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
                     canUseAoe = false;
                 continue;
             }
+            long boostPriority = 0;
+            if (!scriptedTargetsOnly && preferredTargets is { Count: > 0 } && preferredTargets.Contains(id))
+                boostPriority += StatusMatchedPriorityBoost;
             if (_activeTimelineFocusTargets.Count > 0 && !(suppressTimelineFocusOverride && current != 0))
-                dutyPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
+                boostPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
             if (scriptedTargetsOnly && _scriptBlueprint is not null && _scriptTerritoryId == frame.Header.TerritoryId
                 && _scriptBlueprint.TryFindOid(entity.DataId, out var fact))
             {
                 if (fact.PriorityHint > 0)
-                    dutyPriority += fact.PriorityHint;
+                    ruleDutyPriority += fact.PriorityHint;
                 else if (fact.IsBoss && allowBossAcquisition && inCombat && timelineTargets is not { Count: > 0 })
-                    dutyPriority++;
+                    ruleDutyPriority++;
             }
-            if (!scriptedTargetsOnly && preferredTargets is { Count: > 0 } && preferredTargets.Contains(id))
-                dutyPriority += StatusMatchedPriorityBoost;
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -219,7 +229,9 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
             // 野外挖宝触发无 ContentId 的副本绑定时，非宝箱怪同样受仇恨列表约束，避免收尾、间隙或列表不可用时误切野怪。
             if (!canSelect
                 || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
-                || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
+                || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget
+                    && !friendlyNpcCombatTarget && !bossArenaUnlistedTarget
+                    && context.Scene == SmartTargetScene.Fixed
                     && (fieldTreasureHuntArea || restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
                 continue;
 
@@ -238,6 +250,10 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
                 else if (allianceCombatTarget)
                     activityPriority += 1;
             }
+            else if (bossArenaUnlistedTarget && !partyCombatTarget && !friendlyNpcCombatTarget && entity.InCombat != true)
+            {
+                activityPriority -= 1;
+            }
             // 可计入溅射的额外单位仍要通过敌对动作的准入条件，才能成为 AoE 主目标；
             // 副本内正在与小队交战的未入表敌人允许进入 AoE 候选，便于玩家建立群体仇恨前即选出最优溅射中心。
             var isAoeCandidate = canUseAoe
@@ -245,13 +261,15 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
                 && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList));
             if (isAoeCandidate)
             {
-                if (dutyPriority > candidateDutyPriority)
+                var entityPriority = (ruleDutyPriority, boostPriority);
+                var priorityCompare = entityPriority.CompareTo(candidatePriority);
+                if (priorityCompare > 0)
                 {
-                    candidateDutyPriority = dutyPriority;
+                    candidatePriority = entityPriority;
                     candidateCount = 0;
                 }
 
-                if (dutyPriority == candidateDutyPriority)
+                if (priorityCompare >= 0)
                 {
                     if (candidateCount < _candidates.Length)
                         _candidates[candidateCount++] = new(entity, score);
@@ -261,7 +279,7 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
             }
             // Restrict only the hard target after normal admission and AoE scoring.
             // AoE advice is independent of hard target selection.
-            if (scriptedTargetsOnly && dutyPriority <= 0 && exclusiveTarget != id
+            if (scriptedTargetsOnly && ruleDutyPriority <= 0 && boostPriority <= 0 && exclusiveTarget != id
                 && (priorityOverride is null || timelineTargets is { Count: > 0 }))
                 continue;
             if (keepCurrent && (!mechanicTarget || isParried || lockedTargetReplacementRule is null
@@ -270,7 +288,7 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
 
             // 同分时先保留当前目标。处于定向格挡扇区内的目标降权但不硬排除，避免单 Boss 战清掉唯一目标。
             var parryPriority = isParried ? -1 : 0;
-            var rank = (parryPriority, dutyPriority, attackMarkerPriority,
+            var rank = (parryPriority, ruleDutyPriority, boostPriority, attackMarkerPriority,
                 activityPriority, score, id == current, context.Scene == SmartTargetScene.Fixed ? 0f : -distance, ulong.MaxValue - id);
             if (id == current)
             {
@@ -315,7 +333,8 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
         if ((!scriptedTargetsOnly || priorityOverride.HasValue) && priority == TargetSelectorPriority.Nearest
             && hasCurrentCandidate
             && bestRank.Parry == currentRank.Parry
-            && bestRank.Duty == currentRank.Duty
+            && bestRank.RuleDuty == currentRank.RuleDuty
+            && bestRank.BoostPriority == currentRank.BoostPriority
             && bestRank.AttackMarker == currentRank.AttackMarker
             && bestRank.Activity == currentRank.Activity
             && KeepNearest(frame.Player.Role, currentDistance, (float)-bestRank.Score))
@@ -355,6 +374,27 @@ internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dut
         targetId is > 0 and var id
         && TargetSelection.TryFindEntity(frame, id, out var target)
         && target is { IsPlayerCharacter: true, Category: CombatEntityCategory.Friendly };
+
+    private static bool HasOtherAlliancePlayers(in CombatFrame frame)
+    {
+        var selfId = frame.Player.ObjectId;
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId == 0UL || entity.ObjectId == selfId)
+                continue;
+            if (entity.IsAllianceMember == true
+                || (entity.IsPlayerCharacter == true && entity.Category == CombatEntityCategory.Friendly))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsFriendlyBattleNpcTarget(in CombatFrame frame, ulong? targetId) =>
+        targetId is > 0 and var id
+        && TargetSelection.TryFindEntity(frame, id, out var target)
+        && target is { Category: CombatEntityCategory.Friendly, IsPlayerCharacter: not true, ObjectKind: EntityObjectKind.BattleNpc };
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !TryGetRules(frame.Header.TerritoryId, out var rules)

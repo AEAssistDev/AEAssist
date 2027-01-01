@@ -1314,6 +1314,66 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Fact]
+    public void Issue482_TrialBossArenaSelectsUnlistedAddsWhenBossLeavesAndChainsToNextAddOnKill()
+    {
+        var world = World();
+        world.SetHeader(779, 1);
+        world.SetEncounter(world.Encounter with
+        {
+            TerritoryId = 779,
+            ContentId = 538,
+            DutyState = DutyState.InProgress,
+            IsDutyStarted = true,
+            InCombat = true,
+            InBossBattle = true,
+            IsDungeon = false,
+            IsPvp = false
+        });
+        var boss = EnemyTargetRankerTests.Enemy(10, 10) with { DataId = 8721, IsBoss = true, IsTargetable = false, InCombat = true };
+        var gosetsu = new EntitySnapshot
+        {
+            ObjectId = 20UL,
+            DataId = 8764u,
+            Category = CombatEntityCategory.Friendly,
+            ObjectKind = EntityObjectKind.BattleNpc,
+            IsPlayerCharacter = false,
+            IsHostile = false,
+            IsTargetable = false,
+            IsDead = false,
+            CurrentHp = 188_316,
+            MaxHp = 188_316,
+            PositionYalms = new Vector3(0, 0, 6f),
+            HitboxRadiusYalms = 0.6f
+        };
+        var add1 = EnemyTargetRankerTests.Enemy(31, 6, hp: 24_407) with { DataId = 8766, InCombat = true, CurrentTargetObjectId = 20UL };
+        var add2 = EnemyTargetRankerTests.Enemy(32, 9, hp: 24_407) with { DataId = 8765, InCombat = false, CurrentTargetObjectId = null };
+        world.SetEntities([new(boss, "Tsukuyomi"), new(gosetsu, "Specter of Gosetsu"), new(add1, "Doman 1"), new(add2, "Doman 2")]);
+        world.SetEnemyList([10]);
+        world.SetCurrentTarget(null);
+
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        // 1. Boss 离场不可选，小怪未入仇恨列表：立即自动选中正在攻击豪雪的小怪 add1。
+        Publish(provider, routine);
+        Assert.Equal(31UL, world.CurrentTargetObjectId);
+
+        // 2. add1 被击杀：立即切到尚未进战且未入表的 add2。
+        world.SetEntities([new(boss, "Tsukuyomi"), new(gosetsu, "Specter of Gosetsu"), new(add1 with { IsDead = true, CurrentHp = 0 }, "Doman 1"), new(add2, "Doman 2")]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(32UL, world.CurrentTargetObjectId);
+
+        // 3. 芝诺斯（8762）变为可选中且未入表：add2 击杀后立即自动锁定芝诺斯。
+        var zenos = EnemyTargetRankerTests.Enemy(33, 5, hp: 218_545) with { DataId = 8762, InCombat = false, IsTargetable = true };
+        world.SetEntities([new(boss, "Tsukuyomi"), new(gosetsu, "Specter of Gosetsu"), new(add1 with { IsDead = true, CurrentHp = 0 }, "Doman 1"), new(add2 with { IsDead = true, CurrentHp = 0 }, "Doman 2"), new(zenos, "Specter of Zenos")]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(33UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
     public void LiveSetterRejectsChangedCurrentTargetAndRecycledEntityIdentity()
     {
         var world = World();
