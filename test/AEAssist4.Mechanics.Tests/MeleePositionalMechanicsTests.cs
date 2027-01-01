@@ -297,6 +297,17 @@ public sealed class MeleePositionalMechanicsTests
     }
 
     [Fact]
+    public void FacingForecastCoversImmediateImpactWithoutActivatingAnEmptyForecast()
+    {
+        var forecast = new MeleeFacingForecast(MathF.PI, 2_000);
+        Assert.Equal(MathF.PI, forecast.At(0, 0f));
+        Assert.Equal(MathF.PI, forecast.At(2_000, 0f));
+        Assert.Equal(0f, forecast.At(2_001, 0f));
+        Assert.Equal(0f, forecast.At(-1, 0f));
+        Assert.Equal(1f, default(MeleeFacingForecast).At(0, 1f));
+    }
+
+    [Fact]
     public void CastFacingAppliesToEachImpactOnlyWhileTheCastIsLocked()
     {
         var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Vector2.Zero, 15f, 15f));

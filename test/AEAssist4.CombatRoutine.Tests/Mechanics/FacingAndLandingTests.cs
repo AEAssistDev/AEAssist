@@ -950,6 +950,153 @@ public sealed class FacingAndLandingTests
     }
 
     [Theory]
+    [InlineData(ActionAttemptState.Rejected, DisplacementAttributionOutcome.Rejected)]
+    [InlineData(ActionAttemptState.TimedOut, DisplacementAttributionOutcome.TimedOut)]
+    [InlineData(ActionAttemptState.Cancelled, DisplacementAttributionOutcome.Cancelled)]
+    public void JobDashFailurePreservesOtherAttemptsWithTheSameAction(
+        ActionAttemptState state, DisplacementAttributionOutcome expected)
+    {
+        var coordinator = new MechanicsActuationCoordinator();
+        var request = new MobilityScheduleRequest(
+            OnslaughtId,
+            MobilityTier.Tier0PureUtility,
+            MobilityUsageFlags.Evade,
+            MobilityExecutionPolicy.Conservative,
+            EarliestMs: 1_000L,
+            PonrMs: 1_500L,
+            DeadlineMs: 4_000L);
+        var scheduled = Attempt(10L);
+        coordinator.PublishPendingMobility(in request, Vector2.Zero, new(0f, 9f), false, 4_000L, 1L);
+        coordinator.ConfirmMobilityActionSubmitted(OnslaughtId, 1_000L, scheduled);
+        var later = request with { EarliestMs = 1_400L };
+        coordinator.PublishPendingMobility(in later, Vector2.Zero, new(0f, 9f), false, 4_000L, 1L);
+        var ordinary = new ActionAttempt(Attempt(11L), PlayerId, new("job.onslaught"),
+            ActionKind.Ogcd, OnslaughtId, ActionLane.Ogcd, BossId, 0L, 2_000L, ActionAttemptState.Submitted)
+        {
+            SubmittedAtMs = 1_100L
+        };
+        coordinator.ConfirmUnscheduledMovement(in ordinary, 1L, Vector2.Zero, new(0f, 9f), false);
+        coordinator.NotifyMobilityAttemptTerminal(ordinary.Id, state, 1_150L);
+        Assert.Equal(expected, coordinator.LastDisplacementOutcome);
+        Assert.False(coordinator.HasDisplacementExpectation);
+        Assert.Equal(OnslaughtId, coordinator.LastConfirmedMobilityActionId);
+        Assert.Equal(1_000L, coordinator.LastConfirmedMobilityAtMs);
+        Assert.Equal(later, coordinator.PendingMobilityRequest);
+        Assert.False(coordinator.ShouldCancelPendingMobility);
+        coordinator.NotifyMobilityAttemptTerminal(scheduled, state, 1_200L);
+        Assert.Equal(0u, coordinator.LastConfirmedMobilityActionId);
+        Assert.Equal(later, coordinator.PendingMobilityRequest);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JobDashReanchorsOnceWithoutInterruptingSurvivalSprintOrDelayedReturn(bool sprint)
+    {
+        var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
+        config.Mechanics.Enabled = true;
+        config.Mechanics.ControlMovement = true;
+        config.Mechanics.AutoSprintEnabled = true;
+        config.Mechanics.AsyncSolverEnabled = false;
+        config.Mechanics.MobilityPolicy = MobilityExecutionPolicy.Conservative;
+        var channel = new MechanicsWorldHintsChannel();
+        channel.Publish(default, 1_000L);
+        var coordinator = new MechanicsActuationCoordinator();
+        using var encounter = new EncounterHost(config, computeClock: new ZeroComputeClock());
+        var bridge = new TacticalActuationBridge(config, encounter, channel, coordinator);
+        var actions = CombatRoutineServiceStubs.Action();
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
+            new AEAssist4.Simulation.SimulatedCombatWorld(), config, CombatRoutineServiceStubs.PluginInterface(),
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras),
+            worldHintsProvider: new CompositeWorldHintsProvider(channel), mechanicsActuation: coordinator);
+        bridge.SetCombatRoutineServiceForTest(service);
+        var perception = new EncounterPerceptionPipeline(config, encounter, new AutoHazardSensor(new EmptyFacingGeometryData()));
+        var builder = new CombatObjectiveBuilder(config, encounter);
+        using var dispatcher = new MechanicsSolveDispatcher(config, new ZeroComputeClock());
+        var planner = new TacticalPlannerRuntime(config, encounter, dispatcher, new MechanicsUnplannedHitTracker());
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var planned = new PlannedMobilityAction
+        {
+            HasAction = true, ActionId = OnslaughtId, TargetEntityId = BossId,
+            EdgeKind = PlannedMobilityEdgeKind.ReEngage, IsSurvivalMandatory = true,
+            ExecuteAtSec = 2f, LandingPosXZ = new(0f, 9f)
+        };
+
+        CombatFrame Tick(long now, float z, SolverResult result = default)
+        {
+            var player = new Vector3(0, 0, z);
+            var frame = MakeFrame(player, new(0f, 0f, 10f), now);
+            var snap = new PerceptionFrameSnapshot
+            {
+                NowMs = now, NowSec = now / 1000f, InCombat = true, ControlMovement = true,
+                PlayerPos3D = player, PlayerXZ = new(0f, z), Arena = arena, Domain = domain
+            };
+            var objective = new CombatObjectiveFrameOutput
+            {
+                HasValidTarget = true, MoveSpeedYalmsPerSec = 6f, HasRecentMobilityAction = now > 1_000L
+            };
+            var solve = new TacticalSolveFrameOutput { Domain = domain, Result = result };
+            perception.Sink.BeginFrame(snap.NowSec);
+            bridge.ObserveDisplacementBeforeSolve(in frame, in snap, in objective, [], []);
+            bridge.Execute(in frame, perception, in snap, builder, in objective, planner, in solve,
+                controlMove: true, isCombatPaused: false, isCombatStopped: false);
+            return frame;
+        }
+
+        var first = Tick(1_000L, 0f, sprint
+            ? new SolverResult
+            {
+                NeedsMove = true, PlanNeedsMove = true, MovePermittedNow = true, WantSprint = true,
+                UrgencyTier = GuideUrgencyTier.SprintRequired, Regime = CasterMovementRegime.EmergencyBreak,
+                EarliestThreatSec = 1.6f, SlackToDeadlineSec = -0.15f, RequiredMoveDistanceYalms = 8f,
+                TargetPoint = new(8f, 0f), NextWaypoint = new(8f, 0f), Tier = SolveTier.L0Analytic
+            }
+            : new SolverResult { PlanNeedsMove = true, PlannedMobility = planned });
+        var reservation = bridge.LastSprintRequest;
+        void AssertReserved()
+        {
+            if (sprint)
+            {
+                Assert.Equal(SprintSchedulePriority.MandatoryHard, reservation?.Priority);
+                Assert.Equal(reservation, bridge.LastSprintRequest);
+                Assert.Equal(reservation, service.PendingScheduledSprint);
+            }
+            else
+            {
+                Assert.True(bridge.IsDelayingMobilityExecution);
+                Assert.Equal(planned, bridge.PendingDelayedMobility);
+                Assert.Null(bridge.LastMobilityRequest);
+            }
+        }
+
+        AssertReserved();
+        var attempt = new ActionAttempt(Attempt(10L), PlayerId, new("job.onslaught"),
+            ActionKind.Ogcd, OnslaughtId, ActionLane.Ogcd, BossId, 0L, 2_000L, ActionAttemptState.Submitted)
+        {
+            SubmittedAtMs = 1_000L
+        };
+        var target = ResolvedActionTarget.ForObjectId(BossId);
+        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in first, in attempt, in target));
+        coordinator.NotifyMobilityAttemptTerminal(attempt.Id, ActionAttemptState.Confirmed, 1_050L);
+        Tick(1_100L, 0f);
+        AssertReserved();
+        Assert.Equal(0u, coordinator.LastConfirmedMobilityActionId);
+        Assert.Equal(long.MinValue, coordinator.LastConfirmedMobilityAtMs);
+        Assert.True(bridge.HasDisplacementExpectation);
+        Assert.False(bridge.LastDisplacementReanchorAllowed);
+        Tick(1_200L, 9.1f);
+        AssertReserved();
+        Assert.True(bridge.LastDisplacementReanchorAllowed);
+        Assert.Equal(new Vector2(0f, 9.1f), bridge.LastDisplacementReanchorPositionXZ);
+        Assert.False(bridge.HasDisplacementExpectation);
+        Tick(1_250L, 9.1f);
+        AssertReserved();
+        Assert.False(bridge.LastDisplacementReanchorAllowed);
+    }
+
+    [Theory]
     [InlineData(7386u, 9.1f, true)]
     [InlineData(7386u, 9.1f, false)]
     [InlineData(7515u, -14.9f)]
@@ -1006,8 +1153,10 @@ public sealed class FacingAndLandingTests
     [InlineData(CombatEventKind.ActionRejected, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded, true)]
     [InlineData(CombatEventKind.CastCancelled, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded, true)]
     [InlineData(CombatEventKind.ActionEffect, ErrorCode.RequestNotAccepted, DisplacementAttributionOutcome.ConfirmedLanded, true)]
+    [InlineData(CombatEventKind.ActionRejected, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded, false, 999L)]
+    [InlineData(CombatEventKind.ActionRejected, ErrorCode.None, DisplacementAttributionOutcome.Rejected, false, 1_000L)]
     public void LandingHonorsTheSameFrameResultAndFutureHazards(
-        CombatEventKind? kind, ErrorCode error, DisplacementAttributionOutcome expected, bool unrelatedTarget = false)
+        CombatEventKind? kind, ErrorCode error, DisplacementAttributionOutcome expected, bool unrelatedTarget = false, long observedAtMs = 1_150L)
     {
         var config = new Configuration();
         var coordinator = new MechanicsActuationCoordinator();
@@ -1021,8 +1170,8 @@ public sealed class FacingAndLandingTests
         };
         if (kind is { } eventKind)
         {
-            var evt = new CombatEvent(eventKind, PlayerId, OnslaughtId, 1_150L, 0, 1UL, unrelatedTarget ? BossId + 1 : BossId, error);
-            frame = frame with { Events = new(1_100L, 1_200L, default, new[] { evt }) };
+            var evt = new CombatEvent(eventKind, PlayerId, OnslaughtId, observedAtMs, 0, 1UL, unrelatedTarget ? BossId + 1 : BossId, error);
+            frame = frame with { Events = new(950L, 1_200L, default, new[] { evt }) };
         }
         var landing = new Vector2(0f, 9f);
         coordinator.ConfirmUnscheduledMovement(in attempt, 1L, Vector2.Zero, landing, false);

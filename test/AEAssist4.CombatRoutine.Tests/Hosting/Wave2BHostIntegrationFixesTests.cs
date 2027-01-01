@@ -696,6 +696,44 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
         Assert.Single(routine.Snapshot.Attempts);
     }
 
+    [Theory]
+    [InlineData(1_257f, 2_430f, 1_257L, 2_430L)]
+    [InlineData(0f, 2_500f, 0L, 2_500L)]
+    [InlineData(float.NaN, float.PositiveInfinity, null, null)]
+    [InlineData(-1f, 0f, null, null)]
+    public void FrameConsumersReceiveCurrentGcdTimingWithoutTargetSelector(
+        float remaining, float duration, long? expectedRemaining, long? expectedDuration)
+    {
+        var world = new SimulatedCombatWorld();
+        SetupInDuty(world, inCombat: true, started: true, pos: Vector3.Zero);
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name switch
+        {
+            nameof(IMemApiAction.GetRemainingGCDMs) => remaining,
+            nameof(IMemApiAction.GetGCDDurationMs) => duration,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var auras = CombatRoutineServiceStubs.Aura();
+        var consumer = new CapturingFrameConsumer();
+        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
+            world, config, CombatRoutineServiceStubs.PluginInterface(), new EncounterTimelineLoader(), null,
+            new WorldProbe(config, actions, auras), frameConsumers: [consumer]);
+        var hotkeys = new CombatRoutineHotkeys(
+            new RotationUiService(),
+            new BindingDispatcher(service, new RotationUiService()),
+            DispatchProxyStub.Create<ICombatHotkeyInput>((method, _) => DispatchProxyStub.Default(method.ReturnType)),
+            new HotkeyCapture());
+
+        service.ProcessFrame(hotkeys, new TimelineInterpreter(), new BindingDispatcher(service, new RotationUiService()));
+        Assert.Equal(1, consumer.FrameCalls);
+        Assert.Equal(expectedRemaining, consumer.Remaining);
+        Assert.Equal(expectedDuration, consumer.Duration);
+    }
+
     [Fact]
     public void TimelineDowntimeForecastMergesBeforeFrameConsumersAndWorldHintsEvaluate()
     {
@@ -987,8 +1025,17 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
         public long? ObservedNextDowntimeInMs { get; private set; }
         public int UnavailableCalls { get; private set; }
 
-        public void OnCombatFrame(in CombatFrame frame, bool isCombatPaused, bool isCombatStopped) =>
+        public int FrameCalls { get; private set; }
+        public long? Remaining { get; private set; }
+        public long? Duration { get; private set; }
+
+        public void OnCombatFrame(in CombatFrame frame, bool isCombatPaused, bool isCombatStopped)
+        {
+            FrameCalls++;
+            Remaining = frame.ExecutionWindow.GcdRemainingMs;
+            Duration = frame.ExecutionWindow.GcdDurationMs;
             ObservedNextDowntimeInMs = frame.WorldHints.NextDowntimeInMs;
+        }
 
         public void OnFrameUnavailable() => UnavailableCalls++;
     }

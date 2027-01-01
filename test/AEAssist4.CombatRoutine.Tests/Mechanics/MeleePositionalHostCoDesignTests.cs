@@ -213,9 +213,10 @@ public sealed class MeleePositionalHostCoDesignTests
     }
 
     [Theory]
-    [InlineData(2_000, true)]
-    [InlineData(1_000, false)]
-    public void CastFacingIsUsedOnlyWhenLockedThroughImpact(int castRemainingMs, bool atRear)
+    [InlineData(0f, MathF.PI, false)]
+    [InlineData(MathF.PI, 0f, true)]
+    [InlineData(MathF.PI, MathF.PI / 2, true)]
+    public void CastDirectionCannotOverrideObservedBodyFacing(float body, float direction, bool atRear)
     {
         var config = CreateEnabledConfig();
         var channel = new MeleePositionalPlanChannel();
@@ -228,22 +229,56 @@ public sealed class MeleePositionalHostCoDesignTests
         channel.Publish(MeleePositionalPlan.FromSingleSide(BossId, JobActionPositional.Rear,
             etaMs: 1_300, missedPotency: 50, publishedAtMs: 10_000));
 
-        var frame = MakeSamFrame(10_000, new Vector3(0, 0, 4), 0f, gcdRemainingMs: 1_300, remainingWeaveCapacity: 1);
+        var frame = MakeSamFrame(10_000, new Vector3(0, 0, 4), body, gcdRemainingMs: 1_300, remainingWeaveCapacity: 1);
         var boss = frame.Entities.Span[0] with
         {
             IsCasting = true,
             CastActionId = 99999,
-            CastRemainingMs = castRemainingMs,
-            CastRotation = MathF.PI
+            CastRemainingMs = 2_000,
+            CastRotation = direction
         };
         frame = frame with { Entities = new[] { boss } };
         coord.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
 
         var output = hints.LatestOutput.WorldHints.MeleePositional;
         Assert.True(output.IsAvailable);
-        Assert.Equal(atRear ? MathF.PI : 0f, coord.LastCombatValueField.TargetFacingRad, precision: 4);
+        Assert.Equal(body, coord.LastCombatValueField.TargetFacingRad, precision: 4);
         Assert.False(output.IsActivelyMovingToPositional);
         Assert.Equal(!atRear, output.TrueNorthActiveOrCommitted);
+    }
+
+    [Theory]
+    [InlineData(2_000, 0.17f)]
+    [InlineData(500, 0f)]
+    public void SustainedBodyTurnDuringCastOnlyProjectsThroughCastCompletion(int remaining, float projected)
+    {
+        var config = CreateEnabledConfig();
+        var channel = new MeleePositionalPlanChannel();
+        var hints = new MechanicsWorldHintsChannel();
+        var clock = new ZeroClock();
+        using var host = new EncounterHost(config, computeClock: clock);
+        using var dispatcher = new MechanicsSolveDispatcher(config, clock);
+        using var coord = new MechanicsCoordinator(config, host, new AutoHazardSensor(new PositionalTestGeometry()),
+            dispatcher, hints, new MechanicsUnplannedHitTracker(), actions: new StubActionApi(), positionalPlanChannel: channel);
+        void Tick(int now, float body)
+        {
+            channel.Publish(MeleePositionalPlan.FromSingleSide(BossId, JobActionPositional.Rear,
+                etaMs: 1_300, missedPotency: 50, publishedAtMs: now));
+            var frame = MakeSamFrame(now, new Vector3(0, 0, -4), body, gcdRemainingMs: 1_300, remainingWeaveCapacity: 1);
+            var boss = frame.Entities.Span[0] with
+            {
+                IsCasting = true, CastActionId = 99999, CastRemainingMs = remaining + (10_300 - now),
+                CastRotation = MathF.PI
+            };
+            frame = frame with { Entities = new[] { boss } };
+            coord.OnCombatFrame(in frame, false, false);
+        }
+
+        Tick(10_000, 0f);
+        Tick(10_100, 0.17f);
+        Assert.Equal(0f, coord.LastCombatValueField.TargetFacingRad, precision: 4);
+        Tick(10_300, 0.17f);
+        Assert.Equal(projected, coord.LastCombatValueField.TargetFacingRad, precision: 4);
     }
 
     [Theory]

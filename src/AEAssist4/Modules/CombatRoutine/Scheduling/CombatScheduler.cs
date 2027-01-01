@@ -62,6 +62,7 @@ public sealed class CombatScheduler
     private MobilityScheduleRequest? _pendingMobility;
     private uint _inFlightMobilityActionId;
     private AttemptId _inFlightMobilityAttemptId;
+    private AttemptId _jobMovementAttemptId;
     private long _inFlightMobilityLockUntilMs = long.MinValue;
     private long _epoch = 1;
     // 本次执行所属的 Update 序号（由唯一框架派发入口分配）：同毫秒的两次 Update 也互不共享提交配额。
@@ -636,6 +637,7 @@ public sealed class CombatScheduler
         _pendingMobility = null;
         _inFlightMobilityActionId = 0u;
         _inFlightMobilityAttemptId = default;
+        _jobMovementAttemptId = default;
         _inFlightMobilityLockUntilMs = long.MinValue;
     }
 
@@ -690,6 +692,7 @@ public sealed class CombatScheduler
         _pendingMobility = null;
         _inFlightMobilityActionId = 0u;
         _inFlightMobilityAttemptId = default;
+        _jobMovementAttemptId = default;
         _inFlightMobilityLockUntilMs = long.MinValue;
         if (!_entered || rotation == null) return;
         // Stop 只投 Exit，不投 OnReset。Exit 的 fault 不阻塞 stop（registry 已记 Warning）。
@@ -3246,8 +3249,7 @@ public sealed class CombatScheduler
             && MovementActionCatalog.TryGet(frozen.ActualId, out _)
             && host.TrackSubmittedMovement(in frame, in attempt, frozen.Target.Value))
         {
-            _inFlightMobilityAttemptId = id;
-            _pendingMobility = null;
+            _jobMovementAttemptId = id;
         }
         // 受理后冻结：仅在 host.Request 成功且 attempt 已写入账本之后，才建立排队硬读条待发/冻结；
         // 未获选、仅 Outlook 预告、请求拒绝都不经过这里。瞬发 GCD 受理则清掉旧待发，避免残留。
@@ -3455,6 +3457,11 @@ public sealed class CombatScheduler
             }
             _mobilitySource?.NotifyMobilityAttemptTerminal(attempt.Id, state, _settleAtMs);
         }
+        else if (_jobMovementAttemptId != default && attempt.Id == _jobMovementAttemptId)
+        {
+            _jobMovementAttemptId = default;
+            _mobilitySource?.NotifyMobilityAttemptTerminal(attempt.Id, state, _settleAtMs);
+        }
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)
         {
@@ -3542,6 +3549,7 @@ public sealed class CombatScheduler
             _pendingMobility = null;
             _inFlightMobilityActionId = 0u;
             _inFlightMobilityAttemptId = default;
+            _jobMovementAttemptId = default;
             _inFlightMobilityLockUntilMs = long.MinValue;
             _plan.ClearOpenerDedup();
             _mitigation?.Reset();

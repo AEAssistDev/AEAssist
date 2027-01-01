@@ -1165,7 +1165,7 @@ public sealed partial class CombatObjectiveBuilder
             var execWindow = frame.ExecutionWindow;
             var facingForecast = directionalParryActive || isTargetOmni || bossMotionTransient
                 ? default
-                : PredictPositionalFacing(in posTarget, in execWindow);
+                : PredictPositionalFacing(in posTarget, in execWindow, nowMs);
             var feasibility = MeleePositionalFeasibilityEvaluator.Evaluate(
                 in domain,
                 activeHazards,
@@ -1234,7 +1234,7 @@ public sealed partial class CombatObjectiveBuilder
             var impactFacing = feasibility.HorizonNextPosStepIndex is >= 0 and <= 2
                 ? facingForecast.At(feasibility.HorizonPositionalEtaMs, stabilizedFacing)
                 : stabilizedFacing;
-            var impactTarget = impactFacing == stabilizedFacing ? posTarget : posTarget with { FacingRadians = impactFacing };
+            var impactTarget = impactFacing == rawTargetFacing ? posTarget : posTarget with { FacingRadians = impactFacing };
             var playerCurrentSide = JobActionPositional.EvaluatePlayerSector(frame.Player, in impactTarget);
             var evalPrimarySide = positionalPlan.Primary.HasPositional
                 ? CombatValueField.PositionalSideFromByte(positionalPlan.Primary.RequiredSide)

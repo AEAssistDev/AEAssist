@@ -4,12 +4,12 @@ using AEAssist4.Jobs;
 
 namespace AEAssist4.Mechanics;
 
-/// <summary>Cast-locked facing for near-term positional impacts.</summary>
-public readonly record struct MeleeFacingForecast(float CastFacingRadians, int ValidForMs)
+/// <summary>Observed body facing during a cast for near-term positional impacts.</summary>
+public readonly record struct MeleeFacingForecast(float BodyFacingRadians, int ValidForMs)
 {
     public float At(int etaMs, float observed) =>
-        etaMs > 0 && etaMs <= ValidForMs && float.IsFinite(CastFacingRadians)
-            ? CastFacingRadians
+        ValidForMs > 0 && etaMs >= 0 && etaMs <= ValidForMs && float.IsFinite(BodyFacingRadians)
+            ? BodyFacingRadians
             : observed;
 }
 

@@ -165,6 +165,47 @@ public sealed class HostSchedForecastAuditTests
             Assert.Empty(snapshot.Attempts);
     }
 
+    [Fact]
+    public void JobDashPreservesScheduledMobilityAndForwardsItsOwnTerminal()
+    {
+        const uint dashId = 7386u;
+        var future = new MobilityScheduleRequest(dashId, MobilityTier.Tier1Conditional,
+            MobilityUsageFlags.ReEngage, MobilityExecutionPolicy.Aggressive,
+            EarliestMs: 900L, PonrMs: 1_000L, DeadlineMs: 2_000L, TargetObjectId: EnemyId);
+        var source = new FakeMobilitySource(future);
+        var scheduler = new CombatScheduler(
+            new CombatRoutineSettings(),
+            aoeActions: null,
+            onMechanicActionSubmitted: source.OnMechanicSubmitted);
+        var host = new SimpleExecutionHost();
+        var catalog = new ActionCatalog([
+            new ActionCatalogEntry(new ActionCatalogKey($"action-{dashId}"), ContractActionKind.Ogcd, dashId, ActionTargetCompatibility.Hostile, false)
+        ]);
+        var rotation = new StubRotation(catalog);
+
+        Assert.True(scheduler.RequestUtility(Intent(dashId)).Succeeded);
+        WithFrame(frame =>
+        {
+            var combatFrame = frame with
+            {
+                Header = new CombatFrameHeader(100, frame.Header.TerritoryId, 1UL),
+                CurrentTarget = new(EnemyId),
+                Entities = new[] { MakeEnemyEntity() },
+                EntityIndex = default
+            };
+            scheduler.ExecuteFrame(combatFrame, State(100), host, rotation, true, false);
+        }, [], 100);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(attempt.Id, host.Tracked);
+        Assert.Equal(future, scheduler.PendingScheduledMobility);
+        Assert.Empty(source.Confirmed);
+        scheduler.Stop(rotation, scheduler.LastFrame with { Header = new CombatFrameHeader(150, scheduler.LastFrame.Header.TerritoryId, 1UL) });
+        var terminal = Assert.Single(source.Terminals);
+        Assert.Equal(attempt.Id, terminal.Attempt);
+        Assert.Equal(ActionAttemptState.Cancelled, terminal.State);
+    }
+
     // 4.1.5（调度挂钩）：已提交的离散位移尝试进入 Rejected/TimedOut/Cancelled 时回调 NotifyMobilityAttemptTerminal 并清除去重锁。
     [Theory]
     [InlineData(ActionAttemptState.Confirmed)]
@@ -601,6 +642,13 @@ public sealed class HostSchedForecastAuditTests
 
     private sealed class SimpleExecutionHost : IActionExecutionHost
     {
+        public AttemptId? Tracked { get; private set; }
+        bool IActionExecutionHost.TrackSubmittedMovement(in CombatFrame frame, in ActionAttempt attempt, in ResolvedActionTarget target)
+        {
+            Tracked = attempt.Id;
+            return true;
+        }
+
         public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) =>
             new(ContractErrorCode.None, uint.Parse(intent.ActionKey.Value.AsSpan(7)), ResolvedActionTarget.ForObjectId(EnemyId));
         public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ContractErrorCode.None;

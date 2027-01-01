@@ -313,6 +313,7 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             expectation = new DisplacementExpectation
             {
                 Attempt = attempt,
+                SubmittedAtMs = nowMs,
                 Session = _pendingMobilitySession,
                 Generation = _pendingMobilityGeneration,
                 ActualId = actionId,
@@ -324,13 +325,24 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
                 IsBlink = _pendingMobilityIsBlink
             };
         }
-        AcceptMovement(actionId, nowMs, attempt, expectation);
+        ClearMobilityBridgeFlags();
+        _lastConfirmedMobilityActionId = actionId;
+        _lastConfirmedMobilityAtMs = nowMs;
+        _lastConfirmedMobilityAttempt = attempt;
+        _hasLastConfirmedMobilityAttempt = true;
+        if (expectation is not { } actual)
+        {
+            _displacement.Reset();
+            return;
+        }
+        TrackDisplacement(in actual);
     }
 
     internal void ConfirmUnscheduledMovement(in ActionAttempt attempt, long session, Vector2 origin, Vector2 landing, bool isBlink)
-        => AcceptMovement(attempt.ActualId, attempt.SubmittedAtMs, attempt.Id, new DisplacementExpectation
+        => TrackDisplacement(new DisplacementExpectation
         {
             Attempt = attempt.Id,
+            SubmittedAtMs = attempt.SubmittedAtMs,
             Session = session,
             Generation = _mobilityGeneration,
             ActualId = attempt.ActualId,
@@ -343,21 +355,10 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             IsBlink = isBlink
         });
 
-    private void AcceptMovement(uint actionId, long nowMs, AttemptId attempt, DisplacementExpectation? expectation)
+    private void TrackDisplacement(in DisplacementExpectation expectation)
     {
-        ClearMobilityBridgeFlags();
-        _lastConfirmedMobilityActionId = actionId;
-        _lastConfirmedMobilityAtMs = nowMs;
-        _lastConfirmedMobilityAttempt = attempt;
-        _hasLastConfirmedMobilityAttempt = true;
-        if (expectation is not { } actual)
-        {
-            _displacement.Reset();
-            return;
-        }
-
-        _displacement.Begin(in actual);
-        _displacement.ObserveReceipt(attempt, nowMs);
+        _displacement.Begin(in expectation);
+        _displacement.ObserveReceipt(expectation.Attempt, expectation.SubmittedAtMs);
     }
 
     // The planner samples before scheduler settlement. A same-frame rejection must veto the landing.
@@ -370,7 +371,7 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
         foreach (ref readonly var evt in frame.Events.Events.Span)
         {
             if (evt.ActorObjectId != frame.Player.ObjectId || evt.ActionId != expected.ActualId
-                || evt.ObservedAtMs < _lastConfirmedMobilityAtMs)
+                || evt.ObservedAtMs < expected.SubmittedAtMs)
                 continue;
 
             // A self-centered action can report its first hit as the effect target.
@@ -389,10 +390,7 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
         }
     }
 
-    /// <summary>
-    /// 当调度器把在途离散位移尝试结算为 Rejected/TimedOut/Cancelled 时回调，
-    /// 清理对应的位移归属预期以及仍匹配的确认/挂起去重锁。
-    /// </summary>
+    /// <summary>Only the matching attempt can release a scheduled mobility lock.</summary>
     public void NotifyMobilityAttemptTerminal(AttemptId attempt, ActionAttemptState state, long nowMs)
     {
         if (state == ActionAttemptState.Confirmed)
@@ -404,12 +402,6 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
         if (state is not (ActionAttemptState.Rejected or ActionAttemptState.TimedOut or ActionAttemptState.Cancelled))
             return;
 
-        var matchedAttempt = _hasLastConfirmedMobilityAttempt && _lastConfirmedMobilityAttempt == attempt;
-        var matchedActive = _displacement.HasExpectation && _displacement.ActiveExpectation.Attempt == attempt;
-        var matchedActionId = matchedActive
-            ? _displacement.ActiveExpectation.ActualId
-            : (matchedAttempt ? _lastConfirmedMobilityActionId : 0u);
-
         _ = state switch
         {
             ActionAttemptState.Rejected => _displacement.ObserveRejected(attempt),
@@ -418,20 +410,12 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             _ => DisplacementAttributionOutcome.None
         };
 
-        if (matchedAttempt || (matchedActionId != 0u && _lastConfirmedMobilityActionId == matchedActionId))
+        if (_hasLastConfirmedMobilityAttempt && _lastConfirmedMobilityAttempt == attempt)
         {
             _lastConfirmedMobilityActionId = 0u;
             _lastConfirmedMobilityAtMs = long.MinValue;
             _lastConfirmedMobilityAttempt = default;
             _hasLastConfirmedMobilityAttempt = false;
-        }
-
-        if (matchedActionId != 0u && _pendingMobilityActionId == matchedActionId)
-        {
-            _hasPendingMobility = false;
-            _pendingMobilityRequest = default;
-            _pendingMobilityHasExpectation = false;
-            _pendingMobilityActionId = 0u;
         }
     }
 

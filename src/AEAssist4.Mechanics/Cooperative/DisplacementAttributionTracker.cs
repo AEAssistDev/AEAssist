@@ -58,6 +58,7 @@ public readonly struct DisplacementExpectation
 {
     /// <summary>触发本次位移的尝试 id。</summary>
     public AttemptId Attempt { get; init; }
+    public long SubmittedAtMs { get; init; }
     /// <summary>宿主会话标识（换代会话时变化）。</summary>
     public long Session { get; init; }
     /// <summary>求解代次（换代会清除预期）。</summary>
