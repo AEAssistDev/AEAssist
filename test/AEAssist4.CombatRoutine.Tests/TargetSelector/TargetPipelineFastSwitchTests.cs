@@ -611,7 +611,7 @@ public sealed class TargetPipelineFastSwitchTests
 
         var actions = CombatRoutineServiceStubs.Action();
         var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),
@@ -803,7 +803,7 @@ public sealed class TargetPipelineFastSwitchTests
 
         var throwingPre = new ThrowingPreTargetConsumer();
         var healthyPost = new RecordingPostTargetConsumer(_ => { });
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),
@@ -886,7 +886,7 @@ public sealed class TargetPipelineFastSwitchTests
 
         var actions = CombatRoutineServiceStubs.Action();
         var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),
@@ -1000,7 +1000,7 @@ public sealed class TargetPipelineFastSwitchTests
 
         var actions = CombatRoutineServiceStubs.Action();
         var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),

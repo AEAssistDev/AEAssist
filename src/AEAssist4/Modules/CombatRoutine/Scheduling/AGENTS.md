@@ -4,7 +4,7 @@
 
 ## 顶层类型
 
-- 帧入口与服务：`CombatRoutineFrameCoordinator`（`IFrameworkUpdate` 优先级 5，首帧 `ReloadAll()`）、`CombatRoutineService`（4 `partial`：`.cs`/`Execution.cs`/`Telemetry.cs`/`Timeline.cs`）、`CombatRoutineIpcProvider`、`UpdateRequestBudget`（`FrameworkUpdateScope` 共享配额与 P5/P10→P11 发布槽）、`TimelineSessionCoordinator`、`DutyEntryPrewarmService`、`CombatJitPrewarmer`。
+- 帧入口与服务：`CombatRoutineFrameCoordinator`（`IFrameworkUpdate` 优先级 5，首帧 `ReloadAll()`）、`CombatRoutineService`（动作 `CombatActionServices`、帧 `CombatFrameInputs`、通道 `CombatCollaborationHub`、读条 `CombatCastTracker`、遥测 `CombatRoutineTelemetry`、IPC `CombatIpcFacade`）、`CombatRoutineIpcProvider`、`UpdateRequestBudget`（`FrameworkUpdateScope` 共享配额与 P5/P10→P11 发布槽）、`TimelineSessionCoordinator`、`DutyEntryPrewarmService`、`CombatJitPrewarmer`。
 - 核心调度：`CombatScheduler`、`FrameView`、`PullWindowTracker`（开怪窗口）、`TargetOutlineController`、`FrameRangeCheckCache`、`CombatRangeFeedback`、`IPreTargetFrameConsumer`、`PlanCoordinator` / `ActivePlan`（`PlanStateMachine.cs`）、`PriorityRequestFacade` / `PriorityRequestQueue`、`ResolverDirectory` / `ResolverLaneRunner` / `ResolverCandidateGate` / `ResolverGcdRejectionGuard`。
 - 执行与门控：`IActionExecutionHost` / `IManualActionExecutionHost` / `IExactActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`、`ExecutionWindowGates`（含 `CastSubmissionGate`）、`CombatActionToggleGate`、`FacingGateEvaluator`、`ManualActionQueue` / `HotbarPressSequence`（插队容量 4，GCD 每 `140ms` 续播）。
 - 减伤、职能与安全守卫：`DamageMarkerTracker`、`IncomingDamageForecastTracker`、`IncomingDamageMitigation`、`DefensiveMitigationTable`、`PartyCooldownTracker`、`LivingDeadGuard`、`RaiseInvulnGuard`、`DsrSanctityKnockback`、`GlobalTrueNorthPlanner`（2 层/45s EDF）。
