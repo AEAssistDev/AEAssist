@@ -115,14 +115,16 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 
 ## 3. 宿主解析与三层惰性加载
 
-`src/AEAssist4/Modules/ContentPacks/`（命名空间 `AEAssist4.ContentPacks`，目录名不入命名空间）：
+`src/AEAssist4.ContentPacks/` 提供零 Dalamud 依赖的 Pack v2 模型、路径、解析与校验。宿主、DutyDataGen、CombatReplay、Studio 和 Timeline.Validator 引用同一程序集。宿主的 `src/AEAssist4/Modules/ContentPacks/` 处理定位、安装、授权、来源选择和界面。两处共用 `AEAssist4.ContentPacks` 命名空间。
+
+发布工具使用 `ContentPackValidator.ValidateForDistribution`，要求预报和对应副本轴在同一来源、同一副本内且 `encounterId` 相符。阶段列表为空时仍检查该绑定。宿主加载单独提供预报的受管包时保留原有解析行为。职业轴 JSON 的根节点必须是对象。
 
 | 文件/类型 | 职责 |
 |---|---|
 | `ContentPackRoots` | 唯一根别名 `bundle` → `BundleRoot`（包根）；提供 `IndexRoot`/`GlobalRoot`/`DutiesRoot`/`OverworldRegistryPath` 物理路径辅助；`FromRepository(repoRoot)` → `data/packs/_official` |
 | `ContentPackModels` | 10 角色常量 `ContentPackRoles`、条目 `ContentPackEntry`、折叠文件 `ContentPackFile(Path, Sha256, PhaseIds?)`、三层描述符 `ContentPackDutyIndexDescriptor` / `ContentPackBucketDescriptor` / `ContentPackJobShardDescriptor`、`ContentPackValidationMode`（`Full`/`IndexOnly`）与 `ContentPackResolutionKind`（仅 `Pack`/`NotFound`） |
 | `ContentPackPathPolicy` | 路径前缀策略（`static` 限 `global/`，仅官方包允许 `global/overworld/overworld.json`；`overworldScript` 仅官方包允许且限 `global/overworld/scripts/<entryKey>`；其余角色限 `duties/<dutyKey>/`；拒绝 `index/`、`pack.json`、`shards/`、`timeline/`）、词法与符号链接边界检查、三分支哈希辅助与保留 `packId` 校验 |
-| `ContentPackValidator` | 与工具侧同口径校验 L0/L1/L2：`Full`（默认）校验整树与全量磁盘文件哈希；`IndexOnly` 仅校验 L0 `pack.json` 词法边界与静态表声明，0 个 L1/L2 读盘 |
+| `ContentPackValidator` | 宿主与工具共用 L0/L1/L2 校验：`Full`（默认）校验整树与全量磁盘文件哈希；`IndexOnly` 仅校验 L0 `pack.json` 词法边界与静态表声明，0 个 L1/L2 读盘 |
 | `ContentPackResolver` | 三层惰性解析器与观测计数器：`DeclaredDutyIndexCount`/`LoadedDutyIndexCount`、`DeclaredBucketCount`/`LoadedBucketCount`、`DeclaredJobShardCount`/`LoadedJobShardCount` 及汇总 `DeclaredShardCount`/`LoadedShardCount`；查询时按需验证并加载命中 L1/L2，同时复核磁盘路径与 SHA-256；整包原子、多来源 `ambiguous-sources`、`removed_*` 恒 `NotFound("overworld-removed")`、错误角色/非官方野外键恒 `NotFound("overworld-legacy-only")` |
 | `ContentPackLocator` | 运行期以 `IndexOnly` 缓存 `pack.json`；`TryCreate(packPath)` / `TryCreate(primary, secondary)` 接受包目录、`Packs` 根、运行时根或 `global/`/`duties/`/`index/` 任意子目录（按 `pack.json` 存在判定）；`TryResolvePackRootFromPack`（及兼容别名 `TryResolveDutiesRootFromPack`）核验 static `duties/manifest` + `duties/metadata` 同根有效并返回 `<packRoot>` |
 | `ContentPackLifecycleModels` / `ContentPackLifecycleService` | 受管包安装/更新/卸载原子替换与回滚、按 64 位 `ContentId` 显式角色授权（`schemaVersion=2`，绑定 `packId + version + SHA256(pack.json) + roles[]`，`jobAxisScripts` 与 `jobAxis` 独立授权）、本地稿（含显式 `RebaseLocalDraft` 与 `DeleteLocalDraft`）、会话级临时回放覆写 |
@@ -130,6 +132,12 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | `ContentPackArchiveExtractor` | ZIP 安全解压器（条目 ≤8192、单文件 ≤16 MB、总 ≤256 MB、逐条目路径校验、拒绝符号链接 `0xA000` 与大小写重名、验证 Pack v2 `aeassist4-content-pack-v2` 根 `pack.json`） |
 | `ContentPackRemoteModels` / `IContentPackInstallService` / `ContentPackInstallService` | 本地 `.zip`/目录导入与 HTTPS-only 远程 `aeassist4-pack-index-v1` 索引/归档安装更新器（首跳与重定向 SSRF 防护、流式 SHA-256、独立 `sources.json` 追踪、有界 2s 关闭排空） |
 | `UI/ContentPacksViewModel` / `UI/ContentPacksPanel` | 内容包管理纯逻辑视图模型与浮岛面板（嵌入 `系统与数据 → 内容包` / `SystemDataModule.TabContentPacks`） |
+
+`ContentPackInstallService` 同时识别 `pack-index.json` 与 [亲信仓库清单](contracts/trust-repository-v1.md)。`TrustRepositoryManifestAdapter` 保留 v1 解析和流程语义。下载、重定向、请求鉴权与受限解压复用 `RepositoryTransport`、`ContentPackArchiveExtractor`。`RepositorySourceArbiter` 按自定义目录、已授权内容包、已启用亲信仓库、官方包的顺序解析流程与脚本，脚本键限定到副本。
+
+同一已配置索引的刷新和更新检查共用进行中的请求。移除仓库不卸载已安装的包，仍可通过已记录的索引检查更新。只有匹配原索引地址与来源标识的仓库行能更新、管理授权和卸载。搜索隐藏包时一并关闭它的授权面板，来源核对仍使用全部安装记录。
+
+旧配置中若普通索引和亲信仓库共用地址，内容包页优先显示普通索引，移除它后再显示亲信仓库。副本流程页始终只操作亲信仓库。新配置拒绝重复地址。
 
 ### 3.1 `ContentPackResolver` 惰性加载契约与核心 API
 
@@ -171,7 +179,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 `ContentPackLifecycleService(packsRoot, officialPackDirectory?)` 与 `ContentPackInstallService` 目录布局 `<packsRoot>/<packId>/{pack.json,index/,global/,duties/}`、`local/<draftId>/`、`authorizations.json`、`source-selections.json`、`sources.json`、`.staging/`、`.backups/`、`.trash/`、`.downloads/`：
 
 - **安装/更新/卸载**：本地 `.zip`/目录导入前由 `ContentPackArchiveExtractor` 安全解压并核验 `aeassist4-content-pack-v2` 根 `pack.json`（失败时先释放流再清理目标目录）；安装前在 `.staging/` 跑 `ContentPackValidationMode.Full` 全树验证（L0→L1→L2→叶文件），原子替换并支持失败回滚；卸载保留 `local/` 本地稿（状态降为 `Disabled`）；`_official` 只读拒绝安装/卸载。
-- **远程安装与更新（`ContentPackInstallService`）**：支持 `aeassist4-pack-index-v1` 远程索引与 HTTPS-only 归档下载（手动重定向最多 5 跳；首跳与重定向均拒绝 HTTP 降级、`localhost`/回环/私网/链路本地/ULA/IPv4-mapped IPv6，流式 SHA-256 与 `sourceId`/`pack.json` 校验，独立 `sources.json` 追踪 ETag 与 `LastCheckedUtc`，不改写包内 `pack.json`；关闭时 2s 有界排空）。
+- **远程安装与更新（`ContentPackInstallService`）**：支持 `aeassist4-pack-index-v1` 远程索引与 HTTPS-only 归档下载（手动重定向最多 5 跳；首跳与重定向均拒绝 HTTP 降级、`localhost`/回环/私网/链路本地/ULA/IPv4-mapped IPv6，流式校验 SHA-256，并核对索引与归档的包名和版本）。更新按仓库 URL 和 `sourceId` 匹配已安装来源，拒绝同一索引内重复标识。独立 `sources.json` 追踪 ETag 与 `LastCheckedUtc`，仅在有对应索引缓存时使用条件请求。关闭时最多等待 2 秒。
 - **显式角色授权**：`AuthorizePack(packId, roles, characterContentId)` 绑定 `characterContentId + packId + version + SHA256(pack.json) + roles[]`（`authorizations.json` `schemaVersion=2`，登出或损坏 fail-closed）；Pack v2 中 `jobAxis.files[]` 的折叠阶段 C# 脚本须额外显式授权 `ContentPackAuthorizationScopes.JobAxisScripts`（`jobAxisScripts`），与 `jobAxis` JSON 数据授权相互独立；`overworldScript` 仅限官方包 `_official`，不作为第三方授权项。因 L0 `pack.json` 是 Merkle 根，包内任意文件或索引变动均自动使旧授权失效。
 - **本地稿、显式 Rebase 与临时回放覆写**：`SaveLocalDraft(basePackId, draftId, "bundle", relativePath, content)` 仅接受基包已索引的 `global/...` 或 `duties/...` 路径（拒绝 `index/`、`pack.json`、`global/overworld/`），基包变化拒绝保存且不静默 rebase；支持显式 `RebaseLocalDraft`（校验目标文件存在并清空该稿在所有角色上的旧授权）与 `DeleteLocalDraft`；`SetTemporaryReplayOverride` 仅存实例内存与 `%TEMP%`，`Dispose` 清理。
 - **浮岛管理界面（`系统与数据 → 内容包`）**：`SystemDataModule.TabContentPacks = 2` 内嵌 `ContentPacksPanel`（纯逻辑 `ContentPacksViewModel` 驱动），支持已安装包/本地稿/冲突与生效来源三子页签、官方只读置顶且不触发 L1/L2 全量读盘、登出禁用授权开关、脚本角色警示与 `jobAxisScripts` 独立提示、显式冲突来源选择（`source-selections.json`）与临时回放覆写横幅；机制避险与副本流程页提供快捷跳转入口。
