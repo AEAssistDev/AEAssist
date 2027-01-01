@@ -6,7 +6,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine;
 
-// A live cast profile must follow the effective encounter script, even without an active job timeline.
+// 让纯脚本机制预报跟随当前生效的副本脚本，即使未启用职业时间轴也能按实测读条生效。
 internal sealed class ScriptForecastSource(IContentPackRuntime runtime, FrameworkDispatcher? dispatcher) : IDisposable
 {
     private readonly ManagedBackgroundWorkHost _work = new(nameof(ScriptForecastSource));

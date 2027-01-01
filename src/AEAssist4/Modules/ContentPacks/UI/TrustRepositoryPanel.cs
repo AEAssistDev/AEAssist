@@ -1,5 +1,6 @@
-using AEAssist4.ContentPacks;
-using AEAssist4.ContentPacks.UI;
+using AEAssist4.DutyFlow;
+using AEAssist4.Framework;
+using AEAssist4.Framework.Services;
 using AEAssist4.DutyFlow.Repository;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
@@ -9,10 +10,14 @@ using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
-namespace AEAssist4.DutyFlow;
+namespace AEAssist4.ContentPacks.UI;
 
-// DutyFlowModule 的第三方配置仓库页签：管理 GitHub/Gitee/直链 trust-repo.json 源、按需探查、安装/更新/启停/卸载并热重载。
-internal sealed partial class DutyFlowModule
+// Trust-specific package controls shared by both repository tabs.
+internal sealed class TrustRepositoryPanel(
+    DutyFlowRepositoryService? repositoryService,
+    IClock clock,
+    RuntimePathLayout? pathLayout,
+    IContentPackInstallService? installer)
 {
     private Card _repoToolbarCard = null!;
     private Card _repoAddCard = null!;
@@ -33,7 +38,7 @@ internal sealed partial class DutyFlowModule
     private readonly List<DutyFlowRepositoryPackage> _filteredRepoPackages = [];
     private readonly List<DutyFlowInstalledPackageInfo> _sortedInstalledPackages = [];
 
-    private void InitializeRepositoryTabCards()
+    internal void InitializeRepositoryTabCards()
     {
         _repoToolbarCard = new Card { Id = "dutyflow_repo_toolbar_card", ContentsAction = DrawRepoToolbarCardContent };
         _repoAddCard = new Card { Id = "dutyflow_repo_add_card", ContentsAction = DrawRepoAddCardContent };
@@ -41,9 +46,9 @@ internal sealed partial class DutyFlowModule
         _repoSourcesCard = new Card { Id = "dutyflow_repo_sources_card", ContentsAction = DrawRepoSourcesCardContent };
     }
 
-    private void DrawRepositoriesTabContent()
+    internal void DrawRepositoriesTabContent()
     {
-        if (_repositoryService is null)
+        if (repositoryService is null)
         {
             UiBanner.Warning(App.Loc("dutyflow.repo_service_unavailable")); // 第三方配置仓库服务当前不可用。
             return;
@@ -52,7 +57,7 @@ internal sealed partial class DutyFlowModule
         if (!_repoInitialProbeTriggered)
         {
             _repoInitialProbeTriggered = true;
-            _repositoryService.ProbeAllSources();
+            repositoryService.ProbeAllSources();
         }
 
         EnsureOfficialFlowKeysLoaded();
@@ -65,7 +70,7 @@ internal sealed partial class DutyFlowModule
 
     private void DrawRepoToolbarCardContent()
     {
-        var repoService = _repositoryService!;
+        var repoService = repositoryService!;
         var accent = UiColors.Accent();
 
         RepositoryUiPrimitives.DrawSectionHeader(App.Loc("dutyflow.tab_repositories")); // 配置仓库
@@ -91,7 +96,6 @@ internal sealed partial class DutyFlowModule
 
     private void DrawRepoAddCardContent()
     {
-        var repoService = _repositoryService!;
         var accent = UiColors.Accent();
 
         RepositoryUiPrimitives.DrawSectionHeader(SettingSearch.Label("dutyflow.repo_add_title")); // 添加第三方配置仓库
@@ -108,7 +112,8 @@ internal sealed partial class DutyFlowModule
         UiLayout.Spacer();
         if (IslandButton.Draw("##df-repo-add-btn", App.Loc("dutyflow.repo_add_btn"), IslandButtonKind.Primary, accent)) // 添加并探查
         {
-            if (repoService.AddSource(_repoUrlInput, _repoLabelInput, out var error))
+            var added = TryAddTrustSource(_repoUrlInput, _repoLabelInput, out var error);
+            if (added)
             {
                 _repoUrlInput = string.Empty;
                 _repoLabelInput = string.Empty;
@@ -127,12 +132,54 @@ internal sealed partial class DutyFlowModule
         }
     }
 
-    private void DrawRepoInstalledCardContent()
+    private bool TryAddTrustSource(string input, string label, out string? error)
     {
-        var repoService = _repositoryService!;
+        if (!DutyFlowRepositoryUrlResolver.TryParse(input, out var location, out error))
+            return false;
+
+        if (installer?.RepositorySources.Any(s =>
+            string.Equals(s.Url, location!.NormalizedInputUrl, StringComparison.OrdinalIgnoreCase)) == true)
+        {
+            error = App.Loc("content_packs.feedback_repo_exists");
+            return false;
+        }
+
+        return repositoryService!.AddSource(input, label, out error);
+    }
+
+    internal void DrawInstalled(string query)
+    {
+        if (repositoryService?.Snapshot.InstalledByPackageId.Count is not > 0)
+            return;
+
+        EnsureOfficialFlowKeysLoaded();
+        UiLayout.Divider();
+        DrawInstalledPackages(query);
+    }
+
+    internal bool DrawSource(string url, string query)
+    {
+        if (repositoryService is null)
+            return false;
+
+        EnsureOfficialFlowKeysLoaded();
+        var snapshot = repositoryService.Snapshot;
+        foreach (var source in snapshot.Sources)
+        {
+            if (string.Equals(source.Url, url, StringComparison.OrdinalIgnoreCase))
+                return DrawRepoSourceSection(source, snapshot, query);
+        }
+
+        return false;
+    }
+
+    private void DrawRepoInstalledCardContent() => DrawInstalledPackages(_repoPackageSearch.Trim());
+
+    private void DrawInstalledPackages(string query)
+    {
+        var repoService = repositoryService!;
         var snapshot = repoService.Snapshot;
         var accent = UiColors.Accent();
-        var query = _repoPackageSearch.Trim();
 
         RepositoryUiPrimitives.DrawSectionHeader(
             SettingSearch.Label("dutyflow.repo_installed_card"), // 已安装的配置包
@@ -214,7 +261,7 @@ internal sealed partial class DutyFlowModule
                         $"inst:{pkg.PackageId}",
                         App.Loc("dutyflow.repo_uninstall"), // 卸载
                         App.Loc("dutyflow.repo_uninstall_confirm"), // 确认卸载
-                        _clock.ElapsedMs))
+                        clock.ElapsedMs))
                 {
                     repoService.UninstallPackage(pkg.PackageId);
                 }
@@ -224,7 +271,7 @@ internal sealed partial class DutyFlowModule
 
     private void DrawRepoSourcesCardContent()
     {
-        var repoService = _repositoryService!;
+        var repoService = repositoryService!;
         var snapshot = repoService.Snapshot;
 
         RepositoryUiPrimitives.DrawSectionHeader(App.Loc("dutyflow.repo_sources_card")); // 仓库源列表
@@ -250,10 +297,15 @@ internal sealed partial class DutyFlowModule
     private bool DrawRepoSourceSection(DutyFlowSourceSnapshot source, DutyFlowRepositorySnapshot snapshot, string query)
     {
         var displayTitle = RepositoryDisplayNameResolver.Resolve(source.Label, source.Manifest?.Name, source.Url);
+        var sourceMatches = query.Length == 0
+            || displayTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || source.Manifest?.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            || source.Url.Contains(query, StringComparison.OrdinalIgnoreCase);
         IReadOnlyList<DutyFlowRepositoryPackage>? packagesToDraw = null;
         if (source.Manifest is { Packages: { } allPackages })
         {
-            if (query.Length > 0)
+            if (!sourceMatches)
             {
                 _filteredRepoPackages.Clear();
                 for (var i = 0; i < allPackages.Count; i++)
@@ -271,17 +323,12 @@ internal sealed partial class DutyFlowModule
                 packagesToDraw = allPackages;
             }
         }
-        else if (query.Length > 0)
+        else if (!sourceMatches)
         {
-            if (!displayTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && !source.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && !source.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
         }
 
-        var repoService = _repositoryService!;
+        var repoService = repositoryService!;
         var accent = UiColors.Accent();
 
         using var scope = ImRaii.PushId(source.Url);
@@ -295,7 +342,9 @@ internal sealed partial class DutyFlowModule
 
             UiLayout.Spacer();
             if (IslandButton.Draw("##df-src-refresh", App.Loc("dutyflow.repo_refresh"), IslandButtonKind.Bordered, accent, enabled: source.State != DutyFlowSourceProbeState.Probing)) // 刷新
+            {
                 repoService.ProbeSource(source.Url);
+            }
 
             if (source.Auth is { } auth)
             {
@@ -328,7 +377,7 @@ internal sealed partial class DutyFlowModule
                     source.Url,
                     App.Loc("dutyflow.repo_remove"), // 移除
                     App.Loc("dutyflow.repo_remove_confirm"), // 确认移除
-                    _clock.ElapsedMs))
+                    clock.ElapsedMs))
             {
                 repoService.RemoveSource(source.Url);
             }
@@ -375,7 +424,7 @@ internal sealed partial class DutyFlowModule
         IReadOnlyList<DutyFlowRepositoryPackage> packages,
         DutyFlowRepositorySnapshot snapshot)
     {
-        var repoService = _repositoryService!;
+        var repoService = repositoryService!;
         var accent = UiColors.Accent();
 
         using var table = ImRaii.Table("##DfRepoPackagesTable", 5, RepositoryUiPrimitives.PackageTableFlags);
@@ -426,17 +475,23 @@ internal sealed partial class DutyFlowModule
             var op = snapshot.OperationsByPackageId.TryGetValue(pkg.PackageId, out var opStatus) ? opStatus : null;
             var hasScript = pkg.ContainsScripts || (installed?.ContainsScripts ?? false);
             var overridesOfficial = installed is not null ? OverridesOfficialFlow(installed) : OverridesOfficialDutyList(pkg.Duties);
-            DrawRepoPackageStatusCell(compatible, installed, pkg.Version, op, hasScript, overridesOfficial);
+            var canManage = RepositorySourceArbiter.CanManageTrust(installed, sourceUrl);
+            if (canManage)
+                DrawRepoPackageStatusCell(compatible, installed, pkg.Version, op, hasScript, overridesOfficial);
+            else
+                UiText.Disabled(App.Loc("content_packs.installed_elsewhere"));
 
             ImGui.TableNextColumn();
             var busy = IsPackageOperationBusy(op);
             var actionLabel = installed is null
                 ? App.Loc("dutyflow.repo_download") // 下载
                 : App.Loc("dutyflow.repo_update"); // 更新
-            if (IslandButton.Draw($"##df-dl-{pkg.PackageId}", actionLabel, IslandButtonKind.Primary, accent, enabled: !busy && compatible))
+            if (IslandButton.Draw($"##df-dl-{pkg.PackageId}", actionLabel, IslandButtonKind.Primary, accent, enabled: !busy && compatible && canManage))
+            {
                 repoService.InstallOrUpdatePackage(sourceUrl, pkg.PackageId);
+            }
 
-            if (installed is not null)
+            if (canManage && installed is not null)
             {
                 UiLayout.SameLine();
                 if (IslandSwitch.Draw($"##df-src-enable-{pkg.PackageId}", installed.DisplayName, installed.Enabled, accent, enabled: !busy))
@@ -450,7 +505,7 @@ internal sealed partial class DutyFlowModule
                             $"src:{sourceUrl}:{pkg.PackageId}",
                             App.Loc("dutyflow.repo_uninstall"), // 卸载
                             App.Loc("dutyflow.repo_uninstall_confirm"), // 确认卸载
-                            _clock.ElapsedMs))
+                            clock.ElapsedMs))
                     {
                         repoService.UninstallPackage(pkg.PackageId);
                     }
@@ -587,7 +642,7 @@ internal sealed partial class DutyFlowModule
             return;
 
         _officialFlowKeysLoaded = true;
-        if (!ContentPackLocator.TryCreate(_pathLayout?.OfficialPackDirectory, secondaryPath: null, out var resolver)
+        if (!ContentPackLocator.TryCreate(pathLayout?.OfficialPackDirectory, secondaryPath: null, out var resolver)
             || resolver.IsEmpty)
         {
             return;

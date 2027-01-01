@@ -6,7 +6,7 @@ using AEAssist4.DutyDataGen.Bmr;
 
 namespace AEAssist4.DutyDataGen.ContentPacks;
 
-// Derive phase annotations and live cast classifications from existing pack evidence.
+// 从现有内容包证据（副本时间轴与脚本）派生阶段注解与实时读条分类预报。
 internal static class ForecastDerivationCommand
 {
     private sealed record Output(string Path, string Json, int Actions, int Windows, bool HasAxis, bool Changed);

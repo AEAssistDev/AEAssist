@@ -140,6 +140,12 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 | `ContentPackRemoteModels` / `IContentPackInstallService` / `ContentPackInstallService` | 本地 `.zip`/目录导入与 HTTPS-only 远程 `aeassist4-pack-index-v1` 索引/归档安装更新器（首跳与重定向 SSRF 防护、流式 SHA-256、独立 `sources.json` 追踪、有界 2s 关闭排空） |
 | `UI/ContentPacksViewModel` / `UI/ContentPacksPanel` | 内容包管理纯逻辑视图模型与浮岛面板（嵌入 `系统与数据 → 内容包` / `SystemDataModule.TabContentPacks`） |
 
+`ContentPackInstallService` 同时识别 `pack-index.json` 与 [亲信仓库清单](contracts/trust-repository-v1.md)。`TrustRepositoryManifestAdapter` 保留 v1 解析和流程语义。下载、重定向、请求鉴权与受限解压复用 `RepositoryTransport`、`ContentPackArchiveExtractor`。`RepositorySourceArbiter` 按自定义目录、已授权内容包、已启用亲信仓库、官方包的顺序解析流程与脚本，脚本键限定到副本。
+
+同一已配置索引的刷新和更新检查共用进行中的请求。移除仓库不卸载已安装的包，仍可通过已记录的索引检查更新。只有匹配原索引地址与来源标识的仓库行能更新、管理授权和卸载。搜索隐藏包时一并关闭它的授权面板，来源核对仍使用全部安装记录。
+
+旧配置中若普通索引和亲信仓库共用地址，内容包页优先显示普通索引，移除它后再显示亲信仓库。副本流程页始终只操作亲信仓库。新配置拒绝重复地址。
+
 ### 3.1 `ContentPackResolver` 惰性加载契约与核心 API
 
 在运行期 `IndexOnly` 模式下：
@@ -180,7 +186,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 `ContentPackLifecycleService(packsRoot, officialPackDirectory?)` 与 `ContentPackInstallService` 目录布局 `<packsRoot>/<packId>/{pack.json,index/,global/,duties/}`、`local/<draftId>/`、`authorizations.json`、`source-selections.json`、`sources.json`、`.staging/`、`.backups/`、`.trash/`、`.downloads/`：
 
 - **安装/更新/卸载**：本地 `.zip`/目录导入前由 `ContentPackArchiveExtractor` 安全解压并核验 `aeassist4-content-pack-v2` 根 `pack.json`（失败时先释放流再清理目标目录）；安装前在 `.staging/` 跑 `ContentPackValidationMode.Full` 全树验证（L0→L1→L2→叶文件），原子替换并支持失败回滚；卸载保留 `local/` 本地稿（状态降为 `Disabled`）；`_official` 只读拒绝安装/卸载。
-- **远程安装与更新（`ContentPackInstallService`）**：支持 `aeassist4-pack-index-v1` 远程索引与 HTTPS-only 归档下载（手动重定向最多 5 跳；首跳与重定向均拒绝 HTTP 降级、`localhost`/回环/私网/链路本地/ULA/IPv4-mapped IPv6，流式 SHA-256 与 `sourceId`/`pack.json` 校验，独立 `sources.json` 追踪 ETag 与 `LastCheckedUtc`，不改写包内 `pack.json`；关闭时 2s 有界排空）。
+- **远程安装与更新（`ContentPackInstallService`）**：支持 `aeassist4-pack-index-v1` 远程索引与 HTTPS-only 归档下载（手动重定向最多 5 跳；首跳与重定向均拒绝 HTTP 降级、`localhost`/回环/私网/链路本地/ULA/IPv4-mapped IPv6，流式校验 SHA-256，并核对索引与归档的包名和版本）。更新按仓库 URL 和 `sourceId` 匹配已安装来源，拒绝同一索引内重复标识。独立 `sources.json` 追踪 ETag 与 `LastCheckedUtc`，仅在有对应索引缓存时使用条件请求。关闭时最多等待 2 秒。
 - **显式角色授权**：`AuthorizePack(packId, roles, characterContentId)` 绑定 `characterContentId + packId + version + SHA256(pack.json) + roles[]`（`authorizations.json` `schemaVersion=2`，登出或损坏 fail-closed）；Pack v2 中 `jobAxis.files[]` 的折叠阶段 C# 脚本须额外显式授权 `ContentPackAuthorizationScopes.JobAxisScripts`（`jobAxisScripts`），与 `jobAxis` JSON 数据授权相互独立；`overworldScript` 仅限官方包 `_official`，不作为第三方授权项。因 L0 `pack.json` 是 Merkle 根，包内任意文件或索引变动均自动使旧授权失效。
 - **本地稿、显式 Rebase 与临时回放覆写**：`SaveLocalDraft(basePackId, draftId, "bundle", relativePath, content)` 仅接受基包已索引的 `global/...` 或 `duties/...` 路径（拒绝 `index/`、`pack.json`、`global/overworld/`），基包变化拒绝保存且不静默 rebase；支持显式 `RebaseLocalDraft`（校验目标文件存在并清空该稿在所有角色上的旧授权）与 `DeleteLocalDraft`；`SetTemporaryReplayOverride` 仅存实例内存与 `%TEMP%`，`Dispose` 清理。
 - **浮岛管理界面（`系统与数据 → 内容包`）**：`SystemDataModule.TabContentPacks = 2` 内嵌 `ContentPacksPanel`（纯逻辑 `ContentPacksViewModel` 驱动），支持已安装包/本地稿/冲突与生效来源三子页签、官方只读置顶且不触发 L1/L2 全量读盘、登出禁用授权开关、脚本角色警示与 `jobAxisScripts` 独立提示、显式冲突来源选择（`source-selections.json`）与临时回放覆写横幅；机制避险与副本流程页提供快捷跳转入口。

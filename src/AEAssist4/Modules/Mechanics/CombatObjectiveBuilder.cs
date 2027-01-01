@@ -1152,7 +1152,8 @@ public sealed partial class CombatObjectiveBuilder
                 posTarget.IsCasting == true,
                 nowMs);
             var stabilizedFacing = StabilizeTargetFacing(posTargetId, rawTargetFacing, posTarget.IsCasting == true, nowMs);
-            var positionalPlan = ResolveMeleePositionalPlan(in frame, posTargetId, _positionalPlanChannel, _positionalChannel, out var hasTrueNorthBuff);
+            var positionalPlan = ResolveMeleePositionalPlan(in frame, posTargetId, _positionalPlanChannel, _positionalChannel,
+                out var hasTrueNorthBuff, out var hasImpactTime);
 
             var mergedFutureCount = TacticalPlannerRuntime.CollectFutureHazards(
                 sink.FutureHazards,
@@ -1161,6 +1162,10 @@ public sealed partial class CombatObjectiveBuilder
                 _mergedFutureHazardsScratch);
             var mergedFutureHazards = _mergedFutureHazardsScratch.AsSpan(0, mergedFutureCount);
 
+            var execWindow = frame.ExecutionWindow;
+            var facingForecast = directionalParryActive || isTargetOmni || bossMotionTransient
+                ? default
+                : PredictPositionalFacing(in posTarget, in execWindow, nowMs);
             var feasibility = MeleePositionalFeasibilityEvaluator.Evaluate(
                 in domain,
                 activeHazards,
@@ -1178,7 +1183,8 @@ public sealed partial class CombatObjectiveBuilder
                 isTargetOmni,
                 in positionalPlan,
                 _preferredCornerSign,
-                in traversalState);
+                in traversalState,
+                facingForecast);
             var nextCornerSign = feasibility.BestCornerSign;
             if (nextCornerSign != 0)
             {
@@ -1208,7 +1214,6 @@ public sealed partial class CombatObjectiveBuilder
 
             ReadTrueNorthRuntime(in frame, _actions, out var tnCharges, out var tnNextRechargeMs);
             var recentlyUsedTrueNorth = IsRecentActiveTrueNorth(in frame);
-            var execWindow = frame.ExecutionWindow;
             var gcdRemMs = (int)Math.Max(0L, execWindow.GcdRemainingMs ?? 0L);
             var weaveWindowMs = (int)Math.Clamp(JobActionPositional.ComputeTrueNorthWeaveWindowMs(in execWindow), 0L, int.MaxValue);
             var estimatedRttMs = (int)Math.Clamp(MathF.Round(settings.NetworkLatencyCapMs), 0f, 300f);
@@ -1226,14 +1231,18 @@ public sealed partial class CombatObjectiveBuilder
                 nextDowntimeInMs = dtForecast.DowntimeAtMs - combatElapsedMs;
             }
 
-            var playerCurrentSide = JobActionPositional.EvaluatePlayerSector(frame.Player, in posTarget);
+            var impactFacing = feasibility.HorizonNextPosStepIndex is >= 0 and <= 2
+                ? facingForecast.At(feasibility.HorizonPositionalEtaMs, stabilizedFacing)
+                : stabilizedFacing;
+            var impactTarget = impactFacing == rawTargetFacing ? posTarget : posTarget with { FacingRadians = impactFacing };
+            var playerCurrentSide = JobActionPositional.EvaluatePlayerSector(frame.Player, in impactTarget);
             var evalPrimarySide = positionalPlan.Primary.HasPositional
                 ? CombatValueField.PositionalSideFromByte(positionalPlan.Primary.RequiredSide)
                 : PositionalSide.Any;
             var sectorProbeField = CombatValueField.CreateMelee(
                 effectiveCombatValue.TargetPositionXZ,
                 effectiveCombatValue.TargetHitboxRadiusYalms,
-                stabilizedFacing,
+                impactFacing,
                 evalPrimarySide,
                 meleeReachYalms: effectiveCombatValue.MeleeReachYalms,
                 targetIsOmnidirectional: isTargetOmni || feasibility.IsTrulyOmnidirectional);
@@ -1247,7 +1256,7 @@ public sealed partial class CombatObjectiveBuilder
                     && posTarget.IsBoss != true
                     && posTarget.IsDummy != true);
 
-            var autoTrueNorthActive = _configuration.CombatRoutine.IsAutoTrueNorthActive(frame.Encounter);
+            var autoTrueNorthActive = hasImpactTime && _configuration.CombatRoutine.IsAutoTrueNorthActive(frame.Encounter);
             var coordInput = new PositionalCoordinatorInput
             {
                 NowMs = nowMs,
@@ -1264,7 +1273,7 @@ public sealed partial class CombatObjectiveBuilder
                 IsCasting = effectiveIsCasting,
                 IsMovementCancellingChannelActive = isMovementCancellingChannelActive,
                 MovementOrFacingLocked = movementSuppressedNow || facingPreLockActive || sink.ForbiddenDirectionsActive || holdPolicyMode == TimelineTurretHoldMode.PreferStay,
-                CanMechanicsSteerPositional = canMechanicsSteerPositional,
+                CanMechanicsSteerPositional = canMechanicsSteerPositional && hasImpactTime,
                 TargetInAttackRing = targetInAttackRing,
                 IsNonBossDungeonTrash = isNonBossDungeonTrash,
                 BossMotionTransient = bossMotionTransient,
@@ -1334,7 +1343,7 @@ public sealed partial class CombatObjectiveBuilder
 
             var fieldDesiredSide = directionalParryActive
                 ? PositionalSide.Rear
-                : (meleePositionalFeedback.IsWallOrGeometricallyOmni
+                : (meleePositionalFeedback.IsWallOrGeometricallyOmni || positionalState == PositionalExecutionState.AcceptMiss
                     ? PositionalSide.Any
                     : CombatValueField.PositionalSideFromByte(meleePositionalFeedback.EffectiveDesiredSide));
             var fieldTrueNorthSuppressed = !directionalParryActive && meleePositionalFeedback.TrueNorthActiveOrCommitted;
@@ -1353,12 +1362,12 @@ public sealed partial class CombatObjectiveBuilder
                     : (mergedFutureCount == 0 ? 6.0f : 4.2f));
             var maxPositionalCostCap = hasActiveMechanicOrConstraint ? 1.2f : float.PositiveInfinity;
             calmPositionalTargetSide = fieldDesiredSide != PositionalSide.Any ? fieldDesiredSide : fieldSecondarySide;
-            calmPositionalTargetFacing = stabilizedFacing;
+            calmPositionalTargetFacing = impactFacing;
 
             var updatedField = CombatValueField.CreateMelee(
                 effectiveCombatValue.TargetPositionXZ,
                 effectiveCombatValue.TargetHitboxRadiusYalms,
-                stabilizedFacing,
+                impactFacing,
                 fieldDesiredSide,
                 trueNorthAvailableWeight: hasTrueNorthBuff ? 1.0f : 0f,
                 meleeReachYalms: effectiveCombatValue.MeleeReachYalms,
@@ -1393,7 +1402,7 @@ public sealed partial class CombatObjectiveBuilder
             {
                 defaultCombatGoal = GoalSpec.CreatePositionalSector(
                     effectiveCombatValue.TargetPositionXZ,
-                    stabilizedFacing,
+                    impactFacing,
                     defaultCombatGoal.MinRangeYalms,
                     defaultCombatGoal.MaxRangeYalms,
                     fieldDesiredSide,
