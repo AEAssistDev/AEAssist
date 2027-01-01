@@ -14,7 +14,7 @@ public sealed class RadarGuideBuilderTests
         Player = new PlayerSnapshot { ObjectId = 1, PositionYalms = new Vector3(3, 0, 5) },
         Entities = new EntitySnapshot[]
         {
-            new() { ObjectId = 2, Category = CombatEntityCategory.Hostile, IsBoss = true, PositionYalms = new Vector3(2, 0, 7) },
+            new() { ObjectId = 2, Category = CombatEntityCategory.Hostile, IsBoss = true, IsTargetable = true, PositionYalms = new Vector3(2, 0, 7) },
             new() { ObjectId = 3, Category = CombatEntityCategory.Friendly, PositionYalms = new Vector3(4, 0, 6) }
         },
         Party = new PartyMemberSnapshot[]
