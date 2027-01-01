@@ -43,7 +43,7 @@ public static class ContentPackValidator
 
     /// <summary>Validate a self-contained release, including references normally resolved across installed packs.</summary>
     public static ContentPackValidationResult ValidateForDistribution(string packDirectory, ContentPackRoots roots) =>
-        ValidateCore(packDirectory, roots, null, ContentPackValidationMode.Full, null, requireForecastAxis: true);
+        ValidateCore(packDirectory, roots, null, ContentPackValidationMode.Full, null, forDistribution: true);
 
     internal static ContentPackValidationResult ValidateCore(
         string packDirectory,
@@ -51,7 +51,7 @@ public static class ContentPackValidator
         string? expectedSourceId,
         ContentPackValidationMode mode,
         HashSet<string>? preloadedOverworldKeys,
-        bool requireForecastAxis = false)
+        bool forDistribution = false)
     {
         var verifyFiles = mode == ContentPackValidationMode.Full;
         var issues = new List<ContentPackValidationIssue>();
@@ -103,6 +103,8 @@ public static class ContentPackValidator
                 PackIssue("SCHEMA_UNSUPPORTED", $"schema must be '{ExpectedSchema}', got '{schema ?? "<missing>"}'.");
             if (schemaVersion != ExpectedSchemaVersion)
                 PackIssue("SCHEMA_UNSUPPORTED", $"schemaVersion must be {ExpectedSchemaVersion}, got '{schemaVersion?.ToString() ?? "<missing>"}'.");
+            if (forDistribution && (rootElement.TryGetProperty("entries", out _) || rootElement.TryGetProperty("shards", out _)))
+                PackIssue("LEGACY_MANIFEST_FIELD", "Pack v2 does not allow top-level 'entries' or 'shards'.");
             if (!ContentPackPathPolicy.IsValidPackId(packId, out var packIdReason))
                 PackIssue("PACK_ID_INVALID", packIdReason ?? "packId is invalid.");
             if (origin is not ("official" or "managed" or "local"))
@@ -284,7 +286,7 @@ public static class ContentPackValidator
             }
 
             ValidateCrossEntryRules(entries, issues, packId, checkFlowClosure: verifyFiles);
-            if (requireForecastAxis)
+            if (forDistribution)
                 ValidateForecastAxes(entries, issues, packId);
             if (verifyFiles)
                 ValidateOverworldParity(effectiveRoots, entries, issues, packId, isOfficialPack);
@@ -1635,16 +1637,30 @@ public static class ContentPackValidator
         }
     }
 
+    private static readonly IEqualityComparer<ContentPackEntry> EncounterIdentity =
+        EqualityComparer<ContentPackEntry>.Create(
+            static (a, b) => ReferenceEquals(a, b) || a is not null && b is not null
+                && StringComparer.OrdinalIgnoreCase.Equals(a.SourceId, b.SourceId)
+                && StringComparer.OrdinalIgnoreCase.Equals(a.DutyKey, b.DutyKey)
+                && StringComparer.OrdinalIgnoreCase.Equals(a.EncounterId ?? a.Variant, b.EncounterId ?? b.Variant),
+            static e => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(e.SourceId),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(e.DutyKey),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(e.EncounterId ?? e.Variant)));
+
+    /// <summary>Use TryGetValue with a forecast to resolve its axis within the same source and duty.</summary>
+    public static HashSet<ContentPackEntry> IndexEncounterAxes(IEnumerable<ContentPackEntry> entries) =>
+        entries.Where(e => e.Role == ContentPackRoles.EncounterAxis).ToHashSet(EncounterIdentity);
+
     private static void ValidateForecastAxes(
         List<ContentPackEntry> entries, List<ContentPackValidationIssue> issues, string? packId)
     {
-        var axes = entries.Where(e => e.Role == ContentPackRoles.EncounterAxis)
-            .Select(e => (e.SourceId, e.DutyKey, e.EncounterId)).ToHashSet();
+        var axes = IndexEncounterAxes(entries);
         foreach (var forecast in entries)
         {
             if (forecast.Role != ContentPackRoles.Forecast)
                 continue;
-            if (!axes.Contains((forecast.SourceId, forecast.DutyKey, forecast.EncounterId)))
+            if (!axes.Contains(forecast))
                 issues.Add(new ContentPackValidationIssue("CROSS_REFERENCE",
                     $"forecast references encounterId '{forecast.EncounterId}' with no encounterAxis in this duty.",
                     null, forecast.DutyKey, forecast.Role, forecast.Variant, forecast.Path, packId));

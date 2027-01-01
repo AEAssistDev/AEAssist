@@ -1,6 +1,6 @@
 # AEAssist4.ContentPacks
 
-独立 `net10.0` 纯库。宿主、DutyDataGen、CombatReplay、Studio 与 Timeline.Validator 共享 Pack v2 模型、路径与校验。仅引用 Contracts 与编译期分析器。
+独立 `net10.0` 纯库。宿主、DutyDataGen、CombatReplay、Studio 与 Timeline.Validator 共享 Pack v2 模型、路径与校验。仅引用编译期分析器，不依赖宿主或 Contracts。
 
 ## 顶层类型
 

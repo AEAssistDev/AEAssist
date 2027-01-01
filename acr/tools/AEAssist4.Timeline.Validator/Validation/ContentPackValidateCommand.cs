@@ -55,6 +55,7 @@ internal static class ContentPackValidateCommand
             {
                 "PACK_NOT_FOUND" => "PACK-MANIFEST-MISSING",
                 "PACK_INVALID_JSON" => "PACK-MANIFEST-JSON",
+                "LEGACY_MANIFEST_FIELD" => "PACK-SCHEMA",
                 "SHARD_HASH_MISMATCH" when issue.Role == ContentPackRoles.JobAxis => "PACK-SHARD-HASH",
                 "SHARD_HASH_MISMATCH" when issue.DutyKey is not null => "PACK-INDEX-HASH",
                 "SHARD_HASH_MISMATCH" => "PACK-BUCKET-HASH",
@@ -419,13 +420,11 @@ internal static class ContentPackValidateCommand
     private static void ValidateForecasts(List<PackEntry> entries, PackRoots roots, bool runL1, bool runL2, bool runL3, List<ValidationFinding> findings)
     {
         var forecasts = entries.Where(e => e.Role == "forecast").ToList();
-        var encounters = entries.Where(e => e.Role == "encounterAxis")
-            .GroupBy(e => e.EncounterId ?? e.Variant, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var encounters = ContentPackValidator.IndexEncounterAxes(entries);
         foreach (var forecast in forecasts)
         {
             var encounterId = forecast.EncounterId ?? forecast.Variant;
-            if (!encounters.TryGetValue(encounterId, out var encounter))
+            if (!encounters.TryGetValue(forecast, out var encounter))
             {
                 findings.Add(PackFinding(ValidationLevel.L3, "PACK-FORECAST-INDEX", $"{forecast.IdentityLabel}: no encounterAxis entry for encounterId '{encounterId}'.", forecast.Path));
                 continue;
@@ -502,7 +501,7 @@ internal static class ContentPackValidateCommand
 
                 if (runL2)
                 {
-                    var bindIssues = EncounterForecastDocument.Bind(annotation, encounter.DutyKey, encounterId, actualHash, schedule, strategyId: null, out _);
+                    var bindIssues = EncounterForecastDocument.Bind(annotation, encounter.DutyKey, encounter.EncounterId ?? encounter.Variant, actualHash, schedule, strategyId: null, out _);
                     foreach (var issue in bindIssues)
                         findings.Add(new ValidationFinding(ValidationLevel.L2, issue.IsError ? ValidationSeverity.Error : ValidationSeverity.Warning, "PACK-" + issue.Code, $"{forecast.IdentityLabel}: {issue.Message}", forecastPath));
                 }
