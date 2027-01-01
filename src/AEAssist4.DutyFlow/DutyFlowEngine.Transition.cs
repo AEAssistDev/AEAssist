@@ -696,7 +696,8 @@ public sealed partial class DutyFlowEngine
 
     private static bool IsVerticalLiftTransition(DutyFlowNode node) =>
         node.InteractableKind == DutyInteractableKind.Lift
-        || (node.ExpectedDestination is { } dest
+        || ((node.Kind == DutyFlowNodeKind.Interactable || node.DataId != 0u)
+            && node.ExpectedDestination is { } dest
             && MathF.Abs(dest.Y - node.Position.Y) >= CrossFloorDeltaYalms
             && HorizontalDistanceSquared(node.Position.ToVector3(), dest.ToVector3()) <= 16f);
 }

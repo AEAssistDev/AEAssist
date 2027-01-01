@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ```powershell
 .\build-release.bat     # Release 快速增量：单图并行编宿主+ACR 并 staging Packs/_official（可加 host/acr；full 为全量含打包）
-.\publish-release.bat   # 常规发布（y+1,z=0）：预检→构建→提交 version.json/Tag 推送→gh release（-DryRun 预演）
+.\publish-release.bat   # 常规发布（y+1,z=0）：默认预检并推 Tag 触发 GitHub Actions 云端构建发版（-Local 本地打包，-DryRun 预演）
 .\publish-small.bat     # 小版本发布（仅 z+1）；-Bump major 见 publish-release.bat
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
