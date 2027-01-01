@@ -827,6 +827,24 @@ public sealed class FacingAndLandingTests
         Assert.False(other.ReanchorAllowed);
     }
 
+    [Theory]
+    [InlineData(1_199L, DisplacementAttributionOutcome.ReceiptBeforeLanding, DisplacementAttributionOutcome.ConfirmedLanded)]
+    [InlineData(1_200L, DisplacementAttributionOutcome.Expired, DisplacementAttributionOutcome.Expired)]
+    public void ReceiptsAndLandingsUseAnExclusiveDeadline(
+        long observedAt, DisplacementAttributionOutcome receipt, DisplacementAttributionOutcome landing)
+    {
+        var expectation = Expectation(expiryMs: 1_200L);
+        var waiting = new DisplacementAttributionTracker();
+        waiting.Begin(in expectation);
+        Assert.Equal(receipt, waiting.ObserveReceipt(expectation.Attempt, observedAt));
+
+        var dispatched = new DisplacementAttributionTracker();
+        dispatched.Begin(in expectation);
+        dispatched.ObserveReceipt(expectation.Attempt, 1_000L);
+        Assert.Equal(landing, dispatched.ObservePosition(expectation.ExpectedLandingXZ, observedAt));
+        Assert.Equal(landing == DisplacementAttributionOutcome.ConfirmedLanded, dispatched.ReanchorAllowed);
+    }
+
     [Fact]
     public void UnknownExpectedGeometryDisablesSpecialReanchor()
     {
@@ -929,6 +947,115 @@ public sealed class FacingAndLandingTests
         Assert.Equal(expectedOutcome, coordinator.LastDisplacementOutcome);
         Assert.Equal(0u, coordinator.LastConfirmedMobilityActionId);
         Assert.Equal(long.MinValue, coordinator.LastConfirmedMobilityAtMs);
+    }
+
+    [Theory]
+    [InlineData(7386u, 9.1f, true)]
+    [InlineData(7386u, 9.1f, false)]
+    [InlineData(7515u, -14.9f)]
+    [InlineData(94u, -14.9f)]
+    [InlineData(155u, 9.1f)]
+    [InlineData(2262u, 12.1f)]
+    public void JournaledMovementReanchorsAtObservedPositionOnlyOnce(uint action, float actualZ, bool knockback = false)
+    {
+        var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
+        var channel = new MechanicsWorldHintsChannel();
+        channel.Publish(default, 1_000L);
+        var coordinator = new MechanicsActuationCoordinator();
+        using var encounter = new EncounterHost(config, computeClock: new ZeroComputeClock());
+        var bridge = new TacticalActuationBridge(config, encounter, channel, coordinator);
+        var actions = CombatRoutineServiceStubs.Action();
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
+            new AEAssist4.Simulation.SimulatedCombatWorld(), config, CombatRoutineServiceStubs.PluginInterface(),
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras),
+            worldHintsProvider: new CompositeWorldHintsProvider(channel), mechanicsActuation: coordinator);
+        var frame = MakeFrame(Vector3.Zero, new(0f, 0f, 10f), 1_000L);
+        var attempt = new ActionAttempt(Attempt(10L), PlayerId, new("job.mobility"),
+            ActionKind.Ogcd, action, ActionLane.Ogcd, BossId, 0L, 2_000L, ActionAttemptState.Submitted)
+        {
+            SubmittedAtMs = 1_000L
+        };
+        var target = action == 2262u ? ResolvedActionTarget.ForLocation(new(0f, 0f, 12f)) : ResolvedActionTarget.ForObjectId(BossId);
+        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in frame, in attempt, in target));
+        Assert.True(coordinator.HasDisplacementExpectation);
+        coordinator.NotifyMobilityAttemptTerminal(attempt.Id, ActionAttemptState.Confirmed, 1_050L);
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f));
+        var origin = new PerceptionFrameSnapshot { NowMs = 1_100L, NowSec = 1.1f, Domain = domain };
+        bridge.ObserveDisplacementBeforeSolve(in frame, in origin, default, [], []);
+        Assert.False(bridge.LastDisplacementReanchorAllowed);
+        var landed = new PerceptionFrameSnapshot
+        {
+            NowMs = 1_200L, NowSec = 1.2f, PlayerXZ = new(0f, actualZ), Domain = domain
+        };
+        bridge.ObserveDisplacementBeforeSolve(in frame, in landed, default, [], []);
+        Assert.True(bridge.LastDisplacementReanchorAllowed);
+        Assert.Equal(landed.PlayerXZ, bridge.LastDisplacementReanchorPositionXZ);
+        var next = new CombatObjectiveFrameOutput { HasActiveUnexemptLocalKnockback = knockback };
+        bridge.ObserveDisplacementBeforeSolve(in frame, in landed, in next, [], []);
+        Assert.False(bridge.LastDisplacementReanchorAllowed);
+    }
+
+    [Theory]
+    [InlineData(null, ErrorCode.None, DisplacementAttributionOutcome.UnsafeLanding)]
+    [InlineData(CombatEventKind.ActionRejected, ErrorCode.None, DisplacementAttributionOutcome.Rejected)]
+    [InlineData(CombatEventKind.CastCancelled, ErrorCode.None, DisplacementAttributionOutcome.Cancelled)]
+    [InlineData(CombatEventKind.ActionEffect, ErrorCode.RequestNotAccepted, DisplacementAttributionOutcome.Rejected)]
+    [InlineData(CombatEventKind.RequestAccepted, ErrorCode.RequestNotAccepted, DisplacementAttributionOutcome.Rejected)]
+    [InlineData(CombatEventKind.RequestAccepted, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded)]
+    [InlineData(CombatEventKind.ActionRejected, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded, true)]
+    [InlineData(CombatEventKind.CastCancelled, ErrorCode.None, DisplacementAttributionOutcome.ConfirmedLanded, true)]
+    [InlineData(CombatEventKind.ActionEffect, ErrorCode.RequestNotAccepted, DisplacementAttributionOutcome.ConfirmedLanded, true)]
+    public void LandingHonorsTheSameFrameResultAndFutureHazards(
+        CombatEventKind? kind, ErrorCode error, DisplacementAttributionOutcome expected, bool unrelatedTarget = false)
+    {
+        var config = new Configuration();
+        var coordinator = new MechanicsActuationCoordinator();
+        using var encounter = new EncounterHost(config, computeClock: new ZeroComputeClock());
+        var bridge = new TacticalActuationBridge(config, encounter, new MechanicsWorldHintsChannel(), coordinator);
+        var frame = MakeFrame(new(0f, 0f, 9f), new(0f, 0f, 10f), 1_200L);
+        var attempt = new ActionAttempt(Attempt(10L), PlayerId, new("job.onslaught"),
+            ActionKind.Ogcd, OnslaughtId, ActionLane.Ogcd, BossId, 0L, 2_000L, ActionAttemptState.Submitted)
+        {
+            SubmittedAtMs = 1_000L
+        };
+        if (kind is { } eventKind)
+        {
+            var evt = new CombatEvent(eventKind, PlayerId, OnslaughtId, 1_150L, 0, 1UL, unrelatedTarget ? BossId + 1 : BossId, error);
+            frame = frame with { Events = new(1_100L, 1_200L, default, new[] { evt }) };
+        }
+        var landing = new Vector2(0f, 9f);
+        coordinator.ConfirmUnscheduledMovement(in attempt, 1L, Vector2.Zero, landing, false);
+        var perception = new PerceptionFrameSnapshot
+        {
+            NowMs = 1_200L, NowSec = 1.2f,
+            PlayerXZ = landing, Domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f))
+        };
+        var circle = HazardPrimitive.CreateCircle(landing, 2f, 1.5f, 2f, id: 123u);
+        bridge.ObserveDisplacementBeforeSolve(in frame, in perception, default, [], kind.HasValue ? [] : [circle]);
+        Assert.Equal(expected == DisplacementAttributionOutcome.ConfirmedLanded, bridge.LastDisplacementReanchorAllowed);
+        Assert.False(bridge.HasDisplacementExpectation);
+        Assert.Equal(expected, bridge.LastDisplacementOutcome);
+    }
+
+    [Fact]
+    public void ReanchorDiscardsOldPlansOnlyAtMatchingWalkableLanding()
+    {
+        var guard = new SyncRealtimeGuard();
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var plan = new CommittedTrajectoryPlan { Epoch = 2UL, Generation = 1, IsValid = true };
+        Assert.True(guard.AdoptSyncPlan(plan, 2UL));
+        plan.Generation = 2;
+        Assert.True(guard.StageCandidatePlan(plan, 2UL));
+        Assert.False(guard.TryReanchorAfterDisplacement(new(3f, 0f), Vector2.Zero, in domain, 1f));
+        Assert.False(guard.TryReanchorAfterDisplacement(new(30f, 0f), new(30f, 0f), in domain, 1f));
+        Assert.True(guard.TryGetActivePlan(out var active));
+        Assert.Equal(1, active.Generation);
+        Assert.True(guard.TryReanchorAfterDisplacement(new(3f, 0f), new(3f, 0f), in domain, 1f));
+        Assert.False(guard.TryGetActivePlan(out _));
+        plan.Generation = 1;
+        Assert.True(guard.StageCandidatePlan(plan, 2UL));
     }
 
     // ───────────────────────── 测试辅助 ─────────────────────────

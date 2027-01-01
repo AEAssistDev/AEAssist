@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.Actions;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
@@ -917,7 +918,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                 return ContractErrorCode.ActionUnavailable;
             }
             if (MovementActionCatalog.TryGet(actual, out _)
-                && !IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null, isMechanicAction: true))
+                && !IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null, out _, isMechanicAction: true))
             {
                 return ContractErrorCode.ActionUnavailable;
             }
@@ -1112,7 +1113,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             }
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
                 && !isCustomHotkey
-                && !IsMovementActionSafeByWorldHints(in frame, actual, target, liveTarget))
+                && !IsMovementActionSafeByWorldHints(in frame, actual, target, liveTarget, out _))
             {
                 if (CombatLog.IsActive)
                 {
@@ -1163,13 +1164,33 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         return ContractErrorCode.None;
     }
 
+    bool IActionExecutionHost.TrackSubmittedMovement(
+        in CombatFrame frame,
+        in ActionAttempt attempt,
+        in ResolvedActionTarget target)
+    {
+        if (_mechanicsActuation is not { } coordinator || frame.Player.PositionYalms is not { } origin
+            || !IsMovementActionSafeByWorldHints(in frame, attempt.ActualId, target, null, out var projected)
+            || projected is not { } landing)
+        {
+            return false;
+        }
+
+        coordinator.ConfirmUnscheduledMovement(in attempt, unchecked((long)frame.Header.RuntimeSessionId),
+            new(origin.X, origin.Z), new(landing.X, landing.Z),
+            isBlink: !MovementActionCatalog.RequiresSegmentPathSafety(attempt.ActualId));
+        return true;
+    }
+
     private bool IsMovementActionSafeByWorldHints(
         in CombatFrame frame,
         uint actual,
         ResolvedActionTarget target,
         EntitySnapshot? liveTarget,
+        out Vector3? projectedLanding,
         bool isMechanicAction = false)
     {
+        projectedLanding = null;
         if (frame.Encounter.IsPvp != true
             && frame.WorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing
             && MovementActionCatalog.TryGet(actual, out _))
@@ -1230,6 +1251,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                         if (position is { } resolvedPos)
                         {
                             var dest = trustProvider.ResolveTargetDashDestination(playerPos, resolvedPos, hitbox ?? 0f);
+                            projectedLanding = dest;
                             return trustProvider.IsDashSafe(in frame, playerPos, dest, isBlink, allowOccupiedCircleExit);
                         }
                     }
@@ -1249,6 +1271,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                                 resolvedEnemyPos,
                                 spec.RangeYalms,
                                 frame.Player.FacingRadians ?? 0f);
+                            projectedLanding = dest;
                             return trustProvider.IsDashSafe(in frame, backPlayerPos, dest, isBlink);
                         }
                     }
@@ -1264,6 +1287,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                             facing,
                             spec.RangeYalms,
                             spec.Backwards);
+                        projectedLanding = dest;
                         return trustProvider.IsDashSafe(in frame, fixedPlayerPos, dest, isBlink);
                     }
                     return true;
@@ -1271,6 +1295,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                 case MovementActionKind.ObjectTeleport:
                     if (_source.TryReadOwnedObjectPosition(spec.OwnedObjectDataId, out var objPos))
                     {
+                        projectedLanding = objPos;
                         if (!trustProvider.IsPositionSafe(in frame, objPos))
                             return false;
                         return frame.Player.PositionYalms is not { } objPlayerPos
@@ -1280,9 +1305,10 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
                     return false;
 
                 case MovementActionKind.GroundTeleport:
-                    return target.Kind != ResolvedActionTargetKind.Location
-                        || frame.Player.PositionYalms is not { } groundPlayerPos
-                        || trustProvider.IsDashSafe(in frame, groundPlayerPos, target.Location, isBlink);
+                    if (target.Kind != ResolvedActionTargetKind.Location || frame.Player.PositionYalms is not { } groundPlayerPos)
+                        return true;
+                    projectedLanding = target.Location;
+                    return trustProvider.IsDashSafe(in frame, groundPlayerPos, target.Location, isBlink);
 
                 default:
                     return true;

@@ -3240,6 +3240,15 @@ public sealed class CombatScheduler
         _attempts.Add(attempt, boundaries with { IsHostileTarget = isHostileTarget, IsResolverAttempt = fromResolver });
         // 执行历史记录 Submitted 起点状态。
         _attempts.RecordSubmitted(attempt, state.NowMs);
+        if (_mobilitySource is not null
+            && decision.Source is not (DecisionSource.ScheduledMobility or DecisionSource.HardMobility)
+            && intent.Kind is ActionKind.Gcd or ActionKind.Ogcd
+            && MovementActionCatalog.TryGet(frozen.ActualId, out _)
+            && host.TrackSubmittedMovement(in frame, in attempt, frozen.Target.Value))
+        {
+            _inFlightMobilityAttemptId = id;
+            _pendingMobility = null;
+        }
         // 受理后冻结：仅在 host.Request 成功且 attempt 已写入账本之后，才建立排队硬读条待发/冻结；
         // 未获选、仅 Outlook 预告、请求拒绝都不经过这里。瞬发 GCD 受理则清掉旧待发，避免残留。
         if (intent.Lane == ActionLane.Gcd && queuedHardcastMs > 0L)
@@ -3443,8 +3452,8 @@ public sealed class CombatScheduler
             {
                 _inFlightMobilityActionId = 0u;
                 _inFlightMobilityLockUntilMs = long.MinValue;
-                _mobilitySource?.NotifyMobilityAttemptTerminal(attempt.Id, state, _settleAtMs);
             }
+            _mobilitySource?.NotifyMobilityAttemptTerminal(attempt.Id, state, _settleAtMs);
         }
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)

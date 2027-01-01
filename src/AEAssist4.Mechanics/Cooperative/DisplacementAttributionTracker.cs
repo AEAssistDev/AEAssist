@@ -64,6 +64,8 @@ public readonly struct DisplacementExpectation
     public int Generation { get; init; }
     /// <summary>实际动作 id。</summary>
     public uint ActualId { get; init; }
+    /// <summary>Zero when the displacement has no object target.</summary>
+    public ulong TargetObjectId { get; init; }
     /// <summary>受理时的起点坐标 XZ。</summary>
     public Vector2 OriginXZ { get; init; }
     /// <summary>预期落点/区域中心 XZ。</summary>
@@ -192,7 +194,7 @@ public sealed class DisplacementAttributionTracker
             return _lastOutcome;
         }
 
-        if (nowMs > _expectation.ExpiryMs)
+        if (nowMs >= _expectation.ExpiryMs)
         {
             Clear(DisplacementAttributionOutcome.Expired, nowMs);
             return _lastOutcome;
@@ -231,7 +233,7 @@ public sealed class DisplacementAttributionTracker
             return DisplacementAttributionOutcome.None;
         }
 
-        if (nowMs > _expectation.ExpiryMs)
+        if (nowMs >= _expectation.ExpiryMs)
         {
             Clear(DisplacementAttributionOutcome.Expired, nowMs);
             return _lastOutcome;
@@ -333,6 +335,7 @@ public sealed class DisplacementAttributionTracker
     /// <summary>与击退重叠：清除在途预期，随后坐标变化不得归因为本位移。</summary>
     public DisplacementAttributionOutcome ObserveKnockback(long nowMs)
     {
+        _reanchorAllowed = false;
         if (!_hasExpectation)
             return DisplacementAttributionOutcome.None;
         Clear(DisplacementAttributionOutcome.KnockbackOverlap, nowMs);

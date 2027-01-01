@@ -167,6 +167,7 @@ public sealed class HostSchedForecastAuditTests
 
     // 4.1.5（调度挂钩）：已提交的离散位移尝试进入 Rejected/TimedOut/Cancelled 时回调 NotifyMobilityAttemptTerminal 并清除去重锁。
     [Theory]
+    [InlineData(ActionAttemptState.Confirmed)]
     [InlineData(ActionAttemptState.Rejected)]
     [InlineData(ActionAttemptState.TimedOut)]
     [InlineData(ActionAttemptState.Cancelled)]
@@ -218,9 +219,12 @@ public sealed class HostSchedForecastAuditTests
         else
         {
             var settleMs = terminalState == ActionAttemptState.TimedOut ? 4_000L : 150L;
-            var rejectEvents = terminalState == ActionAttemptState.Rejected
-                ? new[] { new CombatEvent(CombatEventKind.ActionRejected, playerActorId, dashId, 150L, 1, 1UL, ErrorCode: ContractErrorCode.ActionUnavailable) }
-                : [];
+            CombatEvent[] terminalEvents = terminalState switch
+            {
+                ActionAttemptState.Rejected => [new(CombatEventKind.ActionRejected, playerActorId, dashId, 150L, 1, 1UL, ErrorCode: ContractErrorCode.ActionUnavailable)],
+                ActionAttemptState.Confirmed => [new(CombatEventKind.ActionEffect, playerActorId, dashId, 150L, 1, 1UL, EnemyId)],
+                _ => []
+            };
             WithFrame(frame =>
             {
                 var combatFrame = frame with
@@ -231,7 +235,7 @@ public sealed class HostSchedForecastAuditTests
                     EntityIndex = default
                 };
                 scheduler.ExecuteFrame(combatFrame, State(settleMs), host, rotation, true, false);
-            }, rejectEvents, settleMs);
+            }, terminalEvents, settleMs);
         }
 
         var terminal = Assert.Single(source.Terminals);
