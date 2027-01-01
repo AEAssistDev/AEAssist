@@ -50,9 +50,13 @@ internal sealed class DutyLoopMaintenance(IDutyLoopPort? port)
         if (Options.MateriaProvider != next.MateriaProvider) Options.MateriaPhases &= ~Phase;
         Options.DesynthPhases &= next.DesynthPhases;
         Options.RestockPhases &= next.RestockPhases;
+        Options.StoragePhases &= next.StoragePhases;
         // 目标或限制变化后不能将新规则套到已选步骤或在途任务，等下次维护再用新快照。
         var currentRules = Options.ResolvedPhaseSettings();
         var nextRules = next.ResolvedPhaseSettings();
+        if (currentRules?.StoreBelowFreeSlots != nextRules?.StoreBelowFreeSlots ||
+            currentRules?.StorageTargetFreeSlots != nextRules?.StorageTargetFreeSlots)
+            Options.StoragePhases &= ~Phase;
         if (!SameDesynthRules(currentRules, nextRules))
             Options.DesynthPhases &= ~Phase;
         if (currentRules == null || nextRules == null ||
@@ -95,6 +99,7 @@ internal sealed class DutyLoopMaintenance(IDutyLoopPort? port)
             DutyLoopAction.ExtractMateria => (Options.MateriaPhases & Phase) != 0,
             DutyLoopAction.Desynthesize => (Options.DesynthPhases & Phase) != 0,
             DutyLoopAction.Restock => (Options.RestockPhases & Phase) != 0,
+            DutyLoopAction.StoreToFreeSlots => (Options.StoragePhases & Phase) != 0,
             _ => true
         };
     }
@@ -136,9 +141,19 @@ internal sealed class DutyLoopMaintenance(IDutyLoopPort? port)
                 DutyMaintenanceStep.ExtractMateria => DutyLoopAction.ExtractMateria,
                 DutyMaintenanceStep.Desynthesize => DutyLoopAction.Desynthesize,
                 DutyMaintenanceStep.Restock => DutyLoopAction.Restock,
+                DutyMaintenanceStep.StoreToFreeSlots => DutyLoopAction.StoreToFreeSlots,
                 _ => throw new InvalidOperationException("Invalid inventory step.")
             };
             var polling = _pending.HasValue;
+            // 只在提交前读触发值。存入第一批后空格可能已过线，仍须轮询到任务正式结束。
+            if (!polling && action == DutyLoopAction.StoreToFreeSlots)
+            {
+                var rules = Options.ResolvedPhaseSettings();
+                if (rules?.ValidStorageRules() != true) return DutyFlowPortResult.Failed("Invalid storage rules.");
+                if (!port.TryRead(out var bag) || bag.FreeSlots is < 0 or > 140)
+                    return Wait("Waiting for inventory.");
+                if (bag.FreeSlots >= rules.StoreBelowFreeSlots) return DutyFlowPortResult.Succeeded;
+            }
             _pending = action;
             var result = polling ? port.Poll() : port.Start(action, Options.Clone());
             Status = string.IsNullOrEmpty(result.Reason) ? action.ToString() : result.Reason;
