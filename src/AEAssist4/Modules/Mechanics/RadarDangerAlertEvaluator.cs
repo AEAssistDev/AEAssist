@@ -31,6 +31,9 @@ internal static class RadarDangerAlertEvaluator
             ref readonly var item = ref snapshot.Hazards[i];
             if (item.RemainingSec <= 0f || item.Primitive.DangerWeight <= 0f)
                 continue;
+            // 自身携带的点名/分散圆随玩家移动，正确分散时 SDF 依然为负，跳过以免整个读条周期常驻误报。
+            if (item.Primitive.Certainty == HazardCertainty.SelfOwnedDynamic)
+                continue;
 
             // SignedDistanceAt 已处理移动原语与反向安全区，负值即玩家当前站在危险几何内部。
             var sdf = item.Primitive.SignedDistanceAt(snapshot.SelfPosition, snapshot.NowSec);
@@ -78,14 +81,19 @@ internal static class RadarDangerAlertEvaluator
         {
             ref readonly var kb = ref snapshot.Knockbacks[i];
             if (kb.ImmunityState == KnockbackImmunityState.ImmuneCovered
+                || kb.RemainingSec <= 0f
                 || !float.IsFinite(kb.RemainingSec)
                 || kb.RemainingSec > MaxKnockbackWarningRemainingSec)
             {
                 continue;
             }
 
-            if (kb.LandingSafety is KnockbackLandingSafety.OutOfBounds or KnockbackLandingSafety.LandsInHazard)
+            if (kb.LandingSafety is KnockbackLandingSafety.OutOfBounds
+                or KnockbackLandingSafety.LandsInHazard
+                or KnockbackLandingSafety.AmbiguousOrigin)
+            {
                 return true;
+            }
         }
 
         return false;

@@ -112,6 +112,24 @@ public sealed class RadarDangerAlertEvaluatorTests
         Assert.False(RadarDangerAlertEvaluator.Evaluate(normalExpired).InsideHazard);
     }
 
+    [Fact]
+    public void SelfOwnedDynamicCircleDoesNotFalsePositiveButAllyOwnedDoes()
+    {
+        var selfCircle = CreateCircle(Vector2.Zero, 5f) with { Certainty = HazardCertainty.SelfOwnedDynamic };
+        var snapshot = new RadarRenderSnapshot { NowSec = 10f, SelfPosition = Vector2.Zero };
+        snapshot.Hazards[0] = new RadarHazardItem(selfCircle, RemainingSec: 4f);
+        snapshot.HazardCount = 1;
+
+        // 自身携带的点名圈圆心随人移动，即使已正确分散到无人区也不能亮红框。
+        Assert.False(RadarDangerAlertEvaluator.Evaluate(snapshot).InsideHazard);
+
+        // 队友携带的点名圈压在玩家身上仍需告警。
+        snapshot.Hazards[0] = new RadarHazardItem(
+            selfCircle with { Certainty = HazardCertainty.AllyOwnedDynamic },
+            RemainingSec: 4f);
+        Assert.True(RadarDangerAlertEvaluator.Evaluate(snapshot).InsideHazard);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -152,6 +170,13 @@ public sealed class RadarDangerAlertEvaluatorTests
             ImmunityState = KnockbackImmunityState.Unblockable,
             LandingSafety = KnockbackLandingSafety.Safe,
         };
+        Assert.False(RadarDangerAlertEvaluator.Evaluate(snapshot).ImminentHighDamage);
+
+        snapshot.Knockbacks[0] = snapshot.Knockbacks[0] with { LandingSafety = KnockbackLandingSafety.AmbiguousOrigin };
+        Assert.True(RadarDangerAlertEvaluator.Evaluate(snapshot).ImminentHighDamage);
+
+        // 已结算或过期击退不再触发。
+        snapshot.Knockbacks[0] = snapshot.Knockbacks[0] with { RemainingSec = 0f };
         Assert.False(RadarDangerAlertEvaluator.Evaluate(snapshot).ImminentHighDamage);
     }
 
