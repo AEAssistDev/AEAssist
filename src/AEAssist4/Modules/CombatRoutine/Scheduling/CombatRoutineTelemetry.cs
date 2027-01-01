@@ -4,7 +4,7 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.CombatRoutine;
 
-// Fight lifecycle, counters and sampling are local to a single host instance.
+// 维护单个宿主实例的战斗生命周期、计数统计与采样状态。
 internal sealed partial class CombatRoutineTelemetry(
     ICombatRoutineService host,
     CombatActionServices api,

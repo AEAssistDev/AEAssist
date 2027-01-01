@@ -12,7 +12,7 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// Supply independent fakes while exercising the production composition and service lifetime.
+// 为测试注入独立替身，同时复用生产环境的装配与服务生命周期。
 public static class CombatRoutineTestHost
 {
     public static CombatRoutineService Create(

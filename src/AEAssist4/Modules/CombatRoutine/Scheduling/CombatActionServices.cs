@@ -6,7 +6,7 @@ using AEAssist4.Framework.Automation;
 
 namespace AEAssist4.CombatRoutine;
 
-// Native operations shared by submission, status checks and cast tracking.
+// 动作提交、状态查询与读条追踪共享的原生操作依赖。
 [Service]
 public sealed class CombatActionServices(
     IMemApiAction actions,

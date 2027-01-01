@@ -6,7 +6,7 @@ using Dalamud.Plugin;
 
 namespace AEAssist4.CombatRoutine;
 
-// The two IPC providers must be registered and released as one unit.
+// 将战斗循环与选敌两个 IPC 提供方作为一个整体注册与释放。
 internal sealed class CombatIpcFacade : IDisposable
 {
     private readonly CombatRoutineService _host;

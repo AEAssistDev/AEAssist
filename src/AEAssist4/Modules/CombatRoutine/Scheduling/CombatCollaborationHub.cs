@@ -6,7 +6,7 @@ using AEAssist4.Movement;
 
 namespace AEAssist4.CombatRoutine;
 
-// Keep movement commitments and positional requests scoped to the active combat session.
+// 管理绑定到当前战斗会话的移动承诺、位移租约与身位计划通道。
 [Service]
 public sealed class CombatCollaborationHub(
     IWorldHintsProvider? worldHintsProvider = null,

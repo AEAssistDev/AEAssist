@@ -21,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.CombatRoutine;
 
-// Coordinates frame publication, scheduling and rotation lifetime.
+// 协调帧发布、动作调度与战斗循环生命周期。
 [Service]
 public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, AEAssist4.Movement.ICombatPositioningRangeFeedbackSource, AEAssist4.Movement.IExternalFacingSource, IEncounterForecastSource, IDisposable
 {

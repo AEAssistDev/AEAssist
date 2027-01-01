@@ -4,7 +4,7 @@ using AEAssist4.Framework.MemApi;
 
 namespace AEAssist4.CombatRoutine;
 
-// Emit encounter events and bounded actor snapshots from the same frame.
+// 从同一帧输出战斗事件、丢失标记与受限实体快照。
 internal sealed partial class CombatRoutineTelemetry
 {
     internal void EmitFrameEventsAndLoss(in CombatFrame frame)

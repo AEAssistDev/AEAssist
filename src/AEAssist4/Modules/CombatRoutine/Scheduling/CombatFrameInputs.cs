@@ -8,7 +8,7 @@ using AEAssist4.TargetSelector;
 
 namespace AEAssist4.CombatRoutine;
 
-// Frame sources and observers share a single rejection memory with the scheduler.
+// 聚合帧快照采集、选敌与观察者依赖，与调度器共享同一套拒绝记录。
 [Service]
 public sealed class CombatFrameInputs(
     ICombatFrameSnapshotSource source,

@@ -4,7 +4,7 @@ using Dalamud.Game.DutyState;
 
 namespace AEAssist4.CombatRoutine;
 
-// Reset action diagnostics and encounter state at the publication boundary.
+// 在帧发布边界重置动作诊断与副本状态。
 public sealed partial class CombatRoutineService
 {
     private LogPeriodicGate _targetSelectorFaultGate;

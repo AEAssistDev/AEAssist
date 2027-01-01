@@ -9,7 +9,7 @@ using AEAssist4.Movement;
 
 namespace AEAssist4.CombatRoutine;
 
-// Own one observed cast, including its cancellation and late effect settlement.
+// 追踪单次活跃读条，包含取消判定与迟到效果结算。
 internal sealed class CombatCastTracker(
     ICombatRoutineService host,
     CombatActionServices api,
