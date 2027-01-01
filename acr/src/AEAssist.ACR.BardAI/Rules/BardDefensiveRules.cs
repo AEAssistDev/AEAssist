@@ -48,18 +48,22 @@ public static class BardDefensiveRules
             || ctx.Frame.Encounter.InCombat != true
             || ctx.Frame.Encounter.IsPvp == true
             || ctx.Timeline.IsActionLockedAt(ctx.TimelineNowMs)
-            || !TrySelectAutomaticWardensPaeanTarget(ctx.Frame, out var target))
+            || ctx.Frame.HasAnyDispellableStatus == false)
         {
             return ResolverResult.NoDecision;
         }
 
         ref readonly var action = ref BardActions.EntryOf(BardAction.WardensPaean);
-        var targetObjectId = target.Kind == ActionTargetKind.Self ? ctx.Frame.Player.ObjectId : target.Value;
-        if (!ctx.IsReady(BardAction.WardensPaean, targetObjectId)
-            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, action.Key, 1_500))
+        if (!ctx.IsReady(BardAction.WardensPaean, ctx.Frame.Player.ObjectId)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, action.Key, 1_500)
+            || !TrySelectAutomaticWardensPaeanTarget(ctx.Frame, out var target))
         {
             return ResolverResult.NoDecision;
         }
+
+        var targetObjectId = target.Kind == ActionTargetKind.Self ? ctx.Frame.Player.ObjectId : target.Value;
+        if (!ctx.IsReady(BardAction.WardensPaean, targetObjectId))
+            return ResolverResult.NoDecision;
 
         return ctx.Ogcd(BardAction.WardensPaean, target);
     }
@@ -74,12 +78,14 @@ public static class BardDefensiveRules
 
         foreach (ref readonly var member in frame.Party.Span)
         {
-            if (PartyQuery.IsAllyReachable(frame, member, 30f)
-                && FrameQuery.HasDispellableDebuff(frame, member.ObjectId))
-            {
-                target = ActionTarget.ForObjectId(member.ObjectId);
-                return true;
-            }
+            if (!FrameQuery.HasDispellableDebuff(frame, member.ObjectId)
+                || !PartyQuery.IsAllyReachable(frame, member, 30f)
+                || !TargetQuery.IsReachableOrUnknown(
+                    frame, BardActions.EntryOf(BardAction.WardensPaean).Key, member.ObjectId))
+                continue;
+
+            target = ActionTarget.ForObjectId(member.ObjectId);
+            return true;
         }
 
         target = default;
