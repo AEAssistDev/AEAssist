@@ -39,14 +39,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex74/scripts",
-      "sha256": "8e0bed58b7d68fc9fcce2e96d3012558048ae6b3d1da8b2239b853e2a90ffd1c",
+      "sha256": "c9cd9acf625b8fcb9261ca7cc6f2bdc36e64de3ec6f4a942d57156db3f1989b6",
       "sourceId": "_official",
       "territoryId": 1308,
       "scriptDirectory": "duties/ex74/scripts",
       "files": [
         {
           "path": "duties/ex74/scripts/Ex74EncounterScript.cs",
-          "sha256": "2ba45603b271594af401c95faab8723eff0338726bb3a0c6a4eeaf8586e2e0ba"
+          "sha256": "d0dc25d298dca173f3b40b836b4865faa904b1b0c907d86b79e419b758a85af9"
         }
       ]
     },
