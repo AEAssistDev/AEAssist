@@ -433,6 +433,7 @@ internal sealed partial class InterfaceModule : IModule
         var session = _rotationUiService?.Current;
         var shared = _configuration.StatusCapsule;
         var visible = session?.OverlayLayout.CapsuleVisible ?? shared?.Visible ?? true;
+        var positionLocked = session?.OverlayLayout.CapsulePositionLocked ?? shared?.PositionLocked ?? false;
         var compact = session?.OverlayLayout.CapsuleCompact ?? shared?.Compact ?? false;
         var compactHidesOverlays = session?.OverlayLayout.CapsuleCompactHidesOverlays ?? shared?.CompactHidesOverlays ?? false;
         var activityVisible = session?.OverlayLayout.CapsuleActivityVisible ?? shared?.ActivityCapsuleVisible ?? true;
@@ -444,6 +445,15 @@ internal sealed partial class InterfaceModule : IModule
                 layout => OverlayLayoutEdit.SetCapsuleVisible(layout, next),
                 settings => settings with { Visible = next });
         }
+
+        if (ConfigCheckbox.Draw(SettingSearch.Label("interface.capsule_position_locked"), ref positionLocked)) // 锁定位置
+        {
+            var next = positionLocked;
+            UpdateCapsule(
+                layout => OverlayLayoutEdit.SetCapsulePositionLocked(layout, next),
+                settings => settings with { PositionLocked = next });
+        }
+        UiTooltip.ForLast(App.Loc("interface.capsule_position_locked_hint")); // 禁止普通拖动；HUD 布局编辑和重置位置仍可显式调整。
 
         if (ConfigCheckbox.Draw(SettingSearch.Label("interface.capsule_compact"), ref compact)) // 精简模式
         {

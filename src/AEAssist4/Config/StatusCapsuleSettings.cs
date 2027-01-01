@@ -29,6 +29,7 @@ public sealed record StatusCapsuleSettings
 
     public float? X { get; init; }
     public float? Y { get; init; }
+    public bool PositionLocked { get; init; }
     public bool Visible { get; init; } = true;
     public bool Compact { get; init; }
     public CompactCapsuleItems CompactItems { get; init; } = CompactCapsuleItems.Default;

@@ -122,6 +122,8 @@
   "interface.capsule_section": "Status Capsule",
   "interface.capsule_hint": "Configure status capsule visibility, appearance, and position (shared across jobs).",
   "interface.capsule_visible": "Show status capsule",
+  "interface.capsule_position_locked": "Lock position",
+  "interface.capsule_position_locked_hint": "Prevent normal dragging. HUD layout editing and position reset can still move it explicitly.",
   "interface.capsule_compact": "Compact mode",
   "interface.capsule_compact_hint": "Choose what to show in compact mode. The status icon and expand button stay visible.",
   "interface.capsule_fields": "Combat details and toggle",

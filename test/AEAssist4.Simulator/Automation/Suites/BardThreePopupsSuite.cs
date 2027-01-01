@@ -324,6 +324,19 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
                 return OverlayLayoutEdit.SetCapsulePosition(layout, 760f, 490f);
             }
 
+            void DragCapsule(System.Numerics.Vector2 delta)
+            {
+                var grab = session.RequireWindow(CapsuleWin).Pos + new System.Numerics.Vector2(70f, 24f);
+                session.Input.MoveMouse(grab);
+                session.StepFrame(2);
+                session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
+                session.StepFrame(2);
+                session.Input.MoveMouse(grab + delta);
+                session.StepFrame(3);
+                session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
+                session.StepFrame(3);
+            }
+
             ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: false));
             session.StepFrame(4);
             var attack = session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-proactive-attack");
@@ -381,20 +394,44 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
 
             // 按住胶囊上没有按钮的地方拖：窗口跟着走，松手后位置写进布局。
             var capsuleBefore = session.RequireWindow(CapsuleWin).Pos;
-            var grab = capsuleBefore + new System.Numerics.Vector2(70f, 24f);
-            session.Input.MoveMouse(grab);
-            session.StepFrame(2);
-            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
-            session.StepFrame(2);
-            session.Input.MoveMouse(grab + new System.Numerics.Vector2(40f, 20f));
-            session.StepFrame(3);
-            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
-            session.StepFrame(3);
+            DragCapsule(new System.Numerics.Vector2(40f, 20f));
             var capsuleDelta = session.RequireWindow(CapsuleWin).Pos - capsuleBefore;
             Require(capsuleDelta == new System.Numerics.Vector2(40f, 20f), $"Dragging the capsule moved it by {capsuleDelta}, expected <40, 20>");
             var stored = CurrentBardSession(session).OverlayLayout;
             Require(stored.CapsuleX == capsuleBefore.X + 40f && stored.CapsuleY == capsuleBefore.Y + 20f,
                 $"Capsule position was not saved: {stored.CapsuleX}, {stored.CapsuleY}");
+
+            // 普通锁定状态不建立拖动区：窗口与存档坐标都不能变化；HUD 编辑是显式临时解锁，可拖动且保留锁。
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePositionLocked(ui.OverlayLayout, true));
+            session.StepFrame(3);
+            var lockedBefore = session.RequireWindow(CapsuleWin).Pos;
+            DragCapsule(new System.Numerics.Vector2(40f, 20f));
+            Require(session.RequireWindow(CapsuleWin).Pos == lockedBefore, "Position-locked capsule moved outside HUD editing");
+            Require(ui.OverlayLayout.CapsuleX == lockedBefore.X && ui.OverlayLayout.CapsuleY == lockedBefore.Y,
+                "Position-locked capsule drag changed stored coordinates");
+
+            var hudEdit = App.Resolve<HudEditModeService>();
+            var previousHud = (hudEdit.IsActive, hudEdit.SnapToGrid);
+            try
+            {
+                hudEdit.SnapToGrid = false;
+                hudEdit.Enter();
+                session.StepFrame(12);
+                DragCapsule(new System.Numerics.Vector2(40f, 20f));
+                var expected = lockedBefore + new System.Numerics.Vector2(40f, 20f);
+                Require(session.RequireWindow(CapsuleWin).Pos == expected, "HUD editing did not explicitly unlock capsule dragging");
+                Require(ui.OverlayLayout.CapsulePositionLocked
+                    && ui.OverlayLayout.CapsuleX == expected.X && ui.OverlayLayout.CapsuleY == expected.Y,
+                    "HUD capsule drag must save coordinates without clearing the position lock");
+            }
+            finally
+            {
+                hudEdit.SetActive(previousHud.IsActive);
+                hudEdit.SnapToGrid = previousHud.SnapToGrid;
+                session.StepFrame(3);
+            }
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePositionLocked(ui.OverlayLayout, false));
+            session.StepFrame(2);
 
             // 快捷面板：出现在胶囊下方。
             session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();

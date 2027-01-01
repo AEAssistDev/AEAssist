@@ -184,6 +184,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         var settings = new StatusCapsuleSettings
         {
             X = layout.CapsuleX, Y = layout.CapsuleY,
+            PositionLocked = layout.CapsulePositionLocked,
             Visible = layout.CapsuleVisible, Compact = layout.CapsuleCompact,
             CompactItems = layout.CapsuleCompactItems,
             CompactFields = _configuration.StatusCapsule?.CompactFields ?? CompactCapsuleSettings.Default,

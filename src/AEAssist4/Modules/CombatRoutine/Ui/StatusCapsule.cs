@@ -154,6 +154,8 @@ internal sealed partial class StatusCapsule
         _activity.Reset();
     }
 
+    internal static bool CanDragCapsule(bool positionLocked, bool hudEditing) => hudEditing || !positionLocked;
+
     public void Draw(IRotationUiSession session, OverlayLayout layout, bool visible, string acrName)
     {
         if (!visible)
@@ -457,22 +459,29 @@ internal sealed partial class StatusCapsule
         var mainViewport = ImGui.GetMainViewport();
         quickX = MathF.Floor(QuickPanelX(backingMin.X, QuickWidth * uiScale, mainViewport.Pos.X, mainViewport.Pos.X + mainViewport.Size.X, PopupGap * uiScale));
 
-        var dragging = IslandPanel.DragSurface("##capsule-drag", out var released);
-        if (dragging && !_dragging)
-            _dragStart = ImGui.GetWindowPos();
-        if (released)
+        if (!CanDragCapsule(layout.CapsulePositionLocked, hudEditing))
         {
-            var position = ImGui.GetWindowPos();
-            if (_hudEditMode is { IsActive: true })
-                position = _hudEditMode.Snap(position, scale);
-            if (position != _dragStart && float.IsFinite(position.X) && float.IsFinite(position.Y))
-            {
-                var clamped = ClampToViewport(position, mainViewport.Pos, mainViewport.Size, KeepVisible * scale);
-                _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), clamped.X, clamped.Y));
-            }
+            _dragging = false;
         }
+        else
+        {
+            var dragging = IslandPanel.DragSurface("##capsule-drag", out var released);
+            if (dragging && !_dragging)
+                _dragStart = ImGui.GetWindowPos();
+            if (released)
+            {
+                var position = ImGui.GetWindowPos();
+                if (_hudEditMode is { IsActive: true })
+                    position = _hudEditMode.Snap(position, scale);
+                if (position != _dragStart && float.IsFinite(position.X) && float.IsFinite(position.Y))
+                {
+                    var clamped = ClampToViewport(position, mainViewport.Pos, mainViewport.Size, KeepVisible * scale);
+                    _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), clamped.X, clamped.Y));
+                }
+            }
 
-        _dragging = dragging;
+            _dragging = dragging;
+        }
         return true;
     }
 
