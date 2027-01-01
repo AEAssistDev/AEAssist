@@ -257,6 +257,8 @@ public sealed class ContentPackDistributionTests
             var names = archive.Entries.Select(entry => entry.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // 只携带 Pack v2 Packs/_official 运行时内容；旧 Duties/、Timelines/_baseline/、TimelineSkills/ 与旧 shards/timeline 不再出现。
             Assert.Contains("Packs/_official/pack.json", names);
+            Assert.Contains("AEAssist4.ContentPacks.dll", names);
+            Assert.DoesNotContain("ACR/TestAcr/AEAssist4.ContentPacks.dll", names);
             Assert.Contains("Packs/_official/index/duties/m10s.index.json", names);
             Assert.Contains("Packs/_official/index/duties/fru.index.json", names);
             Assert.Contains("Packs/_official/index/duties/bucket-arr.index.json", names);
@@ -584,6 +586,7 @@ public sealed class ContentPackDistributionTests
         var plugin = Path.Combine(configurationDir, "AEAssist4");
         Directory.CreateDirectory(Path.Combine(plugin, "images"));
         File.WriteAllText(Path.Combine(plugin, "AEAssist4.dll"), "stub");
+        File.WriteAllText(Path.Combine(plugin, "AEAssist4.ContentPacks.dll"), "stub");
         File.WriteAllText(Path.Combine(plugin, "AEAssist4.deps.json"), "{}");
         File.WriteAllText(Path.Combine(plugin, "AEAssist4.json"), """{"InternalName":"AEAssist4","AssemblyVersion":"1.0.0","Name":"AEAssist4"}""");
         File.WriteAllText(Path.Combine(plugin, "pack-combat-logs.bat"), "rem");
@@ -591,6 +594,7 @@ public sealed class ContentPackDistributionTests
         var acr = Path.Combine(configurationDir, "ACR", "TestAcr");
         Directory.CreateDirectory(acr);
         File.WriteAllText(Path.Combine(acr, "TestAcr.dll"), "stub");
+        File.WriteAllText(Path.Combine(acr, "AEAssist4.ContentPacks.dll"), "stale");
     }
 
     private static int ReadStaticEntryCount(string packIndexPath)

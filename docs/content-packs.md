@@ -115,14 +115,16 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate
 
 ## 3. 宿主解析与三层惰性加载
 
-`src/AEAssist4/Modules/ContentPacks/`（命名空间 `AEAssist4.ContentPacks`，目录名不入命名空间）：
+`src/AEAssist4.ContentPacks/` 提供零 Dalamud 依赖的 Pack v2 模型、路径、解析与校验。宿主、DutyDataGen、CombatReplay、Studio 和 Timeline.Validator 引用同一程序集。宿主的 `src/AEAssist4/Modules/ContentPacks/` 处理定位、安装、授权、来源选择和界面。两处共用 `AEAssist4.ContentPacks` 命名空间。
+
+发布工具使用 `ContentPackValidator.ValidateForDistribution`，要求预报和对应副本轴在同一来源、同一副本内且 `encounterId` 相符。阶段列表为空时仍检查该绑定。宿主加载单独提供预报的受管包时保留原有解析行为。职业轴 JSON 的根节点必须是对象。
 
 | 文件/类型 | 职责 |
 |---|---|
 | `ContentPackRoots` | 唯一根别名 `bundle` → `BundleRoot`（包根）；提供 `IndexRoot`/`GlobalRoot`/`DutiesRoot`/`OverworldRegistryPath` 物理路径辅助；`FromRepository(repoRoot)` → `data/packs/_official` |
 | `ContentPackModels` | 10 角色常量 `ContentPackRoles`、条目 `ContentPackEntry`、折叠文件 `ContentPackFile(Path, Sha256, PhaseIds?)`、三层描述符 `ContentPackDutyIndexDescriptor` / `ContentPackBucketDescriptor` / `ContentPackJobShardDescriptor`、`ContentPackValidationMode`（`Full`/`IndexOnly`）与 `ContentPackResolutionKind`（仅 `Pack`/`NotFound`） |
 | `ContentPackPathPolicy` | 路径前缀策略（`static` 限 `global/`，仅官方包允许 `global/overworld/overworld.json`；`overworldScript` 仅官方包允许且限 `global/overworld/scripts/<entryKey>`；其余角色限 `duties/<dutyKey>/`；拒绝 `index/`、`pack.json`、`shards/`、`timeline/`）、词法与符号链接边界检查、三分支哈希辅助与保留 `packId` 校验 |
-| `ContentPackValidator` | 与工具侧同口径校验 L0/L1/L2：`Full`（默认）校验整树与全量磁盘文件哈希；`IndexOnly` 仅校验 L0 `pack.json` 词法边界与静态表声明，0 个 L1/L2 读盘 |
+| `ContentPackValidator` | 宿主与工具共用 L0/L1/L2 校验：`Full`（默认）校验整树与全量磁盘文件哈希；`IndexOnly` 仅校验 L0 `pack.json` 词法边界与静态表声明，0 个 L1/L2 读盘 |
 | `ContentPackResolver` | 三层惰性解析器与观测计数器：`DeclaredDutyIndexCount`/`LoadedDutyIndexCount`、`DeclaredBucketCount`/`LoadedBucketCount`、`DeclaredJobShardCount`/`LoadedJobShardCount` 及汇总 `DeclaredShardCount`/`LoadedShardCount`；查询时按需验证并加载命中 L1/L2，同时复核磁盘路径与 SHA-256；整包原子、多来源 `ambiguous-sources`、`removed_*` 恒 `NotFound("overworld-removed")`、错误角色/非官方野外键恒 `NotFound("overworld-legacy-only")` |
 | `ContentPackLocator` | 运行期以 `IndexOnly` 缓存 `pack.json`；`TryCreate(packPath)` / `TryCreate(primary, secondary)` 接受包目录、`Packs` 根、运行时根或 `global/`/`duties/`/`index/` 任意子目录（按 `pack.json` 存在判定）；`TryResolvePackRootFromPack`（及兼容别名 `TryResolveDutiesRootFromPack`）核验 static `duties/manifest` + `duties/metadata` 同根有效并返回 `<packRoot>` |
 | `ContentPackLifecycleModels` / `ContentPackLifecycleService` | 受管包安装/更新/卸载原子替换与回滚、按 64 位 `ContentId` 显式角色授权（`schemaVersion=2`，绑定 `packId + version + SHA256(pack.json) + roles[]`，`jobAxisScripts` 与 `jobAxis` 独立授权）、本地稿（含显式 `RebaseLocalDraft` 与 `DeleteLocalDraft`）、会话级临时回放覆写 |

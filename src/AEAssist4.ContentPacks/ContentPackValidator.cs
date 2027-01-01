@@ -3,12 +3,9 @@ using System.Text.Json;
 namespace AEAssist4.ContentPacks;
 
 /// <summary>
-/// 内容包 Pack v2 三层 Merkle 索引校验（宿主侧）：
-/// 校验 L0 <c>pack.json</c> → L1 <c>index/duties/&lt;dutyKey&gt;.index.json</c> 与 <c>index/duties/bucket-&lt;exp&gt;.index.json</c>
-/// → L2 <c>index/timeline/&lt;dutyKey&gt;/&lt;acrId&gt;.shard.json</c>；
-/// 逐条校验字段、角色关联键、受限根别名（仅 <c>bundle</c>）、路径前缀与符号链接逃逸、三分支哈希
-/// （<c>encounterScript</c> 聚合哈希、<c>jobAxis</c> 轴文件哈希+折叠脚本文件哈希、单文件哈希）、
-/// 重复键/同源冲突、流程与职业轴交叉引用及野外排除。任何问题均按条目/分片定位返回，损坏包整包拒绝。
+/// Validates the Pack v2 Merkle tree from the root through duty indexes and job shards.
+/// Checks bundle containment, role-specific hashes, duplicate keys and cross-references.
+/// Reports invalid entries and shards before the host can publish the pack.
 /// </summary>
 public static class ContentPackValidator
 {
@@ -44,12 +41,17 @@ public static class ContentPackValidator
         ContentPackValidationMode mode = ContentPackValidationMode.Full)
         => ValidateCore(packDirectory, roots, expectedSourceId, mode, preloadedOverworldKeys: null);
 
+    /// <summary>Validate a self-contained release, including references normally resolved across installed packs.</summary>
+    public static ContentPackValidationResult ValidateForDistribution(string packDirectory, ContentPackRoots roots) =>
+        ValidateCore(packDirectory, roots, null, ContentPackValidationMode.Full, null, requireForecastAxis: true);
+
     internal static ContentPackValidationResult ValidateCore(
         string packDirectory,
         ContentPackRoots roots,
         string? expectedSourceId,
         ContentPackValidationMode mode,
-        HashSet<string>? preloadedOverworldKeys)
+        HashSet<string>? preloadedOverworldKeys,
+        bool requireForecastAxis = false)
     {
         var verifyFiles = mode == ContentPackValidationMode.Full;
         var issues = new List<ContentPackValidationIssue>();
@@ -282,6 +284,8 @@ public static class ContentPackValidator
             }
 
             ValidateCrossEntryRules(entries, issues, packId, checkFlowClosure: verifyFiles);
+            if (requireForecastAxis)
+                ValidateForecastAxes(entries, issues, packId);
             if (verifyFiles)
                 ValidateOverworldParity(effectiveRoots, entries, issues, packId, isOfficialPack);
             return new ContentPackValidationResult(schema, schemaVersion, packId, origin, sourceId, version, priority, entries, issues, staticEntries, dutyIndexes, dutyBuckets, jobShards);
@@ -1517,7 +1521,10 @@ public static class ContentPackValidator
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(jobJsonFullPath));
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                issue("ENTRY_INVALID", "job axis JSON root must be an object.");
                 return;
+            }
 
             var declaredScriptsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (doc.RootElement.TryGetProperty("scripts", out var scriptsEl) && scriptsEl.ValueKind == JsonValueKind.Array)
@@ -1625,6 +1632,22 @@ public static class ContentPackValidator
             var actual = ContentPackPathPolicy.Sha256File(fullPath);
             if (!string.Equals(actual, sha256, StringComparison.Ordinal))
                 issue("HASH_MISMATCH", $"{label} hash mismatch (actual {actual}).");
+        }
+    }
+
+    private static void ValidateForecastAxes(
+        List<ContentPackEntry> entries, List<ContentPackValidationIssue> issues, string? packId)
+    {
+        var axes = entries.Where(e => e.Role == ContentPackRoles.EncounterAxis)
+            .Select(e => (e.SourceId, e.DutyKey, e.EncounterId)).ToHashSet();
+        foreach (var forecast in entries)
+        {
+            if (forecast.Role != ContentPackRoles.Forecast)
+                continue;
+            if (!axes.Contains((forecast.SourceId, forecast.DutyKey, forecast.EncounterId)))
+                issues.Add(new ContentPackValidationIssue("CROSS_REFERENCE",
+                    $"forecast references encounterId '{forecast.EncounterId}' with no encounterAxis in this duty.",
+                    null, forecast.DutyKey, forecast.Role, forecast.Variant, forecast.Path, packId));
         }
     }
 
@@ -1965,7 +1988,7 @@ public static class ContentPackValidator
         || dutyKey.StartsWith("removed_", StringComparison.OrdinalIgnoreCase)
         || dutyKey.StartsWith("quest_", StringComparison.OrdinalIgnoreCase);
 
-    internal static HashSet<string> LoadOverworldKeys(string overworldRegistryPath)
+    public static HashSet<string> LoadOverworldKeys(string overworldRegistryPath)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try

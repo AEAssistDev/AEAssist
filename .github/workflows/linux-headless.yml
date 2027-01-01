@@ -81,7 +81,7 @@ jobs:
               docs/*|openspec/*|acr/docs/*|acr/openspec/*|*.md)
                 continue
                 ;;
-              data/packs/_official/*|tools/AEAssist4.DutyDataGen/*|tools/AEAssist4.DutyDataGen.Lumina/*|test/AEAssist4.DutyDataGen.Tests/*|tools/check-pack-hashes.mjs|src/AEAssist4/Modules/ContentPacks/*|src/AEAssist4.Scripting/*|src/AEAssist4.Mechanics/*|src/AEAssist4.DutyFlow/*|src/AEAssist4.CombatRoutine.Contracts/Timeline/*|.github/workflows/linux-headless.yml)
+              data/packs/_official/*|tools/AEAssist4.DutyDataGen/*|tools/AEAssist4.DutyDataGen.Lumina/*|test/AEAssist4.DutyDataGen.Tests/*|tools/check-pack-hashes.mjs|src/AEAssist4.ContentPacks/*|src/AEAssist4/Modules/ContentPacks/*|src/AEAssist4.Scripting/*|src/AEAssist4.Mechanics/*|src/AEAssist4.DutyFlow/*|src/AEAssist4.CombatRoutine.Contracts/Timeline/*|.github/workflows/linux-headless.yml)
                 run_pack_audit=true
                 run_host=true
                 ;;
@@ -97,7 +97,7 @@ jobs:
                 run_host=true
                 run_acr=true
                 ;;
-              src/AEAssist4.Analyzers/*|src/AEAssist4.CombatRoutine.Contracts/*|src/AEAssist4.Jobs/*|test/AEAssist4.HostTestKit/*|test/AEAssist4.Simulator.Mocks/*|.agents/*)
+              src/AEAssist4.Analyzers/*|src/AEAssist4.ContentPacks/*|src/AEAssist4.CombatRoutine.Contracts/*|src/AEAssist4.Jobs/*|test/AEAssist4.HostTestKit/*|test/AEAssist4.Simulator.Mocks/*|.agents/*)
                 run_host=true
                 run_acr=true
                 ;;
