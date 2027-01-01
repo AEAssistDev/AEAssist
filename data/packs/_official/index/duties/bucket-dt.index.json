@@ -238,14 +238,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d03skydeep_cenote/scripts",
-      "sha256": "9d3f918e789f49a61f57af122da266c6992f52ef43699207b6fa84174e3b80cf",
+      "sha256": "fa197eeac8dbd7da1b0317bab7be8d75d9cefdd7a41ae593a60fda59682f4dbf",
       "sourceId": "_official",
       "territoryId": 1194,
       "scriptDirectory": "duties/d03skydeep_cenote/scripts",
       "files": [
         {
           "path": "duties/d03skydeep_cenote/scripts/D03skydeepCenoteEncounterScript.cs",
-          "sha256": "d65a51ba88a2f0347c4e59de9e2ed8896631436fed4285408cae31341b971315"
+          "sha256": "3ebd8d512e2f817db2d04b978d5485f1562f00084d7a8ff6b9a284331d062f73"
         }
       ]
     },
