@@ -85,8 +85,10 @@ public sealed class DutyCollectionTests
         }
     }
 
-    [Fact]
-    public void SelectedGearSurvivesSavingAndIsCopiedIndependently()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectedGearSurvivesSavingAndIsCopiedIndependently(bool useNewtonsoft)
     {
         var loop = new DutyLoopOptions
         {
@@ -96,7 +98,9 @@ public sealed class DutyCollectionTests
         };
         var snapshot = loop.Clone();
         loop.CollectionGoal.ItemIds[0] = 7;
-        var saved = JsonSerializer.Deserialize<DutyLoopOptions>(JsonSerializer.Serialize(snapshot))!;
+        var saved = useNewtonsoft
+            ? Newtonsoft.Json.JsonConvert.DeserializeObject<DutyLoopOptions>(Newtonsoft.Json.JsonConvert.SerializeObject(snapshot))!
+            : JsonSerializer.Deserialize<DutyLoopOptions>(JsonSerializer.Serialize(snapshot))!;
         saved.Normalize();
         Assert.Equal(786u, saved.CollectionGoal!.ConditionId);
         Assert.Equal([8u, 9u], saved.CollectionGoal.ItemIds);

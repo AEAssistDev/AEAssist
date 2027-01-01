@@ -183,6 +183,56 @@ public sealed partial class DutyCycleLoopTests
     }
 
     [Fact]
+    public void WaitingForQueueRetryThrottlesDetailsButRechecksAtSubmission()
+    {
+        _plan.QueueRetryIntervalSec = 1;
+        _plan.LoopOptions.StopCollectionComplete = true;
+        _plan.LoopOptions.CollectionGoal = new() { ConditionId = 6, ItemIds = [8] };
+        _ports.CollectionItems = [new(8, "Ring", 3, "Healing", false)];
+        _ports.QueuePending = true;
+        _cycle.Start(_plan, 0);
+        AdvanceTo(DutyCycleState.Queueing);
+        Tick();
+        var before = _ports.CollectionItemReads;
+        for (var i = 0; i < 96; i++) Tick(delta: 1f / 128);
+        Assert.InRange(_ports.CollectionItemReads - before, 0, 1);
+        _ports.CollectionItems[0] = _ports.CollectionItems[0] with { Collected = true };
+        Tick(delta: 0.25f);
+        Assert.Equal(DutyCycleState.Finished, _cycle.State);
+        Assert.Equal(1, _ports.Events.Count(e => e == "queue"));
+    }
+
+    [Fact]
+    public void UnknownStopDataThrottlesDetailsWithoutAllowingQueue()
+    {
+        _plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        _plan.TargetConditionId = 6;
+        _plan.LoopOptions.StopCollectionComplete = true;
+        _plan.LoopOptions.CollectionGoal = new() { ConditionId = 6, ItemIds = [8] };
+        _plan.LoopOptions.StopNoRestedXp = true;
+        _ports.CollectionItems = [new(8, "Ring", 3, "Healing", false)];
+        _cycle.Start(_plan, 0);
+        for (var i = 0; i < 64; i++) Tick(delta: 1f / 128);
+        Assert.Equal(1, _ports.CollectionItemReads);
+        Assert.Empty(_ports.Events);
+        _ports.Rested = true;
+        AdvanceTo(DutyCycleState.WaitingForMatch);
+    }
+
+    [Fact]
+    public void EmptyEquipmentSelectionFailsWithoutQueryingTheCatalog()
+    {
+        _plan.LoopOptions.StopCollectionComplete = true;
+        _plan.LoopOptions.CollectionGoal = new() { ConditionId = 6 };
+        _cycle.Start(_plan, 0);
+        Tick();
+        Assert.Equal(DutyCycleState.Error, _cycle.State);
+        Assert.Contains("collection goal", _cycle.ErrorDetail);
+        Assert.Equal(0, _ports.CollectionItemReads);
+        Assert.Empty(_ports.Events);
+    }
+
+    [Fact]
     public void CrossSortWaitsForNewDropsBeforeBetweenRunActions()
     {
         _plan.TargetRunCount = 2;

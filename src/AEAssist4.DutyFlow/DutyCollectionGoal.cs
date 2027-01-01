@@ -10,6 +10,9 @@ public sealed record DutyCollectionGoal
     public uint GroupId { get; init; }
     public uint[] ItemIds { get; init; } = [];
 
+    public bool IsValidFor(uint conditionId) =>
+        conditionId != 0 && ConditionId == conditionId && ItemIds != null && (GroupId == 0) == (ItemIds.Length > 0);
+
     public bool Includes(DutyCollectionItem item) =>
         GroupId != 0 ? item.Group == GroupId : ItemIds?.Contains(item.Id) == true;
 
@@ -17,8 +20,7 @@ public sealed record DutyCollectionGoal
     public bool TryProgress(uint conditionId, DutyCollectionItem[] entries, out int collected, out int total)
     {
         collected = total = 0;
-        if (conditionId == 0 || ConditionId != conditionId || ItemIds == null ||
-            (GroupId == 0) != (ItemIds.Length > 0) || ItemIds.Length > entries.Length)
+        if (!IsValidFor(conditionId) || ItemIds.Length > entries.Length)
             return false;
         foreach (var item in entries)
         {

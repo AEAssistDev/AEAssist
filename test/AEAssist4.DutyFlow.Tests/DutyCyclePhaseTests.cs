@@ -17,8 +17,10 @@ public sealed partial class DutyCycleLoopTests
         internal bool? Rested { get; set; }
         internal bool? Collection { get; set; }
         internal DutyCollectionItem[]? CollectionItems { get; set; }
+        internal int CollectionItemReads { get; private set; }
         public bool TryCollectionItems(uint conditionId, out DutyCollectionItem[] items)
         {
+            CollectionItemReads++;
             items = CollectionItems ?? [];
             return conditionId == 6 && CollectionItems != null;
         }

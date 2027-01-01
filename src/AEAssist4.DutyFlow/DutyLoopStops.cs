@@ -77,7 +77,7 @@ public sealed partial class DutyLoopOptions
         {
             if (CollectionGoal is { } goal)
             {
-                if (goal.ConditionId != conditionId || port == null || !port.TryCollectionItems(conditionId, out var entries)
+                if (!goal.IsValidFor(conditionId) || port == null || !port.TryCollectionItems(conditionId, out var entries)
                     || !goal.TryProgress(conditionId, entries, out var collected, out var total)) unknown = true;
                 else if (collected == total) return true;
             }
