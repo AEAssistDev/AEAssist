@@ -141,10 +141,11 @@ public sealed class CombatReplayAndStudioTests
     {
         var repoRoot = FindRepoRoot();
         var dutiesDir = Path.Combine(repoRoot, "data", "packs", "_official");
-        var acrDir = Path.Combine(repoRoot, "Output", "Debug", "ACR");
-        var hasBuiltAcr = Directory.Exists(acrDir) && Directory.GetFiles(acrDir, "*.dll", SearchOption.AllDirectories).Length > 0;
+        var config = new DirectoryInfo(AppContext.BaseDirectory).Name;
+        var acrDir = Path.Combine(repoRoot, "Output", config, "ACR");
+        var hasBuiltAcr = File.Exists(Path.Combine(acrDir, "WarriorAI", "WarriorAI.dll"));
 
-        var timeline = new ReplayFightTimeline
+        static ReplayFightTimeline CreateTimeline(ulong selfId) => new()
         {
             SourceKind = ReplayInputSourceKind.CombatLogV1,
             FightKey = "smoke_tri_1",
@@ -156,6 +157,7 @@ public sealed class CombatReplayAndStudioTests
                 new ReplayActorTrack
                 {
                     ActorId = 1L,
+                    ObjectId = selfId,
                     Name = "Self",
                     Kind = ReplayEntityKind.Player,
                     JobId = JobId.Warrior,
@@ -165,6 +167,7 @@ public sealed class CombatReplayAndStudioTests
                 new ReplayActorTrack
                 {
                     ActorId = 100L,
+                    ObjectId = 0x4000_0064UL,
                     Name = "Boss",
                     Kind = ReplayEntityKind.Boss,
                     DataId = 0x1FDFu,
@@ -188,9 +191,10 @@ public sealed class CombatReplayAndStudioTests
             ]
         };
 
+        var timeline = CreateTimeline(0x1000_0001UL);
         var tape = EncounterTapeBuilder.Build(timeline, encounterKey: "ucob", strategyId: "default", disableWaymarks: true);
         var runner = new TriEngineReplayRunner();
-        var report = runner.Run(tape, new TriEngineReplayOptions
+        var options = new TriEngineReplayOptions
         {
             EnableAcr = true,
             AcrDirectory = hasBuiltAcr ? acrDir : null,
@@ -200,11 +204,33 @@ public sealed class CombatReplayAndStudioTests
             ModuleKey = "ucob",
             StepMs = 50L,
             MaxSimDurationMs = 1000L,
+            CaptureFrameTrace = true,
+            TraceSampleEveryTicks = 1,
             DisableWaymarks = true
-        });
+        };
 
+        var report = runner.Run(tape, options);
         Assert.NotNull(report);
-        Assert.True(report.Frames.Count > 0 || report.ElapsedWallMs >= 0);
+        Assert.Equal(21, report.PublishedFrames);
+        Assert.Equal(0, report.SkippedFrames);
+        Assert.Equal(21, report.Frames.Count);
+        Assert.Equal(0, report.Frames[0].AtMs);
+        Assert.Equal(1000, report.Frames[^1].AtMs);
+        Assert.Contains(report.Frames, frame => frame.Actors.Count > 0);
+        if (hasBuiltAcr)
+            Assert.True(report.AcrLoaded);
+
+        var sampled = runner.Run(tape, options with { EnableAcr = false, TraceSampleEveryTicks = 2 });
+        Assert.Equal(21, sampled.PublishedFrames);
+        Assert.Equal(0, sampled.SkippedFrames);
+        Assert.Equal(Enumerable.Range(0, 10).Select(i => 50L + i * 100L), sampled.Frames.Select(f => f.AtMs));
+
+        var invalidPlayer = EncounterTapeBuilder.Build(
+            CreateTimeline(0UL), encounterKey: "ucob", strategyId: "default", disableWaymarks: true);
+        var skipped = runner.Run(invalidPlayer, options with { EnableAcr = false, CaptureFrameTrace = false });
+        Assert.Equal(0, skipped.PublishedFrames);
+        Assert.Equal(21, skipped.SkippedFrames);
+        Assert.Empty(skipped.Frames);
     }
 
     [Fact]

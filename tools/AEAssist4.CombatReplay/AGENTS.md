@@ -13,7 +13,7 @@
 | `Benchmarks/` | 四轴内置场景基准套件：`FourAxisBenchmarkRunner`、`FourAxisBenchmarkFormatter`、`FourAxisBenchmarkModels` 与 6 项专项场景基准 |
 | `Compare/` | 策略 A/B 对比器（`StrategyAbComparator`） |
 | `Data/` | FFLogs v2 拉取与磁带构建：`FflogsV2Client`、`EncounterTapeBuilder`、`EncounterSignalSynthesizer`、`ArenaCoordinateCalibrator`、`SparseTrajectoryReconstructor`、`RaidBuffCatalog`、`SubstitutionTargetSelector` |
-| `Engine/` | FFLogs/三引擎闭环回放执行器：`FflogsCombatReplayRunner`、`TriEngineReplayRunner`、`ReplayCombatEventCapture`、`ReplayActionGeometryFactory`、`ActionDisplacementCatalog`、`DefensiveActionMap`、`ReplayOverrideStaging` |
+| `Engine/` | FFLogs/三引擎闭环回放执行器：`FflogsCombatReplayRunner`、`TriEngineReplayRunner`（分文件的 `ReplaySession` 管理单场状态，`Frame` 保存本帧数据）、`ReplayCombatEventCapture`、`ReplayActionGeometryFactory`、`ActionDisplacementCatalog`、`DefensiveActionMap`、`ReplayOverrideStaging` |
 | `Export/` | 回放轨迹与 `combat-log-v1` 导出（`CombatLogV1Exporter`、`ReplayTraceExporter`） |
 | `Optimize/` | 三轴矩阵运行器与炮台分析挖掘（`TriAxisMatrixRunner`、`TurretAnalysisMiner`） |
 | `Waymarks/` | 标点库与预设编解码（`WaymarkLibrary`、`WaymarkPresetCodec`、`WaymarkPresetModels`） |

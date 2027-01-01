@@ -507,6 +507,9 @@ public sealed class CombatReplayAndToolsRegressionTests
         });
 
         Assert.Equal("fru", report.ModuleKey);
+        Assert.Equal(71, report.PublishedFrames);
+        Assert.Equal(0, report.SkippedFrames);
+        Assert.Empty(report.Frames);
         Assert.True(report.Scorecard.HazardActiveFrameRatio > 0.0,
             $"Expected HazardActiveFrameRatio > 0 when 75 out-of-combat hostile helpers are present, got {report.Scorecard.HazardActiveFrameRatio}.");
     }
