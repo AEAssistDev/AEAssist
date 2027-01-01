@@ -1612,14 +1612,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m09nvampfatale/scripts",
-      "sha256": "002768b20abdeec6ce4b038978ed983fec2e20a50634eb6e7e6acb34ce9b69db",
+      "sha256": "6ecbd5c8718aae7dfcc27c44172f9b95f7c3a162f8fcb18f17c2f2fa6d91544d",
       "sourceId": "_official",
       "territoryId": 1320,
       "scriptDirectory": "duties/m09nvampfatale/scripts",
       "files": [
         {
           "path": "duties/m09nvampfatale/scripts/M09nvampfataleEncounterScript.cs",
-          "sha256": "0fa80ebe29eddd98ea932dd2beb0104b0c30764269b9cab495e21542411a026a"
+          "sha256": "7ef0d4f7d4a39562ec68240091a1033d7fef609b7ff5993afccb20650a217bf7"
         }
       ]
     },
@@ -1629,11 +1629,11 @@
       "variant": "ecs-m09nvampfatale",
       "root": "bundle",
       "path": "duties/m09nvampfatale/timeline/forecast.json",
-      "sha256": "89295914dbf2dca2f7c76511b16f1e9b035d18065a6adb1b1ac74e0522c05a34",
+      "sha256": "f114278330418800aacc10b0cd7dc0a751a57029ea60a040ca214e1e9b026afc",
       "sourceId": "_official",
       "territoryId": 1320,
       "encounterId": "ecs-m09nvampfatale",
-      "encounterHash": "002768b20abdeec6"
+      "encounterHash": "6ecbd5c8718aae7d"
     },
     {
       "dutyKey": "m10ndaringdevils",
