@@ -2382,14 +2382,14 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                 {
                     var target = new DutyFlowCandidateSpec(plan.TargetSourceId, plan.TargetTerritoryId,
                         plan.TargetConditionId, plan.TargetDutyKey ?? string.Empty);
-                    pinnedSelection = candidate => candidate == target && loaded != null
-                        && (candidate.TerritoryId == 0 || loaded.TerritoryId == candidate.TerritoryId)
-                        && (candidate.ContentFinderConditionId == 0 || loaded.ContentFinderConditionId == candidate.ContentFinderConditionId)
-                        && (string.IsNullOrEmpty(candidate.DutyKey) || string.Equals(loaded.DutyKey, candidate.DutyKey, StringComparison.OrdinalIgnoreCase))
-                        ? loaded : null;
+                    // 与预览一样优先按区域匹配，允许仓库改名和流程省略排本编号，仍拒绝冲突的数字标识。
+                    var matches = loaded != null && RepositorySourceArbiter.MatchesDuty(
+                        target.TerritoryId, target.TerritoryId == 0 ? target.DutyKey : null, target.ContentFinderConditionId,
+                        loaded.TerritoryId, loaded.DutyKey, loaded.ContentFinderConditionId);
+                    pinnedSelection = candidate => candidate == target && matches ? loaded : null;
                 }
-                return;
             }
+            return;
         }
 
         if ((plan.TargetTerritoryId != 0u && _catalog.TryGetByTerritory(plan.TargetTerritoryId, out _))
