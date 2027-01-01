@@ -78,6 +78,8 @@ public sealed class ManagedBackgroundWorkHostTests
             Assert.False(stopping.IsCompleted);
             Assert.False(released.Task.IsCompleted);
             Assert.True(host.Token.IsCancellationRequested);
+            using var duringShutdown = host.Link(CancellationToken.None, TimeSpan.FromMinutes(1));
+            Assert.True(duringShutdown.IsCancellationRequested);
         }
         finally
         {
@@ -85,6 +87,8 @@ public sealed class ManagedBackgroundWorkHostTests
         }
         await stopping.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.True(released.Task.IsCompletedSuccessfully);
+        using var afterShutdown = host.Link(TestContext.Current.CancellationToken);
+        Assert.True(afterShutdown.IsCancellationRequested);
     }
 
     [Fact]
