@@ -330,14 +330,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d02worqor_zormor/scripts",
-      "sha256": "e8f2d10ae0e44497fc49ec8eeb505fe6e1ebfbd0eee790c6d46180006af83418",
+      "sha256": "bb2edc2a143dbf9679b5253f63aa368252f4d70e6857700aa8d28cfcc41b1f49",
       "sourceId": "_official",
       "territoryId": 1193,
       "scriptDirectory": "duties/d02worqor_zormor/scripts",
       "files": [
         {
           "path": "duties/d02worqor_zormor/scripts/D02worqorZormorEncounterScript.cs",
-          "sha256": "374aaa531b39e74006e240ff0df6da859d609d72fdb230349532a1f0df0a5fa3"
+          "sha256": "4adca358b564200efa7e95056d628caf3191a6fab5ba198ff22acda0d33c7c6e"
         }
       ]
     },
@@ -358,11 +358,11 @@
       "variant": "ecs-d02worqor_zormor",
       "root": "bundle",
       "path": "duties/d02worqor_zormor/timeline/forecast.json",
-      "sha256": "2bb247e2b0b7a94eb02b3c1d34303d59f3a9d91b302e61c8d286236da9655ba0",
+      "sha256": "1c0bce8f8888211e1b0d54e1652b6c3d3957a2a1a8a5b0907741fafa7111d120",
       "sourceId": "_official",
       "territoryId": 1193,
       "encounterId": "ecs-d02worqor_zormor",
-      "encounterHash": "e8f2d10ae0e44497"
+      "encounterHash": "bb2edc2a143dbf96"
     },
     {
       "dutyKey": "d03skydeep_cenote",
