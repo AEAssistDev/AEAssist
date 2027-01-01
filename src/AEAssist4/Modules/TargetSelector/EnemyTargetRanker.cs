@@ -60,6 +60,11 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         var inActiveFixedDuty = context.Scene == SmartTargetScene.Fixed
             && frame.Encounter is { IsDutyStarted: not false, DutyState: not DutyState.Complete };
         var inDutyCombat = inActiveFixedDuty && inCombat;
+        var allowBossArenaUnlisted = inDutyCombat
+            && !fieldTreasureHuntArea
+            && frame.Encounter.InBossBattle == true
+            && frame.Encounter.IsDungeon != true
+            && !HasOtherAlliancePlayers(frame);
         if (ordinaryField && settings.ExcludeTrainingDummies && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
             return null;
 
@@ -162,6 +167,10 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 && IsPartyTarget(frame, entity.CurrentTargetObjectId);
             var allianceCombatTarget = inActiveFixedDuty && !fieldTreasureHuntArea && !onEnemyList && hostile && entity.InCombat == true
                 && !partyCombatTarget && IsAlliancePlayerTarget(frame, entity.CurrentTargetObjectId);
+            var friendlyNpcCombatTarget = inDutyCombat && !fieldTreasureHuntArea && !onEnemyList && hostile
+                && entity.InCombat == true
+                && IsFriendlyBattleNpcTarget(frame, entity.CurrentTargetObjectId);
+            var bossArenaUnlistedTarget = allowBossArenaUnlisted && !onEnemyList && hostile;
             var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
             var preDutyExcluded = excluded
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
@@ -210,7 +219,9 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             // 野外挖宝触发无 ContentId 的副本绑定时，非宝箱怪同样受仇恨列表约束，避免收尾、间隙或列表不可用时误切野怪。
             if (!canSelect
                 || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
-                || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
+                || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget
+                    && !friendlyNpcCombatTarget && !bossArenaUnlistedTarget
+                    && context.Scene == SmartTargetScene.Fixed
                     && (fieldTreasureHuntArea || restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
                 continue;
 
@@ -228,6 +239,10 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     activityPriority += 2;
                 else if (allianceCombatTarget)
                     activityPriority += 1;
+            }
+            else if (bossArenaUnlistedTarget && !partyCombatTarget && !friendlyNpcCombatTarget && entity.InCombat != true)
+            {
+                activityPriority -= 1;
             }
             // 可计入溅射的额外单位仍要通过敌对动作的准入条件，才能成为 AoE 主目标；
             // 副本内正在与小队交战的未入表敌人允许进入 AoE 候选，便于玩家建立群体仇恨前即选出最优溅射中心。
@@ -342,6 +357,27 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         targetId is > 0 and var id
         && TargetSelection.TryFindEntity(frame, id, out var target)
         && target is { IsPlayerCharacter: true, Category: CombatEntityCategory.Friendly };
+
+    private static bool HasOtherAlliancePlayers(in CombatFrame frame)
+    {
+        var selfId = frame.Player.ObjectId;
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId == 0UL || entity.ObjectId == selfId)
+                continue;
+            if (entity.IsAllianceMember == true
+                || (entity.IsPlayerCharacter == true && entity.Category == CombatEntityCategory.Friendly))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsFriendlyBattleNpcTarget(in CombatFrame frame, ulong? targetId) =>
+        targetId is > 0 and var id
+        && TargetSelection.TryFindEntity(frame, id, out var target)
+        && target is { Category: CombatEntityCategory.Friendly, IsPlayerCharacter: not true, ObjectKind: EntityObjectKind.BattleNpc };
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)

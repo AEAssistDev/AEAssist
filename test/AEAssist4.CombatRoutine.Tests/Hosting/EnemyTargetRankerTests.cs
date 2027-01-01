@@ -308,6 +308,87 @@ public sealed class EnemyTargetRankerTests
     }
 
     [Fact]
+    public void Issue482_DungeonAndAllianceRaidGuardUnpulledPacksWhileAdmittingFriendlyNpcAttackers()
+    {
+        var friendlyNpc = new EntitySnapshot
+        {
+            ObjectId = 20UL,
+            DataId = 8764u,
+            Category = CombatEntityCategory.Friendly,
+            ObjectKind = EntityObjectKind.BattleNpc,
+            IsPlayerCharacter = false,
+            IsHostile = false,
+            IsTargetable = false,
+            IsDead = false,
+            CurrentHp = 100_000,
+            MaxHp = 100_000,
+            PositionYalms = new System.Numerics.Vector3(0, 0, 5f),
+            HitboxRadiusYalms = 0.6f
+        };
+        var alliancePlayer = new EntitySnapshot
+        {
+            ObjectId = 901UL,
+            Category = CombatEntityCategory.Friendly,
+            IsPlayerCharacter = true,
+            IsAllianceMember = true,
+            IsHostile = false,
+            IsTargetable = true,
+            IsDead = false,
+            CurrentHp = 100_000,
+            MaxHp = 100_000,
+            PositionYalms = new System.Numerics.Vector3(0, 0, 8f),
+            HitboxRadiusYalms = 0.5f
+        };
+        var unpulled = Enemy(31, 4, maxHp: 500_000, hp: 500_000) with { InCombat = false, CurrentTargetObjectId = null };
+        var attackingAlliance = Enemy(32, 6, maxHp: 200_000, hp: 200_000) with { InCombat = true, CurrentTargetObjectId = 901UL };
+        var attackingFriendlyNpc = Enemy(33, 8, maxHp: 100_000, hp: 100_000) with { InCombat = true, CurrentTargetObjectId = 20UL };
+        var listedEnemy = Enemy(34, 15, maxHp: 50_000, hp: 50_000) with { InCombat = true };
+        var ranker = new EnemyTargetRanker([]);
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.HighestMaxHp };
+
+        // 1. 4 人迷宫（IsDungeon=true）：不误选未进战未入表小怪，但允许攻击友方战斗 NPC 的未入表小怪。
+        var dungeonNoNpcAttacker = Frame([friendlyNpc, unpulled, listedEnemy], 34) with
+        {
+            Encounter = default(EncounterSnapshot) with { ContentId = 10, DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true, IsDungeon = true, InBossBattle = true }
+        };
+        Assert.Equal(34UL, ranker.Pick(dungeonNoNpcAttacker, settings, false)?.ObjectId);
+
+        var dungeonWithNpcAttacker = dungeonNoNpcAttacker with
+        {
+            Entities = new EntitySnapshot[] { friendlyNpc, unpulled, attackingFriendlyNpc, listedEnemy }
+        };
+        Assert.Equal(33UL, ranker.Pick(dungeonWithNpcAttacker, settings, false)?.ObjectId);
+
+        // 2. 24 人团本（存在其他联盟玩家）：不误选未进战或攻击他盟玩家的小怪，但放行攻击友方战斗 NPC 的小怪。
+        var allianceOnly = Frame([alliancePlayer, unpulled, attackingAlliance, listedEnemy], 34) with
+        {
+            Encounter = default(EncounterSnapshot) with { ContentId = 20, DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true, IsDungeon = false, InBossBattle = true }
+        };
+        Assert.Equal(34UL, ranker.Pick(allianceOnly, settings, false)?.ObjectId);
+
+        var allianceWithNpcAttacker = allianceOnly with
+        {
+            Entities = new EntitySnapshot[] { alliancePlayer, friendlyNpc, unpulled, attackingAlliance, attackingFriendlyNpc, listedEnemy }
+        };
+        Assert.Equal(33UL, ranker.Pick(allianceWithNpcAttacker, settings, false)?.ObjectId);
+
+        // 3. 8 人讨伐/团本首领场地（非迷宫无他盟玩家）：存在已入表存活怪时，即使 HighestMaxHp 也不跨群拉未进战高血量怪。
+        var raidWithListed = Frame([unpulled, listedEnemy], 34) with
+        {
+            Encounter = default(EncounterSnapshot) with { ContentId = 30, DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true, IsDungeon = false, InBossBattle = true }
+        };
+        Assert.Equal(34UL, ranker.Pick(raidWithListed, settings, false)?.ObjectId);
+
+        // 无已入表存活怪时，立即选中未入表未进战增援。
+        var raidNoListed = raidWithListed with
+        {
+            Entities = new EntitySnapshot[] { unpulled, listedEnemy with { IsDead = true, CurrentHp = 0 } },
+            EnemyList = new(Availability.Available, default)
+        };
+        Assert.Equal(31UL, ranker.Pick(raidNoListed, settings, false)?.ObjectId);
+    }
+
+    [Fact]
     public void UsesEnmityMembershipAndDistinguishesEmptyFromUnavailable()
     {
         var frame = Frame(
