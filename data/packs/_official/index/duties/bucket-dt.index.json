@@ -70,14 +70,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/a30shantoto/scripts",
-      "sha256": "99ebef7f3fa852ee6ac79d8dca02593cd7815e19364670517b999755c07a1f25",
+      "sha256": "cf0804114d8c3948771304c9cce6ab782cd70e6e613e64430fea93231365113b",
       "sourceId": "_official",
       "territoryId": 1368,
       "scriptDirectory": "duties/a30shantoto/scripts",
       "files": [
         {
           "path": "duties/a30shantoto/scripts/A30shantotoEncounterScript.cs",
-          "sha256": "469171a05e4d2058969fce1cfd6e5c09ef551c7b3c0531e986aaaadb22aef598"
+          "sha256": "3c764788b9abda0c7c63a55633dab2fb927c2aa5ea39e45154d840add4ac59cf"
         }
       ]
     },
@@ -87,11 +87,11 @@
       "variant": "ecs-a30shantoto",
       "root": "bundle",
       "path": "duties/a30shantoto/timeline/forecast.json",
-      "sha256": "7b86c222259e9e7f7c5f4a2ab9c921d55f0484cf16be4326cfa2eec2fcdc874b",
+      "sha256": "8912a8f53162f6007c210f0e85ed83bfc8f2b00037701ad1c833ccccde34c4ee",
       "sourceId": "_official",
       "territoryId": 1368,
       "encounterId": "ecs-a30shantoto",
-      "encounterHash": "99ebef7f3fa852ee"
+      "encounterHash": "cf0804114d8c3948"
     },
     {
       "dutyKey": "ad01themerchantstale",
