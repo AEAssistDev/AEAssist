@@ -1,8 +1,49 @@
+using System.Text.Json;
+
 namespace AEAssist4.CombatReplay;
 
 /// <summary>Reconstructs cast geometry from recorded effects.</summary>
 public static partial class ReplayInputLoader
 {
+    /// <summary>Interprets only shapes with enough recorded dimensions to draw them.</summary>
+    public static ReplayCastGeometry? ReadCastGeometry(JsonElement data, long actor, uint action, long atMs)
+    {
+        var type = GetUInt32(data, "castType", 0u);
+        var shape = type switch
+        {
+            2 or 5 or 7 => "circle",
+            4 or 12 => "rect",
+            11 => "cross",
+            3 or 13 when GetFloat(data, "coneHalfAngleRad", 0f) > 0f => "cone",
+            10 when GetFloat(data, "innerRadius", 0f) > 0f => "donut",
+            _ => null,
+        };
+        var range = GetFloat(data, "effectRange", 0f);
+        var duration = GetInt64(data, "castRemMs", 0L);
+        if (duration <= 0L)
+            duration = GetInt64(data, "castTotalMs", GetInt64(data, "castDurationMs", 0L));
+        if (shape is null || range is <= 0f or > 200f || duration is <= 0L or > 120_000L || atMs > long.MaxValue - duration)
+            return null;
+
+        var ground = GetBool(data, "targetArea", false);
+        var x = GetNullableFloat(data, ground ? "castX" : "actorX");
+        var z = GetNullableFloat(data, ground ? "castZ" : "actorZ");
+        if (x is null || z is null)
+            return null;
+
+        var width = shape switch
+        {
+            "rect" or "cross" => GetFloat(data, "xAxis", 0f) / 2f,
+            "cone" => GetFloat(data, "coneHalfAngleRad", 0f),
+            "donut" => GetFloat(data, "innerRadius", 0f),
+            _ => 0f,
+        };
+        if (shape is "rect" or "cross" && width <= 0f)
+            return null;
+        var facing = GetFloat(data, "castRot", GetFloat(data, "actorRot", 0f));
+        return new ReplayCastGeometry(action, shape, x.Value, z.Value, range, width, facing, atMs + duration, actor);
+    }
+
     private static void BackfillCastStartedGeometryFromActionEffects(
         List<ReplayTimelineEvent> events,
         Dictionary<long, ActorTrackBuilder> actorBuilders,

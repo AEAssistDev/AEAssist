@@ -38,6 +38,7 @@ public static partial class ReplayInputLoader
         public PartyPosition PartyPosition { get; set; }
         public float HitboxRadiusYalms { get; set; }
         public uint MaxHp { get; set; }
+        public uint? RecordedMaxHp { get; set; }
         public bool InitialTargetable { get; set; }
         public bool IsFriendlyNpc { get; set; }
         public bool TookPlayerDamage { get; set; }
@@ -221,6 +222,7 @@ public static partial class ReplayInputLoader
                 PartyPosition = PartyPosition,
                 HitboxRadiusYalms = HitboxRadiusYalms,
                 MaxHp = MaxHp,
+                RecordedMaxHp = RecordedMaxHp,
                 InitialTargetable = InitialTargetable,
                 IsFriendlyNpc = IsFriendlyNpc,
                 SpawnAtMs = SpawnAtMs,

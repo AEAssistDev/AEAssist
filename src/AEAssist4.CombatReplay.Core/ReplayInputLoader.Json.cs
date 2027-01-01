@@ -6,7 +6,8 @@ namespace AEAssist4.CombatReplay;
 /// <summary>Reads scalar and enum values from combat log rows.</summary>
 public static partial class ReplayInputLoader
 {
-    private static ReplayEntityKind? TryParseEntityKind(string? raw)
+    /// <summary>Normalize actor kinds shared by local logs and replay fixtures.</summary>
+    public static ReplayEntityKind? TryParseEntityKind(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return null;
@@ -63,7 +64,8 @@ public static partial class ReplayInputLoader
     private static string? GetString(JsonElement obj, string prop) =>
         obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
-    private static long GetActorId(JsonElement obj, string prop, long fallback)
+    /// <summary>Read signed, unsigned or decimal-string actor IDs without losing high bits.</summary>
+    public static long GetActorId(JsonElement obj, string prop, long fallback)
     {
         if (!obj.TryGetProperty(prop, out var el) || el.ValueKind == JsonValueKind.Null)
             return fallback;

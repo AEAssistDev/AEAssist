@@ -1411,6 +1411,8 @@
   "dutyflow.debug.trace_header": "State Trace ({0}/{1})",
   "dutyflow.debug.clear_trace": "Clear Trace",
   "dutyflow.debug.copy_summary": "Copy Summary",
+  "combat.replay.last_fight": "Review last fight",
+  "combat.replay.launch_failed": "Could not open the replay. Check that Studio Tools is installed.",
   "dutyflow.editor.open": "Edit waypoints",
   "dutyflow.editor.close": "Hide waypoint editor",
   "dutyflow.editor.local_hint": "Open the local draft first. Hiding the toolbar keeps edits for this session. Save to continue in Studio without changing the running route.",
