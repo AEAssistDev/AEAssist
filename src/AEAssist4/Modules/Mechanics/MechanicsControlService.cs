@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
 using AEAssist4.Movement;
 using Dalamud.Plugin;
@@ -114,8 +115,9 @@ internal sealed class MechanicsControlService : IMechanicsControlService
             using var document = JsonDocument.Parse(json);
             return TryParseConfigPatch(document.RootElement, out patch);
         }
-        catch (JsonException)
+        catch (JsonException boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             return false;
         }
     }

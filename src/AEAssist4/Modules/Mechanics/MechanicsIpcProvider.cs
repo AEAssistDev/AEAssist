@@ -1,4 +1,5 @@
 using AEAssist4.Config;
+using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
 using AEAssist4.Movement;
 using Dalamud.Plugin;
@@ -150,8 +151,9 @@ internal sealed class MechanicsIpcProvider : IDisposable
         {
             provider?.UnregisterFunc();
         }
-        catch (Exception)
+        catch (Exception boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             // 忽略宿主接口在卸载期的重复注销或不支持异常。
         }
     }
@@ -162,8 +164,9 @@ internal sealed class MechanicsIpcProvider : IDisposable
         {
             provider?.UnregisterFunc();
         }
-        catch (Exception)
+        catch (Exception boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             // 忽略宿主接口在卸载期的重复注销或不支持异常。
         }
     }
