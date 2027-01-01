@@ -272,7 +272,9 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvanceIntoEnteredBossArena(in DutyFlowContext ctx)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count
+        // SetPos 落地只证明抵达了当前目标，不能据此把中间拉怪节点视为已经经过。
+        if (_document is null || _document.RequiresDirectTeleport || ctx.UseSetPosMovement || ctx.EnableSetPosPullNpc
+            || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count
             || ResolveNextIndex(_document.Nodes[_nodeIndex], _nodeIndex) != _nodeIndex + 1)
             return false;
 
@@ -359,7 +361,8 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvancePassedPullNodes(in DutyFlowContext ctx, DutyFlowNode currentNode, Vector3 currentTarget)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding)
+        if (_document is null || _document.RequiresDirectTeleport || ctx.UseSetPosMovement || ctx.EnableSetPosPullNpc
+            || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding)
             return false;
         var nextIndex = ResolveNextIndex(currentNode, _nodeIndex);
         if ((uint)nextIndex >= (uint)_document.Nodes.Count)

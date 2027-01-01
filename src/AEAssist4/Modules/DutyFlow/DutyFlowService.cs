@@ -1905,6 +1905,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             MacroNavConsecutiveFailures = macroFeedback.ConsecutiveFailures,
             WasMacroMovingLastFrame = macroFeedback.WasMovingLastFrame,
             WasMacroTeleportedLastFrame = macroFeedback.WasTeleportedLastFrame || _sawMacroTeleportSinceLastTick,
+            UseSetPosMovement = _configuration.DutyFlow.MovementMode == DutyFlowMovementMode.SetPos && inDuty,
             EnableSetPosPullNpc = _configuration.DutyFlow.MovementMode == DutyFlowMovementMode.SetPos
                 && _configuration.DutyFlow.SetPosPullNpc
                 && inDuty,

@@ -9,6 +9,7 @@ namespace AEAssist4.DutyFlow.Tests;
 /// Issue #325（T1292 永远幽界四人本自动副本流程异常）回归测试：
 /// 远端队友开怪不提前打断寻路、斜坡拉怪高度差保持进战与动态锚点重定、治疗领先不触发 30s 假死停等，
 /// 以及脱战/进场后前向跳过已越过 PullAnchor（含进入 BossArena 且严禁跨越门/转场门控与发卡弯）。
+/// Issue #470：SetPos 模式不得把瞬移到达下游位置误判为已经经过中间拉怪节点。
 /// </summary>
 public sealed class DutyFlowIssue325RegressionTests
 {
@@ -55,10 +56,13 @@ public sealed class DutyFlowIssue325RegressionTests
         bool encounterInBossBattle = false,
         DutyFlowRoleCategory role = DutyFlowRoleCategory.Caster,
         DutyFlowActor[]? party = null,
-        DutyFlowActor[]? nearby = null) => new()
+        DutyFlowActor[]? nearby = null,
+        bool enableSetPosPullNpc = false,
+        bool useSetPosMovement = false,
+        uint territoryId = 1292u) => new()
         {
             NowSec = nowSec,
-            TerritoryId = 1292u,
+            TerritoryId = territoryId,
             InDuty = true,
             IsDutyStarted = true,
             InCombat = inCombat,
@@ -67,7 +71,9 @@ public sealed class DutyFlowIssue325RegressionTests
             PlayerGameObjectId = 100UL,
             PlayerPosition = playerPos,
             PartyActors = party ?? [],
-            NearbyActors = nearby ?? []
+            NearbyActors = nearby ?? [],
+            UseSetPosMovement = useSetPosMovement,
+            EnableSetPosPullNpc = enableSetPosPullNpc
         };
 
     [Fact]
@@ -349,5 +355,65 @@ public sealed class DutyFlowIssue325RegressionTests
         Assert.Equal("pull_1", hairpinStep.NodeId);
         Assert.True(hairpinStep.MoveRequest.IsActive);
         Assert.Equal(new Vector3(0f, 1f, 40f), hairpinStep.MoveRequest.TargetPosition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Issue470SetPosModeDoesNotSkipAitiascopePullsAfterTeleportingIntoSecondBossArena(bool enableSetPosPullNpc)
+    {
+        var officialDoc = LoadOfficialFlow("d_o3d1_1142");
+        var firstPullIndex = officialDoc.Nodes.FindIndex(n => n.Id == "lgb_wp_9");
+        var secondBossIndex = officialDoc.Nodes.FindIndex(n => n.Id == "boss_2_d_o3d1_1142_b2");
+        Assert.True(firstPullIndex >= 0 && secondBossIndex > firstPullIndex);
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = officialDoc.TerritoryId,
+            DutyKey = officialDoc.DutyKey,
+            Nodes = officialDoc.Nodes.GetRange(firstPullIndex, secondBossIndex - firstPullIndex + 1)
+        };
+        var firstPull = doc.Nodes[0];
+        var secondBoss = doc.Nodes[^1];
+        Assert.Equal(6, doc.Nodes.Count(n => n.Kind == DutyFlowNodeKind.PullAnchor));
+
+        var engine = new DutyFlowEngine(new RecordingFlowPort());
+        Assert.True(engine.Start(doc, DutyFlowRoleCategory.Caster, firstPull.Position.ToVector3(), nowSec: 0f).IsValid);
+
+        // SetPos 直接落到老二场内并不代表已经经过或触发前面的六个拉怪节点。
+        var step = engine.Tick(MakeContext(
+            secondBoss.Position.ToVector3(), nowSec: 1f,
+            enableSetPosPullNpc: enableSetPosPullNpc, useSetPosMovement: true, territoryId: officialDoc.TerritoryId));
+
+        Assert.Equal("lgb_wp_9", step.NodeId);
+        Assert.True(step.MoveRequest.IsActive);
+        Assert.Equal(firstPull.Position.ToVector3(), step.MoveRequest.TargetPosition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Issue470SetPosModeDoesNotSkipUnvisitedPullAnchorsDuringForwardCatchUp(bool enableSetPosPullNpc)
+    {
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 1292u,
+            DutyKey = "issue_470_setpos_catchup",
+            Nodes =
+            [
+                new DutyFlowNode { Id = "pull_1", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(0f, 1f, 0f) },
+                new DutyFlowNode { Id = "pull_2", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(30f, 1f, 0f) },
+                new DutyFlowNode { Id = "pull_3", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(60f, 1f, 0f) }
+            ]
+        };
+        var engine = new DutyFlowEngine(new RecordingFlowPort());
+        Assert.True(engine.Start(doc, DutyFlowRoleCategory.Caster, new Vector3(0f, 1f, 0f), nowSec: 0f).IsValid);
+
+        var step = engine.Tick(MakeContext(
+            new Vector3(60f, 1f, 0f), nowSec: 1f,
+            enableSetPosPullNpc: enableSetPosPullNpc, useSetPosMovement: true));
+
+        Assert.Equal("pull_1", step.NodeId);
+        Assert.True(step.MoveRequest.IsActive);
+        Assert.Equal(new Vector3(0f, 1f, 0f), step.MoveRequest.TargetPosition);
     }
 }
