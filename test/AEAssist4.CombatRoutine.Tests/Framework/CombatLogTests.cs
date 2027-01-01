@@ -699,6 +699,33 @@ public sealed class CombatLogTests : IDisposable
     }
 
     [Fact]
+    public void BoundaryWindowPrioritizesRecentFailuresBeforeProjectionTrimsTheList()
+    {
+        var clock = new FakeClock(0);
+        var meter = new BoundaryDiagnostics(clock);
+        var error = new IOException();
+        var size = DebugProjectionLimits.Default.MaxCollectionItems;
+        for (var i = 0; i <= size; ++i)
+        {
+            clock.Advance(1);
+            meter.Observe(error, "Source.cs", "Read", i);
+        }
+        clock.Advance(1);
+        meter.Observe(error, "Source.cs", "Read", 1);
+
+        var snapshot = meter.Project();
+        var rows = snapshot["sites"]!.AsArray();
+        Assert.Equal(size, rows.Count);
+        Assert.Equal(size + 1, snapshot["totalSites"]!.GetValue<int>());
+        Assert.True(snapshot["sitesTruncated"]!.GetValue<bool>());
+        Assert.Equal(1, rows[0]!["line"]!.GetValue<int>());
+        Assert.Equal(2L, rows[0]!["count"]!.GetValue<long>());
+        Assert.Equal(size, rows[1]!["line"]!.GetValue<int>());
+        Assert.DoesNotContain(rows, row => row!["line"]!.GetValue<int>() == 0);
+        Assert.Equal(0L, snapshot["overflow"]!.GetValue<long>());
+    }
+
+    [Fact]
     public void BoundaryCountersKeepTrackingKnownSitesAfterReachingCapacity()
     {
         var meter = new BoundaryDiagnostics(new FakeClock(0));
@@ -708,7 +735,13 @@ public sealed class CombatLogTests : IDisposable
         Assert.False(meter.Observe(error, "Host.cs", "Request", 513));
         Assert.False(meter.Observe(error, "Host.cs", "Request", 1));
 
-        var snapshot = meter.Project();
+        var empty = meter.Project(0);
+        Assert.Empty(empty["sites"]!.AsArray());
+        Assert.Equal(512, empty["totalSites"]!.GetValue<int>());
+        Assert.True(empty["sitesTruncated"]!.GetValue<bool>());
+
+        var snapshot = meter.Project(512);
+        Assert.False(snapshot.ContainsKey("sitesTruncated"));
         Assert.Equal(1L, snapshot["overflow"]!.GetValue<long>());
         var sites = snapshot["sites"]!.AsArray();
         Assert.Equal(512, sites.Count);

@@ -704,6 +704,7 @@ public sealed class EncounterHost : IDisposable
     /// 离线回放预热：同步加载副本目录、切换至目标场景并等待后台自定义脚本编译完成，
     /// 确保首帧起即可激活自定义机制脚本（不影响线上 <see cref="EvaluateFrame"/> 的异步行为）。
     /// </summary>
+    [SuppressMessage("AEAssist4", "AEAS0010", Justification = "Offline replay must finish loading the encounter before stepping the clock.")]
     public bool PrewarmTerritoryForReplay(uint territoryId, TimeSpan timeout)
     {
         if (_disposed || territoryId == 0u)
@@ -731,6 +732,7 @@ public sealed class EncounterHost : IDisposable
     /// 离线回放与测试用同步预热：加载指定野外遭遇条目脚本并等待编译完成。
     /// 已移除条目（<c>removed_*</c>）或未知条目始终返回 false。
     /// </summary>
+    [SuppressMessage("AEAssist4", "AEAS0010", Justification = "Offline replay must finish loading the entry before stepping the clock.")]
     public bool PrewarmOverworldForReplay(string entryKey, TimeSpan timeout)
     {
         if (_disposed || string.IsNullOrWhiteSpace(entryKey))

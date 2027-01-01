@@ -3134,6 +3134,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             }
         }
 
+        [SuppressMessage("AEAssist4", "AEAS0010", Justification = "Offline preview harness waits for the pending catalog.")]
         public bool WaitForCompletion(int timeoutMs)
         {
             Task? task;

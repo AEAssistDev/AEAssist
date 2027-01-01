@@ -16,6 +16,7 @@ internal sealed class BoundaryDiagnostics(IClock clock)
     private readonly Dictionary<Site, Counter> _counters = [];
     private readonly object _gate = new();
     private long _overflow;
+    private long _sequence;
 
     private readonly record struct Site(string File, string Member, int Line);
 
@@ -24,6 +25,7 @@ internal sealed class BoundaryDiagnostics(IClock clock)
         public long Count;
         public long NextSample;
         public long LastSeen;
+        public long Sequence;
         public string Error = string.Empty;
     }
 
@@ -54,6 +56,7 @@ internal sealed class BoundaryDiagnostics(IClock clock)
             count = ++counter.Count;
             counter.Error = type;
             counter.LastSeen = clock.ElapsedMs;
+            counter.Sequence = ++_sequence;
             if (counter.LastSeen < counter.NextSample)
                 return false;
             counter.NextSample = counter.LastSeen + IntervalMs;
@@ -72,15 +75,21 @@ internal sealed class BoundaryDiagnostics(IClock clock)
         return true;
     }
 
-    internal static JsonObject Snapshot() => Shared.Project();
+    internal static JsonObject Snapshot(int maxItems = MaxSites) => Shared.Project(maxItems);
 
-    internal JsonObject Project()
+    internal JsonObject Project() => Project(DebugProjectionLimits.Default.MaxCollectionItems);
+
+    internal JsonObject Project(int maxItems)
     {
         var rows = new JsonArray();
         lock (_gate)
         {
             var now = clock.ElapsedMs;
-            foreach (var (site, count) in _counters)
+            var recent = _counters.OrderByDescending(pair => pair.Value.LastSeen)
+                .ThenByDescending(pair => pair.Value.Count)
+                .ThenByDescending(pair => pair.Value.Sequence)
+                .Take(Math.Clamp(maxItems, 0, MaxSites));
+            foreach (var (site, count) in recent)
             {
                 rows.Add(new JsonObject
                 {
@@ -92,7 +101,15 @@ internal sealed class BoundaryDiagnostics(IClock clock)
                     ["ageMs"] = Math.Max(0, now - count.LastSeen),
                 });
             }
-            return new JsonObject { ["sites"] = rows, ["overflow"] = _overflow };
+            var result = new JsonObject
+            {
+                ["sites"] = rows,
+                ["totalSites"] = _counters.Count,
+                ["overflow"] = _overflow,
+            };
+            if (rows.Count < _counters.Count)
+                result["sitesTruncated"] = true;
+            return result;
         }
     }
 }

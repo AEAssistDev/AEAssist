@@ -9,6 +9,25 @@ namespace AEAssist4.CombatRoutine.Tests.Framework;
 public sealed class ManagedBackgroundWorkHostTests
 {
     [Fact]
+    public async Task LinkedRequestsRespectCallerTimeoutAndServiceCancellationIndependently()
+    {
+        using var host = new ManagedBackgroundWorkHost("Requests");
+        using var caller = new CancellationTokenSource();
+        using var request = host.Link(caller.Token);
+        using var sibling = host.Link(CancellationToken.None);
+        using var timed = host.Link(CancellationToken.None, TimeSpan.Zero);
+        var timeout = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = timed.Token.Register(() => timeout.TrySetResult());
+        await timeout.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(request.IsCancellationRequested);
+        caller.Cancel();
+        Assert.True(request.IsCancellationRequested);
+        Assert.False(sibling.IsCancellationRequested);
+        host.Stop();
+        Assert.True(sibling.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task StopCancelsActiveWorkAndRejectsSubsequentDispatch()
     {
         using var host = new ManagedBackgroundWorkHost("ShutdownTest");

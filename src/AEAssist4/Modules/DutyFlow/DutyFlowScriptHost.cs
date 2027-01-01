@@ -634,6 +634,7 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
                 toUnload[i]?.Unload();
         }
 
+        [SuppressMessage("AEAssist4", "AEAS0010", Justification = "Offline script harness waits for the requested generation.")]
         public bool WaitForAllForTest(int timeoutMs)
         {
             Task[] tasks;
