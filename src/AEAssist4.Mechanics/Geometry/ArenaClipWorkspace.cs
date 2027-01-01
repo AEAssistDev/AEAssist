@@ -10,20 +10,20 @@ public sealed class ArenaClipWorkspace
     /// <summary>单个工作区缓冲可容纳的最大多边形顶点数。</summary>
     public const int MaxPolygonVertices = 128;
 
-    /// <summary>单个乒乓池可同时容纳的最大凸多边形片数。</summary>
-    public const int MaxPoolPolygons = 96;
-
-    /// <summary>单次多边形池容量上限（每片按最大顶点数独立切槽）。</summary>
-    internal const int PoolSlotStride = MaxPolygonVertices;
+    private const int InitialStackFrames = 512;
+    private const int InitialStackVertices = 8192;
+    private const int InitialHoleAabbCapacity = 64;
 
     internal readonly Vector2[] UnitCircle64;
     internal readonly Vector2[] UnitCircle36;
+    internal readonly Vector2[] UnitCircle32;
 
     internal readonly Vector2[] TempA = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] TempB = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] TempC = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] Subject = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] ClipPoly = new Vector2[MaxPolygonVertices];
+    internal readonly Vector2[] ActivePoly = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] RemA = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] RemB = new Vector2[MaxPolygonVertices];
     internal readonly Vector2[] CutOut = new Vector2[MaxPolygonVertices];
@@ -31,46 +31,87 @@ public sealed class ArenaClipWorkspace
     internal readonly Vector2[] RingOuter = new Vector2[ArenaShapeClipper.HazardCircleSegments + 1];
     internal readonly Vector2[] RingInner = new Vector2[ArenaShapeClipper.HazardCircleSegments + 1];
 
-    internal readonly Vector2[] PoolAVerts = new Vector2[MaxPoolPolygons * PoolSlotStride];
-    internal readonly int[] PoolACounts = new int[MaxPoolPolygons];
-    internal int PoolACount;
+    internal Vector2[] HoleAabbMin = new Vector2[InitialHoleAabbCapacity];
+    internal Vector2[] HoleAabbMax = new Vector2[InitialHoleAabbCapacity];
 
-    internal readonly Vector2[] PoolBVerts = new Vector2[MaxPoolPolygons * PoolSlotStride];
-    internal readonly int[] PoolBCounts = new int[MaxPoolPolygons];
-    internal int PoolBCount;
+    private Vector2[] _stackVerts = new Vector2[InitialStackVertices];
+    private int[] _stackOffsets = new int[InitialStackFrames];
+    private int[] _stackCounts = new int[InitialStackFrames];
+    private int[] _stackNextHole = new int[InitialStackFrames];
+    private int _stackCount;
+    private int _stackVertCount;
 
     /// <summary>初始化固定容量裁切工作区并预计算 CCW 单位圆顶点表。</summary>
     public ArenaClipWorkspace()
     {
         UnitCircle64 = BuildUnitCircle(ArenaShapeClipper.ArenaCircleSegments);
         UnitCircle36 = BuildUnitCircle(ArenaShapeClipper.HazardCircleSegments);
+        UnitCircle32 = BuildUnitCircle(ArenaShapeClipper.HoleCircleSegments);
     }
 
-    internal void ResetPoolA() => PoolACount = 0;
-
-    internal void ResetPoolB() => PoolBCount = 0;
-
-    internal bool TryAddToPoolA(ReadOnlySpan<Vector2> poly)
-        => TryAddToPool(PoolAVerts, PoolACounts, ref PoolACount, poly);
-
-    internal bool TryAddToPoolB(ReadOnlySpan<Vector2> poly)
-        => TryAddToPool(PoolBVerts, PoolBCounts, ref PoolBCount, poly);
-
-    internal ReadOnlySpan<Vector2> GetPoolAPolygon(int index)
-        => PoolAVerts.AsSpan(index * PoolSlotStride, PoolACounts[index]);
-
-    internal ReadOnlySpan<Vector2> GetPoolBPolygon(int index)
-        => PoolBVerts.AsSpan(index * PoolSlotStride, PoolBCounts[index]);
-
-    private static bool TryAddToPool(Vector2[] verts, int[] counts, ref int polyCount, ReadOnlySpan<Vector2> poly)
+    internal void ResetStack()
     {
-        if (polyCount >= MaxPoolPolygons || poly.Length < 3 || poly.Length > MaxPolygonVertices)
-            return false;
+        _stackCount = 0;
+        _stackVertCount = 0;
+    }
 
-        var offset = polyCount * PoolSlotStride;
-        poly.CopyTo(verts.AsSpan(offset, poly.Length));
-        counts[polyCount] = poly.Length;
-        polyCount++;
+    internal void EnsureHoleAabbCapacity(int count)
+    {
+        if (count <= HoleAabbMin.Length)
+            return;
+
+        var newCap = HoleAabbMin.Length;
+        while (newCap < count)
+            newCap *= 2;
+        Array.Resize(ref HoleAabbMin, newCap);
+        Array.Resize(ref HoleAabbMax, newCap);
+    }
+
+    internal void PushStack(ReadOnlySpan<Vector2> poly, int nextHoleIndex)
+    {
+        if (poly.Length < 3)
+            return;
+
+        var len = Math.Min(poly.Length, MaxPolygonVertices);
+        if (_stackCount >= _stackOffsets.Length)
+        {
+            var newFrames = _stackOffsets.Length * 2;
+            Array.Resize(ref _stackOffsets, newFrames);
+            Array.Resize(ref _stackCounts, newFrames);
+            Array.Resize(ref _stackNextHole, newFrames);
+        }
+
+        if (_stackVertCount + len > _stackVerts.Length)
+        {
+            var newCap = _stackVerts.Length;
+            while (newCap < _stackVertCount + len)
+                newCap *= 2;
+            Array.Resize(ref _stackVerts, newCap);
+        }
+
+        poly[..len].CopyTo(_stackVerts.AsSpan(_stackVertCount, len));
+        _stackOffsets[_stackCount] = _stackVertCount;
+        _stackCounts[_stackCount] = len;
+        _stackNextHole[_stackCount] = nextHoleIndex;
+        _stackCount++;
+        _stackVertCount += len;
+    }
+
+    internal bool TryPopStack(Vector2[] dst, out int count, out int nextHoleIndex)
+    {
+        if (_stackCount == 0)
+        {
+            count = 0;
+            nextHoleIndex = 0;
+            return false;
+        }
+
+        _stackCount--;
+        var offset = _stackOffsets[_stackCount];
+        count = _stackCounts[_stackCount];
+        nextHoleIndex = _stackNextHole[_stackCount];
+        _stackVerts.AsSpan(offset, count).CopyTo(dst);
+        _stackVertCount = offset;
         return true;
     }
 

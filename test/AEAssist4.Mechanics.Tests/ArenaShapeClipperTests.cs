@@ -23,15 +23,21 @@ public sealed class ArenaShapeClipperTests
             Assert.True(worldPolygon.Length >= 3);
             FillCount++;
 
+            var origin = worldPolygon[0];
             var area2 = 0f;
-            var centroid = Vector2.Zero;
-            for (var i = 0; i < worldPolygon.Length; i++)
+            var centroid = origin;
+            TrackPoint(origin);
+            for (var i = 1; i < worldPolygon.Length; i++)
             {
-                var a = worldPolygon[i];
-                var b = worldPolygon[(i + 1) % worldPolygon.Length];
-                area2 += (a.X * b.Y) - (b.X * a.Y);
-                centroid += a;
-                TrackPoint(a);
+                var p = worldPolygon[i];
+                centroid += p;
+                TrackPoint(p);
+                if (i >= 2)
+                {
+                    var a = worldPolygon[i - 1] - origin;
+                    var b = p - origin;
+                    area2 += (a.X * b.Y) - (a.Y * b.X);
+                }
             }
 
             Assert.True(area2 > 0f, $"Expected CCW polygon, got signed area2={area2}");
@@ -333,6 +339,146 @@ public sealed class ArenaShapeClipperTests
             minAlloc = Math.Min(minAlloc, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
+        Assert.Equal(0, minAlloc);
+    }
+
+    [Fact]
+    public void CompositeArenaWithManyCircularHoles_DeckFillAndHazardPreserveFullAreaWithoutOverflow()
+    {
+        var ws = new ArenaClipWorkspace();
+        var outer4 = ArenaBounds.CreateRect(new Vector2(100f, 100f), 20f, 20f, rotationRadians: -0.18f);
+        var holes4 = new[]
+        {
+            ArenaBounds.CreateCircle(new Vector2(89f, 89f), 3.2f),
+            ArenaBounds.CreateCircle(new Vector2(89f, 102f), 3.0f),
+            ArenaBounds.CreateCircle(new Vector2(111f, 109f), 2.8f),
+            ArenaBounds.CreateCircle(new Vector2(113f, 89f), 2.2f),
+        };
+        var composite4 = ArenaBounds.CreateComposite(outer4, holes4);
+        var expectedArea4 = (40f * 40f) - (MathF.PI * ((3.2f * 3.2f) + (3.0f * 3.0f) + (2.8f * 2.8f) + (2.2f * 2.2f)));
+
+        var deck4 = new RecordingConsumer { Bounds = composite4 };
+        ArenaShapeClipper.EmitArenaDeckFill(in composite4, ws, ref deck4);
+        Assert.True(deck4.FillCount > 0 && deck4.FillCount < 220, $"Unexpected convex piece count: {deck4.FillCount}");
+        Assert.True(deck4.MaxOutsideDepth <= InsideTol, $"Deck leaked outside arena by {deck4.MaxOutsideDepth:F4}");
+        Assert.InRange(deck4.TotalFillArea, expectedArea4 * 0.985f, expectedArea4 * 1.015f);
+
+        var fullHazard = HazardPrimitive.CreateCircle(new Vector2(100f, 100f), 40f, 0f, 5f);
+        var hazard4 = new RecordingConsumer { Bounds = composite4 };
+        ArenaShapeClipper.ClipHazard(in composite4, in fullHazard, ws, ref hazard4);
+        Assert.True(hazard4.FillCount > 0);
+        Assert.True(hazard4.MaxOutsideDepth <= InsideTol, $"Hazard leaked outside arena by {hazard4.MaxOutsideDepth:F4}");
+        Assert.InRange(hazard4.TotalFillArea, expectedArea4 * 0.985f, expectedArea4 * 1.015f);
+
+        // 8 个圆孔洞压力场景（含 2 个互相重叠与 1 个越界圆洞）不得满溢丢片且保持稳态零堆分配。
+        var outer8 = ArenaBounds.CreateRect(new Vector2(100f, 100f), 22f, 22f);
+        var holes8 = new[]
+        {
+            ArenaBounds.CreateCircle(new Vector2(88f, 88f), 3.0f),
+            ArenaBounds.CreateCircle(new Vector2(100f, 88f), 2.8f),
+            ArenaBounds.CreateCircle(new Vector2(112f, 88f), 3.2f),
+            ArenaBounds.CreateCircle(new Vector2(90f, 100f), 2.6f),
+            ArenaBounds.CreateCircle(new Vector2(93f, 101f), 2.6f), // 重叠孔洞
+            ArenaBounds.CreateCircle(new Vector2(112f, 100f), 2.4f),
+            ArenaBounds.CreateCircle(new Vector2(96f, 114f), 3.0f),
+            ArenaBounds.CreateCircle(new Vector2(121f, 116f), 4.0f), // 部分伸出场外
+        };
+        var composite8 = ArenaBounds.CreateComposite(outer8, holes8);
+        var outerArea8 = 44f * 44f;
+
+        var deck8 = new RecordingConsumer { Bounds = composite8 };
+        ArenaShapeClipper.EmitArenaDeckFill(in composite8, ws, ref deck8);
+        Assert.True(deck8.FillCount > 0);
+        Assert.True(deck8.MaxOutsideDepth <= InsideTol);
+        Assert.InRange(deck8.TotalFillArea, outerArea8 * 0.5f, outerArea8);
+
+        var hazard8 = new RecordingConsumer { Bounds = composite8 };
+        ArenaShapeClipper.ClipHazard(in composite8, in fullHazard, ws, ref hazard8);
+        Assert.True(hazard8.FillCount > 0);
+        Assert.True(hazard8.MaxOutsideDepth <= InsideTol);
+        Assert.InRange(hazard8.TotalFillArea, outerArea8 * 0.5f, outerArea8);
+
+        var sink = default(NoopConsumer);
+        for (var i = 0; i < 4; i++)
+        {
+            ArenaShapeClipper.EmitArenaDeckFill(in composite8, ws, ref sink);
+            ArenaShapeClipper.ClipHazard(in composite8, in fullHazard, ws, ref sink);
+        }
+
+        var minAlloc = long.MaxValue;
+        for (var i = 0; i < 8; i++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            ArenaShapeClipper.EmitArenaDeckFill(in composite8, ws, ref sink);
+            ArenaShapeClipper.ClipHazard(in composite8, in fullHazard, ws, ref sink);
+            minAlloc = Math.Min(minAlloc, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, minAlloc);
+    }
+
+    [Fact]
+    public void ComplexPolygonArenaWithMultipleCircularHoles_PreservesFullAreaAndZeroAlloc()
+    {
+        var ws = new ArenaClipWorkspace();
+        var outer = new[]
+        {
+            new Vector2(80f, 80f), new Vector2(120f, 80f),
+            new Vector2(120f, 120f), new Vector2(80f, 120f),
+        };
+        var centers = new[]
+        {
+            new Vector2(90f, 90f),
+            new Vector2(110f, 90f),
+            new Vector2(90f, 110f),
+            new Vector2(110f, 110f),
+        };
+        const float holeRadius = 3.0f;
+        const int segs = 16;
+        var holes = new Vector2[centers.Length][];
+        for (var h = 0; h < centers.Length; h++)
+        {
+            var ring = new Vector2[segs];
+            for (var i = 0; i < segs; i++)
+            {
+                var (sin, cos) = MathF.SinCos(i * (MathF.Tau / segs));
+                ring[i] = centers[h] + (new Vector2(cos, sin) * holeRadius);
+            }
+            holes[h] = ring;
+        }
+
+        var complex = ComplexPolygonArena.Create([outer], holes);
+        var arena = ArenaBounds.CreateComplexPolygon(complex);
+        var expectedHoleArea = segs * 0.5f * holeRadius * holeRadius * MathF.Sin(MathF.Tau / segs);
+        var expectedArea = (40f * 40f) - (centers.Length * expectedHoleArea);
+
+        var deck = new RecordingConsumer { Bounds = arena };
+        ArenaShapeClipper.EmitArenaDeckFill(in arena, ws, ref deck);
+        Assert.True(deck.FillCount > 0);
+        Assert.True(deck.MaxOutsideDepth <= InsideTol);
+        Assert.InRange(deck.TotalFillArea, expectedArea * 0.98f, expectedArea * 1.02f);
+
+        var fullHazard = HazardPrimitive.CreateCircle(new Vector2(100f, 100f), 40f, 0f, 5f);
+        var hazard = new RecordingConsumer { Bounds = arena };
+        ArenaShapeClipper.ClipHazard(in arena, in fullHazard, ws, ref hazard);
+        Assert.True(hazard.FillCount > 0);
+        Assert.True(hazard.MaxOutsideDepth <= InsideTol);
+        Assert.InRange(hazard.TotalFillArea, expectedArea * 0.98f, expectedArea * 1.02f);
+
+        var sink = default(NoopConsumer);
+        for (var i = 0; i < 4; i++)
+        {
+            ArenaShapeClipper.EmitArenaDeckFill(in arena, ws, ref sink);
+            ArenaShapeClipper.ClipHazard(in arena, in fullHazard, ws, ref sink);
+        }
+
+        var minAlloc = long.MaxValue;
+        for (var i = 0; i < 8; i++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            ArenaShapeClipper.EmitArenaDeckFill(in arena, ws, ref sink);
+            ArenaShapeClipper.ClipHazard(in arena, in fullHazard, ws, ref sink);
+            minAlloc = Math.Min(minAlloc, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
         Assert.Equal(0, minAlloc);
     }
 

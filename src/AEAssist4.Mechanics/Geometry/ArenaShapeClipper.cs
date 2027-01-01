@@ -8,8 +8,11 @@ namespace AEAssist4.Mechanics;
 /// </summary>
 public static class ArenaShapeClipper
 {
-    /// <summary>圆形场地/孔洞离散化边数。</summary>
+    /// <summary>圆形场地离散化边数。</summary>
     public const int ArenaCircleSegments = 64;
+
+    /// <summary>圆形孔洞抠除离散化边数（配合 AABB 预切兼顾雷达精度与片数控制）。</summary>
+    public const int HoleCircleSegments = 32;
 
     /// <summary>圆形/月环危险原语离散化边数。</summary>
     public const int HazardCircleSegments = 36;
@@ -194,10 +197,9 @@ public static class ArenaShapeClipper
                     return;
                 }
 
-                workspace.ResetPoolA();
-                workspace.TryAddToPoolA(workspace.Subject.AsSpan(0, outerCount));
-                SubtractCompositeHoles(parts.AsSpan()[1..], workspace);
-                FlushPoolA(workspace, ref consumer);
+                var holes = parts.AsSpan()[1..];
+                PrepareCompositeHoleAabbs(holes, workspace);
+                EmitWithoutCompositeHoles(workspace.Subject.AsSpan(0, outerCount), holes, workspace, ref consumer);
                 break;
             }
 
@@ -205,6 +207,9 @@ public static class ArenaShapeClipper
             {
                 var triCount = complex.TriangleCount;
                 var holeTriCount = complex.HoleTriangleCount;
+                if (holeTriCount > 0)
+                    PrepareComplexHoleAabbs(complex, holeTriCount, workspace);
+
                 Span<Vector2> tri = stackalloc Vector2[3];
                 for (var t = 0; t < triCount; t++)
                 {
@@ -215,10 +220,7 @@ public static class ArenaShapeClipper
                         continue;
                     }
 
-                    workspace.ResetPoolA();
-                    workspace.TryAddToPoolA(tri);
-                    SubtractComplexHoleTriangles(complex, workspace);
-                    FlushPoolA(workspace, ref consumer);
+                    EmitWithoutComplexHoles(tri, complex, holeTriCount, workspace, ref consumer);
                 }
                 break;
             }
@@ -289,10 +291,9 @@ public static class ArenaShapeClipper
                     return;
                 }
 
-                workspace.ResetPoolA();
-                workspace.TryAddToPoolA(workspace.TempA.AsSpan(0, n));
-                SubtractCompositeHoles(parts.AsSpan()[1..], workspace);
-                FlushPoolA(workspace, ref consumer);
+                var holes = parts.AsSpan()[1..];
+                PrepareCompositeHoleAabbs(holes, workspace);
+                EmitWithoutCompositeHoles(workspace.TempA.AsSpan(0, n), holes, workspace, ref consumer);
                 break;
             }
 
@@ -304,6 +305,9 @@ public static class ArenaShapeClipper
 
                 var triCount = complex.TriangleCount;
                 var holeTriCount = complex.HoleTriangleCount;
+                if (holeTriCount > 0)
+                    PrepareComplexHoleAabbs(complex, holeTriCount, workspace);
+
                 Span<Vector2> tri = stackalloc Vector2[3];
                 for (var t = 0; t < triCount; t++)
                 {
@@ -322,10 +326,7 @@ public static class ArenaShapeClipper
                         continue;
                     }
 
-                    workspace.ResetPoolA();
-                    workspace.TryAddToPoolA(workspace.TempA.AsSpan(0, n));
-                    SubtractComplexHoleTriangles(complex, workspace);
-                    FlushPoolA(workspace, ref consumer);
+                    EmitWithoutComplexHoles(workspace.TempA.AsSpan(0, n), complex, holeTriCount, workspace, ref consumer);
                 }
                 break;
             }
@@ -1133,81 +1134,189 @@ public static class ArenaShapeClipper
         return outCount >= 3 ? outCount : 0;
     }
 
-    private static void SubtractCompositeHoles(ReadOnlySpan<ArenaBounds> holes, ArenaClipWorkspace workspace)
+    private static void PrepareCompositeHoleAabbs(ReadOnlySpan<ArenaBounds> holes, ArenaClipWorkspace workspace)
     {
-        for (var h = 0; h < holes.Length && workspace.PoolACount > 0; h++)
+        workspace.EnsureHoleAabbCapacity(holes.Length);
+        for (var i = 0; i < holes.Length; i++)
         {
-            var hole = holes[h];
-            var holeCount = BuildBoundsConvexPolygonCcw(in hole, workspace.UnitCircle64, workspace.ClipPoly);
-            if (holeCount < 3)
-                continue;
-
-            SubtractConvexHoleFromPoolA(workspace.ClipPoly.AsSpan(0, holeCount), workspace);
+            if (holes[i].TryComputeAabb(out var min, out var max))
+            {
+                workspace.HoleAabbMin[i] = min;
+                workspace.HoleAabbMax[i] = max;
+            }
+            else
+            {
+                workspace.HoleAabbMin[i] = new Vector2(float.PositiveInfinity);
+                workspace.HoleAabbMax[i] = new Vector2(float.NegativeInfinity);
+            }
         }
     }
 
-    private static void SubtractComplexHoleTriangles(ComplexPolygonArena complex, ArenaClipWorkspace workspace)
+    private static void PrepareComplexHoleAabbs(ComplexPolygonArena complex, int holeTriCount, ArenaClipWorkspace workspace)
     {
-        var holeTriCount = complex.HoleTriangleCount;
-        Span<Vector2> holeTri = stackalloc Vector2[3];
-        for (var h = 0; h < holeTriCount && workspace.PoolACount > 0; h++)
+        workspace.EnsureHoleAabbCapacity(holeTriCount);
+        for (var h = 0; h < holeTriCount; h++)
         {
-            complex.GetHoleTriangle(h, out holeTri[0], out holeTri[1], out holeTri[2]);
-            SubtractConvexHoleFromPoolA(holeTri, workspace);
+            complex.GetHoleTriangle(h, out var a, out var b, out var c);
+            workspace.HoleAabbMin[h] = Vector2.Min(a, Vector2.Min(b, c));
+            workspace.HoleAabbMax[h] = Vector2.Max(a, Vector2.Max(b, c));
         }
     }
 
-    private static void SubtractConvexHoleFromPoolA(ReadOnlySpan<Vector2> holeCcw, ArenaClipWorkspace workspace)
+    private static int FindNextIntersectingHole(
+        ReadOnlySpan<Vector2> poly,
+        int startIndex,
+        int holeCount,
+        ArenaClipWorkspace workspace)
     {
-        ComputeAabb(holeCcw, out var hMin, out var hMax);
-        workspace.ResetPoolB();
-
-        var inputCount = workspace.PoolACount;
-        for (var p = 0; p < inputCount; p++)
+        ComputeAabb(poly, out var pMin, out var pMax);
+        for (var i = startIndex; i < holeCount; i++)
         {
-            var poly = workspace.GetPoolAPolygon(p);
-            ComputeAabb(poly, out var pMin, out var pMax);
+            var hMin = workspace.HoleAabbMin[i];
+            var hMax = workspace.HoleAabbMax[i];
             if (pMax.X < hMin.X || pMin.X > hMax.X || pMax.Y < hMin.Y || pMin.Y > hMax.Y)
-            {
-                workspace.TryAddToPoolB(poly);
                 continue;
-            }
 
-            poly.CopyTo(workspace.RemA);
-            var remSrc = workspace.RemA;
-            var remDst = workspace.RemB;
-            var remCount = poly.Length;
-
-            for (var e = 0; e < holeCcw.Length && remCount >= 3; e++)
-            {
-                var a = holeCcw[e];
-                var b = holeCcw[(e + 1) % holeCcw.Length];
-
-                var remSpan = remSrc.AsSpan(0, remCount);
-                var outsideCount = ClipHalfPlane(remSpan, a, b, keepLeft: false, workspace.CutOut);
-                if (outsideCount >= 3 && MathF.Abs(ComputeSignedArea2(workspace.CutOut.AsSpan(0, outsideCount))) > MinArea2)
-                    workspace.TryAddToPoolB(workspace.CutOut.AsSpan(0, outsideCount));
-
-                var insideCount = ClipHalfPlane(remSpan, a, b, keepLeft: true, remDst);
-                (remSrc, remDst) = (remDst, remSrc);
-                remCount = insideCount;
-            }
+            return i;
         }
-
-        // 将结果拷回 PoolA 供下一轮孔洞抠除使用。
-        workspace.ResetPoolA();
-        for (var i = 0; i < workspace.PoolBCount; i++)
-            workspace.TryAddToPoolA(workspace.GetPoolBPolygon(i));
+        return -1;
     }
 
-    private static void FlushPoolA<TConsumer>(ArenaClipWorkspace workspace, ref TConsumer consumer)
+    private static void EmitOrPushHoleTask<TConsumer>(
+        ReadOnlySpan<Vector2> poly,
+        int startHoleIndex,
+        int holeCount,
+        ArenaClipWorkspace workspace,
+        ref TConsumer consumer)
         where TConsumer : struct, IClippedGeometryConsumer
     {
-        for (var i = 0; i < workspace.PoolACount; i++)
+        var nextHole = FindNextIntersectingHole(poly, startHoleIndex, holeCount, workspace);
+        if (nextHole < 0)
+            consumer.AcceptConvexFill(poly);
+        else
+            workspace.PushStack(poly, nextHole);
+    }
+
+    private static void SubtractConvexEdges<TConsumer>(
+        ReadOnlySpan<Vector2> holeCcw,
+        int nextHoleIndex,
+        int holeCount,
+        ArenaClipWorkspace workspace,
+        ref Vector2[] remSrc,
+        ref Vector2[] remDst,
+        ref int remCount,
+        ref TConsumer consumer)
+        where TConsumer : struct, IClippedGeometryConsumer
+    {
+        var edgeCount = holeCcw.Length;
+        for (var e = 0; e < edgeCount && remCount >= 3; e++)
         {
-            var poly = workspace.GetPoolAPolygon(i);
-            if (poly.Length >= 3)
-                consumer.AcceptConvexFill(poly);
+            var a = holeCcw[e];
+            var b = holeCcw[(e + 1) % edgeCount];
+            var remSpan = remSrc.AsSpan(0, remCount);
+
+            var outsideCount = ClipHalfPlane(remSpan, a, b, keepLeft: false, workspace.CutOut);
+            if (outsideCount >= 3)
+            {
+                var outsideSpan = workspace.CutOut.AsSpan(0, outsideCount);
+                if (ComputeSignedArea2(outsideSpan) > MinArea2)
+                    EmitOrPushHoleTask(outsideSpan, nextHoleIndex, holeCount, workspace, ref consumer);
+            }
+
+            var insideCount = ClipHalfPlane(remSpan, a, b, keepLeft: true, remDst);
+            (remSrc, remDst) = (remDst, remSrc);
+            remCount = insideCount;
+        }
+    }
+
+    private static void EmitWithoutCompositeHoles<TConsumer>(
+        ReadOnlySpan<Vector2> initialPoly,
+        ReadOnlySpan<ArenaBounds> holes,
+        ArenaClipWorkspace workspace,
+        ref TConsumer consumer)
+        where TConsumer : struct, IClippedGeometryConsumer
+    {
+        var holeCount = holes.Length;
+        workspace.ResetStack();
+        EmitOrPushHoleTask(initialPoly, 0, holeCount, workspace, ref consumer);
+
+        Span<Vector2> aabbRect = stackalloc Vector2[4];
+        while (workspace.TryPopStack(workspace.ActivePoly, out var activeCount, out var holeIndex))
+        {
+            workspace.ActivePoly.AsSpan(0, activeCount).CopyTo(workspace.RemA);
+            var remSrc = workspace.RemA;
+            var remDst = workspace.RemB;
+            var remCount = activeCount;
+            var nextHole = holeIndex + 1;
+
+            ref readonly var hole = ref holes[holeIndex];
+            if (hole.Kind == ArenaBoundsKind.Circle)
+            {
+                var hMin = workspace.HoleAabbMin[holeIndex];
+                var hMax = workspace.HoleAabbMax[holeIndex];
+                aabbRect[0] = new Vector2(hMin.X, hMin.Y);
+                aabbRect[1] = new Vector2(hMax.X, hMin.Y);
+                aabbRect[2] = new Vector2(hMax.X, hMax.Y);
+                aabbRect[3] = new Vector2(hMin.X, hMax.Y);
+
+                SubtractConvexEdges(aabbRect, nextHole, holeCount, workspace, ref remSrc, ref remDst, ref remCount, ref consumer);
+                if (remCount < 3 || MathF.Abs(ComputeSignedArea2(remSrc.AsSpan(0, remCount))) <= MinArea2)
+                    continue;
+
+                var circleCount = BuildCirclePolygonCcw(hole.Center, hole.Param1, workspace.UnitCircle32, workspace.ClipPoly);
+                if (circleCount >= 3)
+                    SubtractConvexEdges(workspace.ClipPoly.AsSpan(0, circleCount), nextHole, holeCount, workspace, ref remSrc, ref remDst, ref remCount, ref consumer);
+                else
+                    EmitOrPushHoleTask(remSrc.AsSpan(0, remCount), nextHole, holeCount, workspace, ref consumer);
+            }
+            else
+            {
+                var polyCount = BuildBoundsConvexPolygonCcw(in hole, workspace.UnitCircle32, workspace.ClipPoly);
+                if (polyCount < 3)
+                {
+                    EmitOrPushHoleTask(remSrc.AsSpan(0, remCount), nextHole, holeCount, workspace, ref consumer);
+                    continue;
+                }
+
+                if (polyCount > 6)
+                {
+                    var hMin = workspace.HoleAabbMin[holeIndex];
+                    var hMax = workspace.HoleAabbMax[holeIndex];
+                    aabbRect[0] = new Vector2(hMin.X, hMin.Y);
+                    aabbRect[1] = new Vector2(hMax.X, hMin.Y);
+                    aabbRect[2] = new Vector2(hMax.X, hMax.Y);
+                    aabbRect[3] = new Vector2(hMin.X, hMax.Y);
+
+                    SubtractConvexEdges(aabbRect, nextHole, holeCount, workspace, ref remSrc, ref remDst, ref remCount, ref consumer);
+                    if (remCount < 3 || MathF.Abs(ComputeSignedArea2(remSrc.AsSpan(0, remCount))) <= MinArea2)
+                        continue;
+                }
+
+                SubtractConvexEdges(workspace.ClipPoly.AsSpan(0, polyCount), nextHole, holeCount, workspace, ref remSrc, ref remDst, ref remCount, ref consumer);
+            }
+        }
+    }
+
+    private static void EmitWithoutComplexHoles<TConsumer>(
+        ReadOnlySpan<Vector2> initialPoly,
+        ComplexPolygonArena complex,
+        int holeTriCount,
+        ArenaClipWorkspace workspace,
+        ref TConsumer consumer)
+        where TConsumer : struct, IClippedGeometryConsumer
+    {
+        workspace.ResetStack();
+        EmitOrPushHoleTask(initialPoly, 0, holeTriCount, workspace, ref consumer);
+
+        Span<Vector2> holeTri = stackalloc Vector2[3];
+        while (workspace.TryPopStack(workspace.ActivePoly, out var activeCount, out var holeIndex))
+        {
+            workspace.ActivePoly.AsSpan(0, activeCount).CopyTo(workspace.RemA);
+            var remSrc = workspace.RemA;
+            var remDst = workspace.RemB;
+            var remCount = activeCount;
+            complex.GetHoleTriangle(holeIndex, out holeTri[0], out holeTri[1], out holeTri[2]);
+            SubtractConvexEdges(holeTri, holeIndex + 1, holeTriCount, workspace, ref remSrc, ref remDst, ref remCount, ref consumer);
         }
     }
 
@@ -1444,13 +1553,19 @@ public static class ArenaShapeClipper
 
     private static float ComputeSignedArea2(ReadOnlySpan<Vector2> poly)
     {
-        var area2 = 0f;
         var n = poly.Length;
-        for (var i = 0; i < n; i++)
+        if (n < 3)
+            return 0f;
+
+        // 平移到首顶点原点以消除大世界坐标下的单精度相消误差。
+        var origin = poly[0];
+        var area2 = 0f;
+        var prev = poly[1] - origin;
+        for (var i = 2; i < n; i++)
         {
-            var a = poly[i];
-            var b = poly[(i + 1) % n];
-            area2 += (a.X * b.Y) - (b.X * a.Y);
+            var curr = poly[i] - origin;
+            area2 += (prev.X * curr.Y) - (prev.Y * curr.X);
+            prev = curr;
         }
         return area2;
     }
