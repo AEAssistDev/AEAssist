@@ -362,8 +362,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     private static void DrawDangerHighlight(ImDrawListPtr drawList, in RadarCanvasTransform transform, bool transparentBackground, float scale)
     {
         var (strokeThickness, glowThickness, inset) = RadarDangerAlertEvaluator.ComputeWindowBorderMetrics(scale);
-        var glowCol = ImGui.ColorConvertFloat4ToU32(RadarDangerAlertEvaluator.ResolveGlowColor());
-        var strokeCol = ImGui.ColorConvertFloat4ToU32(RadarDangerAlertEvaluator.ResolveStrokeColor());
+        var glowCol = ImGui.GetColorU32(RadarDangerAlertEvaluator.ResolveGlowColor());
+        var strokeCol = ImGui.GetColorU32(RadarDangerAlertEvaluator.ResolveStrokeColor());
 
         Vector2 min;
         Vector2 max;
@@ -385,8 +385,12 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         if (max.X <= min.X || max.Y <= min.Y)
             return;
 
-        drawList.AddRect(min, max, glowCol, rounding, ImDrawFlags.None, glowThickness);
-        drawList.AddRect(min, max, strokeCol, rounding, ImDrawFlags.None, strokeThickness);
+        // 放开窗口 InnerClipRect（左右默认内缩半个 WindowPadding），避免贴外缘的竖向描边与圆角被裁切。
+        using (ClipRectScope.FullScreen(drawList))
+        {
+            drawList.AddRect(min, max, glowCol, rounding, ImDrawFlags.None, glowThickness);
+            drawList.AddRect(min, max, strokeCol, rounding, ImDrawFlags.None, strokeThickness);
+        }
     }
 
     /// <summary>
