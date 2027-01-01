@@ -1234,7 +1234,7 @@
       "id": "duties/bucket-sb",
       "expansion": "sb",
       "path": "index/duties/bucket-sb.index.json",
-      "sha256": "1d65135b0e71b91ba99c2dacaddd5d34894fe6744704751164a69c027031e4a2",
+      "sha256": "f7b027ce76e18cf9a234ff7f02a65e8faf64bb17058f714f10a71c0a9be249a7",
       "entryCount": 137,
       "roles": [
         "encounterScript",
