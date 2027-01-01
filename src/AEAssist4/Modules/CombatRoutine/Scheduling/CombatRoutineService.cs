@@ -160,6 +160,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _frames = inputs.CreatePublisher(configuration, _rejections,
             () => InvincibleStatusOverride?.Invoke() ?? inputs.OnlineData?.InvincibleStatus);
         var onlineData = inputs.OnlineData;
+        var actuation = collaboration.Actuation;
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, api.Actions, api.Data, configuration.DutyActions, api.Duty),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
@@ -171,9 +172,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             onActionCommitted: OnActionCommitted,
             damageForecast: collaboration.DamageForecast,
             timelineMitigationCoverage: IsTimelineMitigationCovered,
-            onMechanicActionSubmitted: collaboration.Actuation is not null ? collaboration.Actuation.ConfirmDutyActionSubmitted : null,
+            onMechanicActionSubmitted: actuation is not null ? actuation.ConfirmDutyActionSubmitted : null,
             outlookPreview: collaboration.Outlook,
-            mobilitySource: collaboration.Actuation)
+            mobilitySource: actuation)
         {
             ActionEffectTargetSource = inputs.EventCapture as IActionEffectTargetSource,
             MovementApi = api.Movement

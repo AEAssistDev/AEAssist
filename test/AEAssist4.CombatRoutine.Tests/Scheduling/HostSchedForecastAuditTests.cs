@@ -187,6 +187,7 @@ public sealed class HostSchedForecastAuditTests
         var scheduler = new CombatScheduler(
             new CombatRoutineSettings(),
             aoeActions: null,
+            onMechanicActionSubmitted: new FakeMobilitySource(null).RejectDutyAction,
             mobilitySource: source);
         var host = new SimpleExecutionHost();
         var catalog = new ActionCatalog([
@@ -590,6 +591,8 @@ public sealed class HostSchedForecastAuditTests
         public bool ShouldCancelPendingMobility => false;
         public List<(uint ActionId, long NowMs, AttemptId Attempt)> Confirmed { get; } = [];
         public List<(AttemptId Attempt, ActionAttemptState State, long NowMs)> Terminals { get; } = [];
+        public void RejectDutyAction(uint actionId, long nowMs)
+            => Assert.Fail($"Mobility action {actionId} was routed to the duty callback at {nowMs}.");
         public void ConfirmMobilityActionSubmitted(uint actionId, long nowMs, AttemptId attempt) => Confirmed.Add((actionId, nowMs, attempt));
         public void NotifyMobilityAttemptTerminal(AttemptId attempt, ActionAttemptState state, long nowMs) => Terminals.Add((attempt, state, nowMs));
     }
