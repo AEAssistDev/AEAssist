@@ -338,7 +338,7 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
         TrackDisplacement(in actual);
     }
 
-    internal void ConfirmUnscheduledMovement(in ActionAttempt attempt, long session, Vector2 origin, Vector2 landing, bool isBlink)
+    void IMobilityScheduleSource.ConfirmUnscheduledMovement(in ActionAttempt attempt, long session, Vector2 origin, Vector2 landing, bool isBlink)
         => TrackDisplacement(new DisplacementExpectation
         {
             Attempt = attempt.Id,

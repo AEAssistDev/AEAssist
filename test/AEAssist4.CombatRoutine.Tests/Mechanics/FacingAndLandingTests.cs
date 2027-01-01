@@ -2,8 +2,13 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
 using AEAssist4.Mechanics;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.Mocks;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
@@ -975,7 +980,7 @@ public sealed class FacingAndLandingTests
         {
             SubmittedAtMs = 1_100L
         };
-        coordinator.ConfirmUnscheduledMovement(in ordinary, 1L, Vector2.Zero, new(0f, 9f), false);
+        ((IMobilityScheduleSource)coordinator).ConfirmUnscheduledMovement(in ordinary, 1L, Vector2.Zero, new(0f, 9f), false);
         coordinator.NotifyMobilityAttemptTerminal(ordinary.Id, state, 1_150L);
         Assert.Equal(expected, coordinator.LastDisplacementOutcome);
         Assert.False(coordinator.HasDisplacementExpectation);
@@ -986,6 +991,20 @@ public sealed class FacingAndLandingTests
         coordinator.NotifyMobilityAttemptTerminal(scheduled, state, 1_200L);
         Assert.Equal(0u, coordinator.LastConfirmedMobilityActionId);
         Assert.Equal(later, coordinator.PendingMobilityRequest);
+    }
+
+    private static ServiceProvider CreateMovementHost(
+        Configuration config, MechanicsWorldHintsChannel channel, MechanicsActuationCoordinator coordinator)
+    {
+        var world = new SimulatedCombatWorld();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(_ => new MockDalamudHost(world));
+        ServiceRegistrar.Register(services);
+        SimulatorEnvironment.Apply(services, world);
+        services.AddSingleton(config);
+        services.AddSingleton<IWorldHintsProvider>(new CompositeWorldHintsProvider(channel));
+        services.AddSingleton(coordinator);
+        return services.BuildServiceProvider();
     }
 
     [Theory]
@@ -1004,12 +1023,8 @@ public sealed class FacingAndLandingTests
         var coordinator = new MechanicsActuationCoordinator();
         using var encounter = new EncounterHost(config, computeClock: new ZeroComputeClock());
         var bridge = new TacticalActuationBridge(config, encounter, channel, coordinator);
-        var actions = CombatRoutineServiceStubs.Action();
-        var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
-            new AEAssist4.Simulation.SimulatedCombatWorld(), config, CombatRoutineServiceStubs.PluginInterface(),
-            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras),
-            worldHintsProvider: new CompositeWorldHintsProvider(channel), mechanicsActuation: coordinator);
+        using var provider = CreateMovementHost(config, channel, coordinator);
+        var service = provider.GetRequiredService<CombatRoutineService>();
         bridge.SetCombatRoutineServiceForTest(service);
         var perception = new EncounterPerceptionPipeline(config, encounter, new AutoHazardSensor(new EmptyFacingGeometryData()));
         var builder = new CombatObjectiveBuilder(config, encounter);
@@ -1078,7 +1093,7 @@ public sealed class FacingAndLandingTests
             SubmittedAtMs = 1_000L
         };
         var target = ResolvedActionTarget.ForObjectId(BossId);
-        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in first, in attempt, in target));
+        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in first, in attempt, in target, coordinator));
         coordinator.NotifyMobilityAttemptTerminal(attempt.Id, ActionAttemptState.Confirmed, 1_050L);
         Tick(1_100L, 0f);
         AssertReserved();
@@ -1111,12 +1126,8 @@ public sealed class FacingAndLandingTests
         var coordinator = new MechanicsActuationCoordinator();
         using var encounter = new EncounterHost(config, computeClock: new ZeroComputeClock());
         var bridge = new TacticalActuationBridge(config, encounter, channel, coordinator);
-        var actions = CombatRoutineServiceStubs.Action();
-        var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
-            new AEAssist4.Simulation.SimulatedCombatWorld(), config, CombatRoutineServiceStubs.PluginInterface(),
-            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras),
-            worldHintsProvider: new CompositeWorldHintsProvider(channel), mechanicsActuation: coordinator);
+        using var provider = CreateMovementHost(config, channel, coordinator);
+        var service = provider.GetRequiredService<CombatRoutineService>();
         var frame = MakeFrame(Vector3.Zero, new(0f, 0f, 10f), 1_000L);
         var attempt = new ActionAttempt(Attempt(10L), PlayerId, new("job.mobility"),
             ActionKind.Ogcd, action, ActionLane.Ogcd, BossId, 0L, 2_000L, ActionAttemptState.Submitted)
@@ -1124,7 +1135,7 @@ public sealed class FacingAndLandingTests
             SubmittedAtMs = 1_000L
         };
         var target = action == 2262u ? ResolvedActionTarget.ForLocation(new(0f, 0f, 12f)) : ResolvedActionTarget.ForObjectId(BossId);
-        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in frame, in attempt, in target));
+        Assert.True(((IActionExecutionHost)service).TrackSubmittedMovement(in frame, in attempt, in target, coordinator));
         Assert.True(coordinator.HasDisplacementExpectation);
         coordinator.NotifyMobilityAttemptTerminal(attempt.Id, ActionAttemptState.Confirmed, 1_050L);
         var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f));
@@ -1174,7 +1185,7 @@ public sealed class FacingAndLandingTests
             frame = frame with { Events = new(950L, 1_200L, default, new[] { evt }) };
         }
         var landing = new Vector2(0f, 9f);
-        coordinator.ConfirmUnscheduledMovement(in attempt, 1L, Vector2.Zero, landing, false);
+        ((IMobilityScheduleSource)coordinator).ConfirmUnscheduledMovement(in attempt, 1L, Vector2.Zero, landing, false);
         var perception = new PerceptionFrameSnapshot
         {
             NowMs = 1_200L, NowSec = 1.2f,

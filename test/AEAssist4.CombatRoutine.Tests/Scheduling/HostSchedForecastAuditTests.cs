@@ -172,32 +172,10 @@ public sealed class HostSchedForecastAuditTests
         var future = new MobilityScheduleRequest(dashId, MobilityTier.Tier1Conditional,
             MobilityUsageFlags.ReEngage, MobilityExecutionPolicy.Aggressive,
             EarliestMs: 900L, PonrMs: 1_000L, DeadlineMs: 2_000L, TargetObjectId: EnemyId);
-        var source = new FakeMobilitySource(future);
-        var scheduler = new CombatScheduler(
-            new CombatRoutineSettings(),
-            aoeActions: null,
-            onMechanicActionSubmitted: source.OnMechanicSubmitted);
-        var host = new SimpleExecutionHost();
-        var catalog = new ActionCatalog([
-            new ActionCatalogEntry(new ActionCatalogKey($"action-{dashId}"), ContractActionKind.Ogcd, dashId, ActionTargetCompatibility.Hostile, false)
-        ]);
-        var rotation = new StubRotation(catalog);
-
-        Assert.True(scheduler.RequestUtility(Intent(dashId)).Succeeded);
-        WithFrame(frame =>
-        {
-            var combatFrame = frame with
-            {
-                Header = new CombatFrameHeader(100, frame.Header.TerritoryId, 1UL),
-                CurrentTarget = new(EnemyId),
-                Entities = new[] { MakeEnemyEntity() },
-                EntityIndex = default
-            };
-            scheduler.ExecuteFrame(combatFrame, State(100), host, rotation, true, false);
-        }, [], 100);
+        var (scheduler, _, rotation, source) = StartMobilityFrame(dashId, future);
 
         var attempt = Assert.Single(scheduler.Attempts);
-        Assert.Equal(attempt.Id, host.Tracked);
+        Assert.Equal(attempt.Id, source.Tracked);
         Assert.Equal(future, scheduler.PendingScheduledMobility);
         Assert.Empty(source.Confirmed);
         scheduler.Stop(rotation, scheduler.LastFrame with { Header = new CombatFrameHeader(150, scheduler.LastFrame.Header.TerritoryId, 1UL) });
@@ -206,16 +184,10 @@ public sealed class HostSchedForecastAuditTests
         Assert.Equal(ActionAttemptState.Cancelled, terminal.State);
     }
 
-    // 4.1.5（调度挂钩）：已提交的离散位移尝试进入 Rejected/TimedOut/Cancelled 时回调 NotifyMobilityAttemptTerminal 并清除去重锁。
-    [Theory]
-    [InlineData(ActionAttemptState.Confirmed)]
-    [InlineData(ActionAttemptState.Rejected)]
-    [InlineData(ActionAttemptState.TimedOut)]
-    [InlineData(ActionAttemptState.Cancelled)]
-    public void MobilityAttemptTerminal_NotifiesMobilitySourceAndClearsDedupLock(ActionAttemptState terminalState)
+    private static (CombatScheduler Scheduler, SimpleExecutionHost Host, StubRotation Rotation, FakeMobilitySource Source) StartMobilityFrame(
+        uint dashId, MobilityScheduleRequest? future = null)
     {
-        const uint dashId = 25762u;
-        var source = new FakeMobilitySource(new MobilityScheduleRequest(
+        var source = new FakeMobilitySource(future ?? new MobilityScheduleRequest(
             ActionId: dashId,
             Tier: MobilityTier.Tier1Conditional,
             Usage: MobilityUsageFlags.ReEngage,
@@ -236,6 +208,8 @@ public sealed class HostSchedForecastAuditTests
         ]);
         var rotation = new StubRotation(catalog);
 
+        if (future is not null)
+            Assert.True(scheduler.RequestUtility(Intent(dashId)).Succeeded);
         WithFrame(frame =>
         {
             var combatFrame = frame with
@@ -247,6 +221,19 @@ public sealed class HostSchedForecastAuditTests
             };
             scheduler.ExecuteFrame(combatFrame, State(100), host, rotation, true, false);
         }, [], 100);
+        return (scheduler, host, rotation, source);
+    }
+
+    // 4.1.5（调度挂钩）：已提交的离散位移尝试进入 Rejected/TimedOut/Cancelled 时回调 NotifyMobilityAttemptTerminal 并清除去重锁。
+    [Theory]
+    [InlineData(ActionAttemptState.Confirmed)]
+    [InlineData(ActionAttemptState.Rejected)]
+    [InlineData(ActionAttemptState.TimedOut)]
+    [InlineData(ActionAttemptState.Cancelled)]
+    public void MobilityAttemptTerminal_NotifiesMobilitySourceAndClearsDedupLock(ActionAttemptState terminalState)
+    {
+        const uint dashId = 25762u;
+        var (scheduler, host, rotation, source) = StartMobilityFrame(dashId);
 
         Assert.Single(source.Confirmed);
         var submittedAttempt = source.Confirmed[0].Attempt;
@@ -638,14 +625,17 @@ public sealed class HostSchedForecastAuditTests
         public void OnMechanicSubmitted(uint actionId, long nowMs) { }
         public void ConfirmMobilityActionSubmitted(uint actionId, long nowMs, AttemptId attempt) => Confirmed.Add((actionId, nowMs, attempt));
         public void NotifyMobilityAttemptTerminal(AttemptId attempt, ActionAttemptState state, long nowMs) => Terminals.Add((attempt, state, nowMs));
+        public AttemptId? Tracked { get; private set; }
+        public void ConfirmUnscheduledMovement(in ActionAttempt attempt, long session, Vector2 origin, Vector2 landing, bool isBlink)
+            => Tracked = attempt.Id;
     }
 
     private sealed class SimpleExecutionHost : IActionExecutionHost
     {
-        public AttemptId? Tracked { get; private set; }
-        bool IActionExecutionHost.TrackSubmittedMovement(in CombatFrame frame, in ActionAttempt attempt, in ResolvedActionTarget target)
+        bool IActionExecutionHost.TrackSubmittedMovement(
+            in CombatFrame frame, in ActionAttempt attempt, in ResolvedActionTarget target, IMobilityScheduleSource source)
         {
-            Tracked = attempt.Id;
+            source.ConfirmUnscheduledMovement(in attempt, unchecked((long)frame.Header.RuntimeSessionId), default, default, false);
             return true;
         }
 

@@ -706,29 +706,14 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
     {
         var world = new SimulatedCombatWorld();
         SetupInDuty(world, inCombat: true, started: true, pos: Vector3.Zero);
-        var config = new Configuration
-        {
-            Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
-        };
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name switch
         {
             nameof(IMemApiAction.GetRemainingGCDMs) => remaining,
             nameof(IMemApiAction.GetGCDDurationMs) => duration,
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
-        var auras = CombatRoutineServiceStubs.Aura();
-        var consumer = new CapturingFrameConsumer();
-        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(),
-            world, config, CombatRoutineServiceStubs.PluginInterface(), new EncounterTimelineLoader(), null,
-            new WorldProbe(config, actions, auras), frameConsumers: [consumer]);
-        var hotkeys = new CombatRoutineHotkeys(
-            new RotationUiService(),
-            new BindingDispatcher(service, new RotationUiService()),
-            DispatchProxyStub.Create<ICombatHotkeyInput>((method, _) => DispatchProxyStub.Default(method.ReturnType)),
-            new HotkeyCapture());
+        var (consumer, _) = PublishFrame(world, actions);
 
-        service.ProcessFrame(hotkeys, new TimelineInterpreter(), new BindingDispatcher(service, new RotationUiService()));
         Assert.Equal(1, consumer.FrameCalls);
         Assert.Equal(expectedRemaining, consumer.Remaining);
         Assert.Equal(expectedDuration, consumer.Duration);
@@ -741,13 +726,6 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
         SetupInDuty(world, inCombat: true, started: true, pos: Vector3.Zero);
         world.SetEncounter(world.Encounter with { CombatElapsedMs = 10_000 });
 
-        var config = new Configuration
-        {
-            Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
-        };
-        var actions = CombatRoutineServiceStubs.Action();
-        var auras = CombatRoutineServiceStubs.Aura();
         var timelineSnapshot = new CombatTimelineService();
         timelineSnapshot.SetDowntimeForecast(new TimelineDowntimeForecast
         {
@@ -756,6 +734,22 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
             TargetPhaseId = "p2",
             Source = TimelineDowntimeForecastSource.HpThreshold
         });
+
+        var (consumer, hintsProvider) = PublishFrame(world, CombatRoutineServiceStubs.Action(), timelineSnapshot);
+
+        Assert.Equal(5_000L, consumer.ObservedNextDowntimeInMs);
+        Assert.Equal(5_000L, hintsProvider.ObservedNextDowntimeInMs);
+    }
+
+    private static (CapturingFrameConsumer Consumer, CapturingWorldHintsProvider Hints) PublishFrame(
+        SimulatedCombatWorld world, IMemApiAction actions, CombatTimelineService? timelineSnapshot = null)
+    {
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
 
         var consumer = new CapturingFrameConsumer();
         var hintsProvider = new CapturingWorldHintsProvider();
@@ -779,9 +773,7 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
             new HotkeyCapture());
 
         service.ProcessFrame(hotkeys, new TimelineInterpreter(), new BindingDispatcher(service, new RotationUiService()));
-
-        Assert.Equal(5_000L, consumer.ObservedNextDowntimeInMs);
-        Assert.Equal(5_000L, hintsProvider.ObservedNextDowntimeInMs);
+        return (consumer, hintsProvider);
     }
 
     [Fact]

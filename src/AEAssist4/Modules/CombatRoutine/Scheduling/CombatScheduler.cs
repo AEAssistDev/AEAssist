@@ -3249,7 +3249,7 @@ public sealed class CombatScheduler
             && decision.Source is not (DecisionSource.ScheduledMobility or DecisionSource.HardMobility)
             && intent.Kind is ActionKind.Gcd or ActionKind.Ogcd
             && MovementActionCatalog.TryGet(frozen.ActualId, out _)
-            && host.TrackSubmittedMovement(in frame, in attempt, frozen.Target.Value))
+            && host.TrackSubmittedMovement(in frame, in attempt, frozen.Target.Value, _mobilitySource))
         {
             _jobMovementAttemptId = id;
         }

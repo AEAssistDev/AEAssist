@@ -1167,16 +1167,17 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
     bool IActionExecutionHost.TrackSubmittedMovement(
         in CombatFrame frame,
         in ActionAttempt attempt,
-        in ResolvedActionTarget target)
+        in ResolvedActionTarget target,
+        IMobilityScheduleSource source)
     {
-        if (_mechanicsActuation is not { } coordinator || frame.Player.PositionYalms is not { } origin
+        if (frame.Player.PositionYalms is not { } origin
             || !IsMovementActionSafeByWorldHints(in frame, attempt.ActualId, target, null, out var projected)
             || projected is not { } landing)
         {
             return false;
         }
 
-        coordinator.ConfirmUnscheduledMovement(in attempt, unchecked((long)frame.Header.RuntimeSessionId),
+        source.ConfirmUnscheduledMovement(in attempt, unchecked((long)frame.Header.RuntimeSessionId),
             new(origin.X, origin.Z), new(landing.X, landing.Z),
             isBlink: !MovementActionCatalog.RequiresSegmentPathSafety(attempt.ActualId));
         return true;
