@@ -37,6 +37,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         bool inCombat = false,
         bool isCutscene = false,
         bool isBetweenAreas = false,
+        bool wasMacroTeleportedLastFrame = false,
         DutyFlowRoleCategory playerRole = DutyFlowRoleCategory.Melee,
         DutyFlowActor[]? party = null,
         DutyFlowActor[]? nearby = null) => new()
@@ -51,6 +52,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         PlayerRole = playerRole,
         PlayerGameObjectId = 1UL,
         PlayerPosition = playerPos,
+        WasMacroTeleportedLastFrame = wasMacroTeleportedLastFrame,
         EnableSetPosPullNpc = enableSetPosPullNpc,
         PartyActors = party ?? [],
         NearbyActors = nearby ?? []
@@ -985,5 +987,232 @@ public sealed class DutyFlowSetPosPullNpcTests
         var rAtTrigger = engine.Tick(CreateContext(0.1f, pull7Wp, party: npc));
         Assert.Equal(pull7Idx, rAtTrigger.NodeIndex);
         Assert.False(rAtTrigger.MoveRequest.IsActive);
+    }
+
+    [Fact]
+    public void Issue470_ManualSkyWaitAndDirectTeleportFlowsWaitPostLandingSettleAfterSetPos()
+    {
+        // 场景 A：带手动高空等待节点 wait_npc 的流程（IsSetPosPullNpcBypassedByDocument == true），
+        // 从高空落到 pull_12 后首帧尚未同步敌怪，必须停留在 pull_12 观察窗内，等延迟敌怪同步后立即 CombatHold；
+        // 打完脱战后不再重复等待，直接推进至下一节点。
+        var skyPos = new Vector3(-30f, 76f, 10f);
+        var pull12Pos = new Vector3(-20f, 16f, 10f);
+        var nextWaitPos = new Vector3(-7f, 64f, 83f);
+        var manualSkyDoc = CreateDoc(
+            new DutyFlowNode
+            {
+                Id = "wait_npc_11",
+                Kind = DutyFlowNodeKind.Wait,
+                Position = DutyFlowVector3.FromVector3(skyPos),
+                WaitCondition = DutyFlowWaitCondition.PartyGathered,
+                WaitThreshold = 4f,
+                WaitTimeoutSec = 5f,
+                ContinueOnTimeout = true,
+                HoldPositionDuringWait = true
+            },
+            new DutyFlowNode
+            {
+                Id = "pull_12",
+                Kind = DutyFlowNodeKind.PullAnchor,
+                Position = DutyFlowVector3.FromVector3(pull12Pos),
+                ClearRadiusYalms = 18f
+            },
+            new DutyFlowNode
+            {
+                Id = "wait_npc_13",
+                Kind = DutyFlowNodeKind.Wait,
+                Position = DutyFlowVector3.FromVector3(nextWaitPos),
+                WaitCondition = DutyFlowWaitCondition.PartyGathered,
+                WaitThreshold = 4f,
+                WaitTimeoutSec = 5f,
+                ContinueOnTimeout = true,
+                HoldPositionDuringWait = true
+            });
+
+        var engineSky = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineSky.Start(manualSkyDoc, DutyFlowRoleCategory.Healer, skyPos, nowSec: 0f).IsValid);
+        Assert.True(engineSky.IsSetPosPullNpcBypassedByDocument);
+
+        var npcAtSky = new[] { NpcMember(2UL, skyPos + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+        var rWaitDone = engineSky.Tick(CreateContext(0f, skyPos, party: npcAtSky));
+        Assert.Equal(1, rWaitDone.NodeIndex);
+        Assert.Equal("pull_12", rWaitDone.NodeId);
+
+        // 落地首帧（WasMacroTeleportedLastFrame=true）对象表尚未同步周边小怪：不得直接跳往 wait_npc_13。
+        var rLand0 = engineSky.Tick(CreateContext(0.06f, pull12Pos, wasMacroTeleportedLastFrame: true, party: npcAtSky));
+        Assert.Equal(1, rLand0.NodeIndex);
+        Assert.Equal(DutyFlowState.RunningNode, rLand0.State);
+        Assert.False(rLand0.MoveRequest.IsActive);
+
+        // 落地 0.3s 仍无敌怪：继续保持在 pull_12 观察窗内。
+        var npcGrounded = new[] { NpcMember(2UL, pull12Pos + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+        var rHold = engineSky.Tick(CreateContext(0.36f, pull12Pos, party: npcGrounded));
+        Assert.Equal(1, rHold.NodeIndex);
+        Assert.False(rHold.MoveRequest.IsActive);
+
+        // 0.4s 时服务器同步出甲板门控小怪：立即进入 CombatHold。
+        var deckMob = new[]
+        {
+            new DutyFlowActor
+            {
+                GameObjectId = 6918UL,
+                Kind = DutyFlowActorKind.Enemy,
+                IsHostile = true,
+                Position = pull12Pos + new Vector3(-2f, 0f, 6f)
+            }
+        };
+        var rMobSynced = engineSky.Tick(CreateContext(0.46f, pull12Pos, party: npcGrounded, nearby: deckMob));
+        Assert.Equal(1, rMobSynced.NodeIndex);
+        Assert.Equal(DutyFlowState.CombatHold, rMobSynced.State);
+
+        // 进战后清怪脱战：通过防抖后立即推进至 wait_npc_13，不再重复等待。
+        _ = engineSky.Tick(CreateContext(1.0f, pull12Pos, inCombat: true, party: npcGrounded, nearby: deckMob));
+        _ = engineSky.Tick(CreateContext(2.0f, pull12Pos, inCombat: false, party: npcGrounded));
+        var rAfterClear = engineSky.Tick(CreateContext(2.65f, pull12Pos, inCombat: false, party: npcGrounded));
+        Assert.Equal(2, rAfterClear.NodeIndex);
+        Assert.Equal("wait_npc_13", rAfterClear.NodeId);
+
+        // 场景 B：RequiresDirectTeleport = true 文档落地普通 PullAnchor 同样保留 1.2s（亲信滞空延长至 2.5s），
+        // 但 IgnoreCombat = true 的中继 PullAnchor 仍立即推进。
+        var relayPos = new Vector3(10f, 10f, 0f);
+        var anchorPos = new Vector3(50f, 10f, 0f);
+        var endPos = new Vector3(90f, 10f, 0f);
+        var directTpDoc = new DutyFlowDocument
+        {
+            TerritoryId = 1040u,
+            ContentFinderConditionId = 6u,
+            DutyKey = "direct_tp_settle_test",
+            DisplayName = "Direct TP Settle Test",
+            MinLevel = 61,
+            PartySize = 4,
+            RequiresDirectTeleport = true,
+            Nodes =
+            [
+                new DutyFlowNode
+                {
+                    Id = "relay",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = DutyFlowVector3.FromVector3(relayPos),
+                    IgnoreCombat = true
+                },
+                new DutyFlowNode
+                {
+                    Id = "pull_normal",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = DutyFlowVector3.FromVector3(anchorPos),
+                    ClearRadiusYalms = 18f
+                },
+                new DutyFlowNode
+                {
+                    Id = "pull_end",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = DutyFlowVector3.FromVector3(endPos),
+                    ClearRadiusYalms = 18f
+                }
+            ]
+        };
+
+        var engineTp = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineTp.Start(directTpDoc, DutyFlowRoleCategory.Healer, relayPos, nowSec: 0f).IsValid);
+        var npcElevated = new[] { NpcMember(2UL, anchorPos + new Vector3(0f, 30f, 0f), DutyFlowRoleCategory.Tank) };
+        var npcAtAnchor = new[] { NpcMember(2UL, anchorPos + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+
+        // IgnoreCombat 中继节点即使刚经 SetPos 落地也必须立即推进。
+        var rRelay = engineTp.Tick(CreateContext(0f, relayPos, wasMacroTeleportedLastFrame: true, party: npcElevated));
+        Assert.Equal(1, rRelay.NodeIndex);
+        Assert.Equal("pull_normal", rRelay.NodeId);
+
+        // 普通 PullAnchor 落地后：0s~1.2s 等待；1.3s 亲信仍滞空继续等待；2.55s 达到上限后放行。
+        Assert.Equal(1, engineTp.Tick(CreateContext(1.0f, anchorPos, wasMacroTeleportedLastFrame: true, party: npcElevated)).NodeIndex);
+        Assert.Equal(1, engineTp.Tick(CreateContext(2.3f, anchorPos, party: npcElevated)).NodeIndex);
+        Assert.Equal(2, engineTp.Tick(CreateContext(3.55f, anchorPos, party: npcElevated)).NodeIndex);
+
+        // 若亲信在 1.3s 后落地，应立即放行不再等到 2.5s。
+        var engineTpLand = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineTpLand.Start(directTpDoc, DutyFlowRoleCategory.Healer, anchorPos, nowSec: 0f).IsValid);
+        Assert.Equal(1, engineTpLand.Tick(CreateContext(0f, relayPos, wasMacroTeleportedLastFrame: true, party: npcElevated)).NodeIndex);
+        Assert.Equal(1, engineTpLand.Tick(CreateContext(1.0f, anchorPos, wasMacroTeleportedLastFrame: true, party: npcElevated)).NodeIndex);
+        Assert.Equal(1, engineTpLand.Tick(CreateContext(2.3f, anchorPos, party: npcElevated)).NodeIndex);
+        Assert.Equal(2, engineTpLand.Tick(CreateContext(2.35f, anchorPos, party: npcAtAnchor)).NodeIndex);
+    }
+
+    [Fact]
+    public void Issue470_PureSetPosWithoutPullNpcStillSettlesAndNavexWalkingNeverTriggers()
+    {
+        var wp = new Vector3(20f, 10f, 0f);
+        var anchor = new Vector3(40f, 10f, 0f);
+        var next = new Vector3(80f, 10f, 0f);
+        var doc = CreateDoc(
+            new DutyFlowNode
+            {
+                Id = "pull_multi",
+                Kind = DutyFlowNodeKind.PullAnchor,
+                Position = DutyFlowVector3.FromVector3(anchor),
+                Waypoints = [DutyFlowVector3.FromVector3(wp)],
+                ClearRadiusYalms = 18f
+            },
+            new DutyFlowNode
+            {
+                Id = "pull_next",
+                Kind = DutyFlowNodeKind.PullAnchor,
+                Position = DutyFlowVector3.FromVector3(next),
+                ClearRadiusYalms = 18f
+            });
+
+        var groundedNpc = new[] { NpcMember(2UL, wp + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+
+        // 场景 C：EnableSetPosPullNpc = false 的纯 SetPos 模式，经由 WasMacroTeleportedLastFrame=true
+        // 抵达关键中间路点（距锚点 20y >= 5y）和终锚点时，分别保留 0.45s / 1.2s 观察窗并立即响应刷新敌怪。
+        var enginePureSetPos = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(enginePureSetPos.Start(doc, DutyFlowRoleCategory.Melee, wp, nowSec: 0f).IsValid);
+
+        var rWpArrive = enginePureSetPos.Tick(CreateContext(0f, wp, enableSetPosPullNpc: false, wasMacroTeleportedLastFrame: true, party: groundedNpc));
+        Assert.Equal(0, rWpArrive.NodeIndex);
+        Assert.False(rWpArrive.MoveRequest.IsActive);
+
+        var rWpHold = enginePureSetPos.Tick(CreateContext(DutyFlowEngine.SetPosPullNpcWaypointSettleSec - 0.1f, wp, enableSetPosPullNpc: false, party: groundedNpc));
+        Assert.Equal(0, rWpHold.NodeIndex);
+        Assert.False(rWpHold.MoveRequest.IsActive);
+
+        var rWpAdvance = enginePureSetPos.Tick(CreateContext(DutyFlowEngine.SetPosPullNpcWaypointSettleSec + 0.05f, wp, enableSetPosPullNpc: false, party: groundedNpc));
+        Assert.Equal(0, rWpAdvance.NodeIndex);
+        Assert.True(rWpAdvance.MoveRequest.IsActive);
+        Assert.Equal(anchor, rWpAdvance.MoveRequest.TargetPosition);
+
+        var npcAtAnchor = new[] { NpcMember(2UL, anchor + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+        var rAnchorArrive = enginePureSetPos.Tick(CreateContext(1.0f, anchor, enableSetPosPullNpc: false, wasMacroTeleportedLastFrame: true, party: npcAtAnchor));
+        Assert.Equal(0, rAnchorArrive.NodeIndex);
+        Assert.False(rAnchorArrive.MoveRequest.IsActive);
+
+        var rAnchorHold = enginePureSetPos.Tick(CreateContext(1.0f + DutyFlowEngine.SetPosPullNpcPostLandingSettleSec - 0.1f, anchor, enableSetPosPullNpc: false, party: npcAtAnchor));
+        Assert.Equal(0, rAnchorHold.NodeIndex);
+        Assert.False(rAnchorHold.MoveRequest.IsActive);
+
+        var rAnchorAdvance = enginePureSetPos.Tick(CreateContext(1.0f + DutyFlowEngine.SetPosPullNpcPostLandingSettleSec + 0.05f, anchor, enableSetPosPullNpc: false, party: npcAtAnchor));
+        Assert.Equal(1, rAnchorAdvance.NodeIndex);
+
+        // 场景 D：Navex 常规走路模式（EnableSetPosPullNpc=false, WasMacroTeleportedLastFrame=false, 普通文档），
+        // 即使亲信 NPC 在高出 6y 的楼梯上，抵达空 PullAnchor 也必须立即推进，绝不误触发 SetPos 观察窗。
+        var npcOnStairs = new[] { NpcMember(2UL, anchor + new Vector3(0f, 6f, 0f), DutyFlowRoleCategory.Tank) };
+        var walkDoc = CreateDoc(
+            new DutyFlowNode
+            {
+                Id = "walk_p1",
+                Kind = DutyFlowNodeKind.PullAnchor,
+                Position = DutyFlowVector3.FromVector3(anchor),
+                ClearRadiusYalms = 18f
+            },
+            new DutyFlowNode
+            {
+                Id = "walk_p2",
+                Kind = DutyFlowNodeKind.PullAnchor,
+                Position = DutyFlowVector3.FromVector3(next),
+                ClearRadiusYalms = 18f
+            });
+        var engineWalk = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineWalk.Start(walkDoc, DutyFlowRoleCategory.Melee, anchor, nowSec: 0f).IsValid);
+        var rWalk = engineWalk.Tick(CreateContext(0f, anchor, enableSetPosPullNpc: false, wasMacroTeleportedLastFrame: false, party: npcOnStairs));
+        Assert.Equal(1, rWalk.NodeIndex);
+        Assert.Equal("walk_p2", rWalk.NodeId);
     }
 }

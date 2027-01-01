@@ -818,4 +818,131 @@ public sealed class DutyFlowEngineTests
         else
             Assert.Equal(DutyFlowFailureReason.TransitionTimeout, engine.FailureReason);
     }
+
+    [Fact]
+    public void BossArenaOutsideCombatWithTrashMobsHoldsInPlaceInsteadOfRushingBoss()
+    {
+        var bossNode = new DutyFlowNode
+        {
+            Id = "boss_2", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = BossId,
+            Position = new DutyFlowVector3(80f, 1f, 0f), WaitForParty = false,
+            ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new DutyFlowVector3(80f, 1f, 0f), Radius = 15f }
+        };
+        var engine = Started(new FakeDutyFlowPort(), bossNode, NextNode);
+        var trash = new DutyFlowActor
+        {
+            GameObjectId = 701UL, DataId = 999u, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+            InCombat = true, Position = new Vector3(12f, 1f, 0f)
+        };
+        var idleBoss = new DutyFlowActor
+        {
+            GameObjectId = 9UL, DataId = BossId, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+            IsBoss = true, InCombat = false, Position = new Vector3(80f, 1f, 0f)
+        };
+
+        var fightingTrash = new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true, InCombat = true,
+            EncounterInBossBattle = false, PlayerPosition = new Vector3(10f, 1f, 0f),
+            NearbyActors = new[] { trash, idleBoss }
+        };
+        var held = Tick(engine, fightingTrash);
+        Assert.Equal("boss_2", held.NodeId);
+        Assert.Equal(DutyFlowState.CombatHold, held.State);
+        Assert.False(held.MoveRequest.IsActive);
+        Assert.True(held.CombatAnchor.IsNonBossCombatHold);
+        Assert.False(held.CombatAnchor.IsBossArena);
+        Assert.False(held.CombatAnchor.IsInsideBossArena);
+
+        // 脱战并过防抖后恢复跑向 Boss 房，绝不跳过未击败的 boss_2。
+        var outOfCombat1 = new DutyFlowContext
+        {
+            NowSec = 2f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true, InCombat = false,
+            PlayerPosition = new Vector3(10f, 1f, 0f), NearbyActors = new[] { idleBoss }
+        };
+        Tick(engine, outOfCombat1);
+        var resumed = Tick(engine, outOfCombat1 with { NowSec = 3f });
+        Assert.Equal("boss_2", resumed.NodeId);
+        Assert.Equal(DutyFlowState.RunningNode, resumed.State);
+        Assert.True(resumed.MoveRequest.IsActive);
+    }
+
+    [Fact]
+    public void BossArenaOutsideNpcTankEngagedWithTrashMobsHoldsInPlaceInsteadOfRushingBoss()
+    {
+        var bossNode = new DutyFlowNode
+        {
+            Id = "boss_2", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = BossId,
+            Position = new DutyFlowVector3(80f, 1f, 0f), WaitForParty = false,
+            ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new DutyFlowVector3(80f, 1f, 0f), Radius = 15f }
+        };
+        var engine = Started(new FakeDutyFlowPort(), bossNode, NextNode);
+        var npcTank = new DutyFlowActor
+        {
+            GameObjectId = 201UL, Kind = DutyFlowActorKind.PartyMember, Role = DutyFlowRoleCategory.Tank,
+            Position = new Vector3(12f, 1f, 0f), InCombat = true, IsNpcBuddy = true
+        };
+        var trash = new DutyFlowActor
+        {
+            GameObjectId = 702UL, DataId = 999u, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+            InCombat = true, Position = new Vector3(14f, 1f, 0f)
+        };
+        var idleBoss = new DutyFlowActor
+        {
+            GameObjectId = 9UL, DataId = BossId, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+            IsBoss = true, InCombat = false, Position = new Vector3(80f, 1f, 0f)
+        };
+
+        var ctx = new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true,
+            InCombat = false, EncounterInBossBattle = false, PlayerRole = DutyFlowRoleCategory.Melee,
+            PlayerPosition = new Vector3(10f, 1f, 0f),
+            PartyActors = new[] { npcTank },
+            NearbyActors = new[] { trash, idleBoss }
+        };
+        var held = Tick(engine, ctx);
+        Assert.Equal("boss_2", held.NodeId);
+        Assert.Equal(DutyFlowState.CombatHold, held.State);
+        Assert.False(held.MoveRequest.IsActive);
+        Assert.True(held.CombatAnchor.IsNonBossCombatHold);
+        Assert.False(held.CombatAnchor.IsBossArena);
+
+        var cleared = ctx with { NowSec = 2f, PartyActors = new[] { npcTank with { InCombat = false } }, NearbyActors = new[] { idleBoss } };
+        Tick(engine, cleared);
+        var resumed = Tick(engine, cleared with { NowSec = 3f });
+        Assert.Equal("boss_2", resumed.NodeId);
+        Assert.Equal(DutyFlowState.RunningNode, resumed.State);
+        Assert.True(resumed.MoveRequest.IsActive);
+    }
+
+    [Fact]
+    public void BossArenaOutsideCombatWithBossAlreadyEngagedStillRushesIntoArena()
+    {
+        var bossNode = new DutyFlowNode
+        {
+            Id = "boss_2", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = BossId,
+            Position = new DutyFlowVector3(80f, 1f, 0f), WaitForParty = false,
+            ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new DutyFlowVector3(80f, 1f, 0f), Radius = 15f }
+        };
+        var engine = Started(new FakeDutyFlowPort(), bossNode, NextNode);
+        var engagedBoss = new DutyFlowActor
+        {
+            GameObjectId = 9UL, DataId = BossId, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+            IsBoss = true, InCombat = true, Position = new Vector3(80f, 1f, 0f)
+        };
+
+        var ctx = new DutyFlowContext
+        {
+            NowSec = 1f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true, InCombat = true,
+            EncounterInBossBattle = true, PlayerPosition = new Vector3(50f, 1f, 0f),
+            NearbyActors = new[] { engagedBoss }
+        };
+        var step = Tick(engine, ctx);
+        Assert.Equal("boss_2", step.NodeId);
+        Assert.Equal(DutyFlowState.CombatHold, step.State);
+        Assert.True(step.MoveRequest.IsActive);
+        Assert.True(step.CombatAnchor.IsBossArena);
+        Assert.False(step.CombatAnchor.IsNonBossCombatHold);
+    }
 }

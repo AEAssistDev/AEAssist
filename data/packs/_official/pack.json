@@ -141,7 +141,7 @@
       "cfcId": 1077,
       "encounterId": "ex74",
       "path": "index/duties/ex74.index.json",
-      "sha256": "b31107a68d3fc9ef214d6ba92feec2a3293c0676b73c57e46af867ddecd56230",
+      "sha256": "11f61a5ca65e82e2bd62965fd8c211f94fc966b21e1ac4752e3e0e03211fa46e",
       "entryCount": 9,
       "jobShardCount": 21,
       "roles": [
@@ -500,7 +500,7 @@
       "id": "duties/bucket-dt",
       "expansion": "dt",
       "path": "index/duties/bucket-dt.index.json",
-      "sha256": "25c01f265e8ea8bb5def21c64ed4d6890314062bcafa650254f4a9e2e0ed9efd",
+      "sha256": "bc499138835137d30d04d2b29f7f9d9bb73ebb347cc191ea0c85f2a63d51c5aa",
       "entryCount": 242,
       "roles": [
         "encounterScript",
