@@ -168,7 +168,8 @@ public sealed class CombatScheduler
         IncomingDamageForecastTracker? damageForecast = null,
         Func<string?, string, bool>? timelineMitigationCoverage = null,
         Action<uint, long>? onMechanicActionSubmitted = null,
-        IOutlookCastPreviewChannel? outlookPreview = null)
+        IOutlookCastPreviewChannel? outlookPreview = null,
+        IMobilityScheduleSource? mobilitySource = null)
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked, isServerActionEffectAvailable: isServerActionEffectAvailable, outlookPreview: outlookPreview)
     {
         _settings = settings;
@@ -179,7 +180,7 @@ public sealed class CombatScheduler
         _dutyActions = dutyActions;
         _onActionCommitted = onActionCommitted;
         _onMechanicActionSubmitted = onMechanicActionSubmitted;
-        _mobilitySource = onMechanicActionSubmitted?.Target as IMobilityScheduleSource;
+        _mobilitySource = mobilitySource;
         _damageForecast = damageForecast;
     }
 

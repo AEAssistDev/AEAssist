@@ -753,7 +753,7 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
 
         var consumer = new CapturingFrameConsumer();
         var hintsProvider = new CapturingWorldHintsProvider();
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),
@@ -792,7 +792,7 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
 
         var throwingConsumer = new ThrowingUnavailableConsumer();
         var healthyConsumer = new CapturingFrameConsumer();
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),

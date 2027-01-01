@@ -86,10 +86,10 @@ public sealed partial class CombatRoutineService
     public bool TryDebugJumpToPhase(string phaseId, long entryOffsetMs = 0)
     {
         var isDebugOrSimulator = _configuration.DebugRpc.Enabled
-            || _source.GetType().FullName == "AEAssist4.Simulation.SimulatedCombatWorld";
+            || _inputs.Source.GetType().FullName == "AEAssist4.Simulation.SimulatedCombatWorld";
         if (!isDebugOrSimulator || _timelineCoordinator is null || _lastTimelineInterpreter is null)
             return false;
-        var nowMs = _source.MonotonicTimeMs;
+        var nowMs = _inputs.Source.MonotonicTimeMs;
         var jumped = _timelineCoordinator.TryDebugJumpToPhase(_lastTimelineInterpreter, phaseId, nowMs, entryOffsetMs, isDebugOrSimulator);
         if (jumped)
         {

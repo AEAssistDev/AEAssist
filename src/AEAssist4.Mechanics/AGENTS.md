@@ -15,7 +15,7 @@
 - `Cooperative/` — `AllyKinematicsTracker`、`CooperativeHazardResolver`、`KnockbackArbitrator`/`KnockbackPreImage`、`PartyPositionResolver`、`DisplacementAttributionTracker`（受理后预期；仅回执确认且实测匹配的安全落点允许重锚。`SyncRealtimeGuard.TryReanchorAfterDisplacement` 复核位置与可行走性后使旧规划失效）。
 - `Choreography/` — `CombinatorialSlotSolver`（`MaxStages=8`）、栈上匈牙利算法。
 - `Async/` — `AsyncTacticalComputeHost`（单后台线程 `AEAS0010` 豁免）、`TacticalComputeModels`/`TacticalInputSlot`/`CommittedTrajectoryPlan`、`TacticalSnapshotChannel`、`LatencyBudgetModel`、`SyncRealtimeGuard`（150/151ms 保鲜）、`EffectiveFacingConstraints`（保留原因/时窗、宽窄弧去重、交集无解 `NoSafeArc`）。
-- `Solver/` & `Planner/` — `CoarseSippPlanner`、`AnalyticRefiner`、`MultiWaveLookahead`、`MobilityEdgePlanner`、`HybridAvoidanceSolver`、`TacticalPipelineKernel`、`TacticalTransitionPlanner`、`MotionConstraintBudget`。
+- `Solver/` & `Planner/` — `CoarseSippPlanner`（保留可通行窄缝，禁斜穿箱角，按 `ClampWalkable` 后的落点检查危险与约束并评分）、`AnalyticRefiner`、`MultiWaveLookahead`、`MobilityEdgePlanner`、`HybridAvoidanceSolver`、`TacticalPipelineKernel`、`TacticalTransitionPlanner`、`MotionConstraintBudget`。
 - `Simulation/` — `ClientPositionPacketQuantizer`、`DeterministicDelayedTacticalExecutor`。
 
 ## 求解与协同关键不变量

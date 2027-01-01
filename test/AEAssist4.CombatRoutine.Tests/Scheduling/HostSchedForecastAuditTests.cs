@@ -93,7 +93,7 @@ public sealed class HostSchedForecastAuditTests
         var auras = CombatRoutineServiceStubs.Aura();
         var hints = new FixedWorldHintsProvider(new WorldHintsFrameOutput(
             WorldHints: new WorldHints { IsAvailable = true, MaxStationaryMs = 1_000L, MaxCastTimeMs = 1_500L }));
-        using var service = new CombatRoutineService(
+        using var service = CombatRoutineTestHost.Create(
             actions,
             auras,
             CombatRoutineServiceStubs.Client(),
@@ -201,7 +201,8 @@ public sealed class HostSchedForecastAuditTests
         var scheduler = new CombatScheduler(
             new CombatRoutineSettings(),
             aoeActions: null,
-            onMechanicActionSubmitted: source.OnMechanicSubmitted);
+            onMechanicActionSubmitted: new FakeMobilitySource(null).RejectDutyAction,
+            mobilitySource: source);
         var host = new SimpleExecutionHost();
         var catalog = new ActionCatalog([
             new ActionCatalogEntry(new ActionCatalogKey($"action-{dashId}"), ContractActionKind.Ogcd, dashId, ActionTargetCompatibility.Hostile, false)
@@ -622,7 +623,8 @@ public sealed class HostSchedForecastAuditTests
         public bool ShouldCancelPendingMobility => false;
         public List<(uint ActionId, long NowMs, AttemptId Attempt)> Confirmed { get; } = [];
         public List<(AttemptId Attempt, ActionAttemptState State, long NowMs)> Terminals { get; } = [];
-        public void OnMechanicSubmitted(uint actionId, long nowMs) { }
+        public void RejectDutyAction(uint actionId, long nowMs)
+            => Assert.Fail($"Mobility action {actionId} was routed to the duty callback at {nowMs}.");
         public void ConfirmMobilityActionSubmitted(uint actionId, long nowMs, AttemptId attempt) => Confirmed.Add((actionId, nowMs, attempt));
         public void NotifyMobilityAttemptTerminal(AttemptId attempt, ActionAttemptState state, long nowMs) => Terminals.Add((attempt, state, nowMs));
         public AttemptId? Tracked { get; private set; }

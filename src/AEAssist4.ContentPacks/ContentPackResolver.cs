@@ -956,6 +956,9 @@ public sealed class ContentPackResolver
                 && (territoryId == 0u || b.TerritoryIds.Count == 0 || b.TerritoryIds.Contains(territoryId)));
 
             matches = FilterBySourceId(_flowScriptsByKey.TryGetValue(scriptKey, out var list) ? list : null, sourceId);
+            matches.RemoveAll(e =>
+                !string.IsNullOrWhiteSpace(dutyKey) && !string.Equals(e.DutyKey, dutyKey, StringComparison.OrdinalIgnoreCase)
+                || territoryId != 0u && e.TerritoryId is > 0 && e.TerritoryId != territoryId);
         }
 
         return FinalizeSingleMatch(matches, matches.Count == 1 ? matches[0].DutyKey : (dutyKey ?? scriptKey), ContentPackRoles.FlowScript, scriptKey, out resolution);
