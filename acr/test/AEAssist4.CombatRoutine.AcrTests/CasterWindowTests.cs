@@ -149,6 +149,35 @@ public sealed class CasterWindowTests
         }
     }
 
+    [Theory]
+    [InlineData(JobId.BlackMage, "blizzard-iii", "xenoglossy")]
+    [InlineData(JobId.Pictomancer, "fire-in-red", "holy-in-white")]
+    [InlineData(JobId.Summoner, "ruin", "ruin-iv")]
+    public void PrecombatCasterCanEngageOnlyAfterTheHostileTargetIsPulledDuringCountdown(
+        JobId job, string hardcast, string instant)
+    {
+        var package = CollaborationRollbackAcrTests.LoadPackage(job + "AI");
+        var frozen = package.CreateRotation(Assert.Single(package.GetRotations()).RotationId).Freeze();
+        var resolve = frozen.ResolverHandlers["Gcd:" + job.ToString().ToLowerInvariant() + "-gcd"];
+        foreach (var engaged in new[] { false, true })
+        {
+            var frame = BuildFrame(frozen, job, hardcast, instant, harness =>
+            {
+                harness.Player = harness.Player!.Value with { InCombat = false };
+                harness.Entities[0] = harness.Entities[0] with { InCombat = engaged };
+            });
+            frame = frame with
+            {
+                Encounter = frame.Encounter with { InCombat = false, CombatElapsedMs = 0, CountdownRemainingMs = 7_000 }
+            };
+            frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
+            var result = resolve(frame, new ResolverContext(1, default));
+            Assert.Equal(engaged, result.Outcome == ResolverOutcome.Execute);
+            if (engaged)
+                Assert.Contains(result.Intent.ActionKey.Value, new[] { hardcast, instant });
+        }
+    }
+
     private static CandidateBuildResult BuildCandidates(
         IRoutinePackage package, RotationInfo info, FrozenRotation frozen, CombatFrame frame, DecisionView view)
     {
@@ -197,6 +226,7 @@ public sealed class CasterWindowTests
             harness.Entities[0] = harness.Entities[0] with { PositionYalms = new Vector3(0, 0, 2), IsBoss = true };
             harness.Gauge = job switch
             {
+                JobId.BlackMage => new(JobGaugeKind.BlackMage, 1, null) { BlackMage = new(0, 0, 1, 0, 0, 0, false, false, false, false) },
                 JobId.Pictomancer => new(JobGaugeKind.Pictomancer, 1, null) { Pictomancer = new(0, 1, 0, 0) },
                 JobId.RedMage => new(JobGaugeKind.RedMage, 1, null) { RedMage = new(20, 20, 0) },
                 JobId.Summoner => new(JobGaugeKind.Summoner, 1, null)
