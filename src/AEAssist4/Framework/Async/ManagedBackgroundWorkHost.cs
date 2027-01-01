@@ -26,7 +26,10 @@ internal sealed class ManagedBackgroundWorkHost(string owner) : IDisposable
 
     internal CancellationTokenSource Link(CancellationToken caller, TimeSpan? timeout = null)
     {
-        var source = CancellationTokenSource.CreateLinkedTokenSource(Token, caller);
+        CancellationTokenSource source;
+        lock (_gate)
+            source = CancellationTokenSource.CreateLinkedTokenSource(
+                _stopped ? new CancellationToken(canceled: true) : _shutdown.Token, caller);
         if (timeout.HasValue)
             source.CancelAfter(timeout.Value);
         return source;

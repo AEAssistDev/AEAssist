@@ -325,7 +325,11 @@ public sealed partial class DutyFlowRepositoryService
         Uri? authOriginUri,
         CancellationToken cancellationToken)
     {
-        var effectiveOrigin = authOriginUri ?? TryGetSourceOriginUri(sourceUrl);
+        var sourceOrigin = TryGetSourceOriginUri(sourceUrl);
+        var effectiveOrigin = authOriginUri ?? sourceOrigin;
+        if (uri.IsLoopback && (sourceOrigin is not { IsLoopback: true } || effectiveOrigin is not { IsLoopback: true }))
+            throw new RepositoryEndpointException("Remote repositories cannot use loopback downloads.");
+
         var sameOrigin = effectiveOrigin is not null && DutyFlowRepositoryAuthProtocol.IsSameOrigin(uri, effectiveOrigin);
 
         string? bearerToken = null;
@@ -762,13 +766,16 @@ public sealed partial class DutyFlowRepositoryService
     private async ContextFreeTask<byte[]> FetchBytesWithOptionalBearerAsync(Uri uri, string? bearerToken, CancellationToken cancellationToken)
     {
         using var response = await _transport.GetAsync(uri, null, cancellationToken, bearerToken);
-        var finalUri = response.RequestMessage?.RequestUri;
+        var finalUri = response.RequestMessage?.RequestUri ?? uri;
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
+            if (!RepositoryTransport.SameOrigin(uri, finalUri))
+                throw new UnauthorizedAccessException($"Redirected download failed with HTTP {(int)response.StatusCode}.");
+
             var errPayload = await RepositoryTransport.ReadBoundedBytesAsync(response.Content, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken);
             DutyFlowRepositoryAuthProtocol.ParseAuthErrorPayload(
                 errPayload,
-                finalUri ?? uri,
+                finalUri,
                 response.StatusCode,
                 out var message,
                 out var descriptor);

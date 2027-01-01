@@ -8,7 +8,7 @@ internal static class RepositorySourceArbiter
 {
     internal static bool MatchesDuty(
         uint territory, string? duty, uint condition,
-        uint? entryTerritory, string? entryDuty, uint? entryCondition)
+        uint? entryTerritory, string? entryDuty, uint? entryCondition, string? officialDuty = null)
     {
         if (territory != 0 && entryTerritory is > 0 && territory != entryTerritory
             || condition != 0 && entryCondition is > 0 && condition != entryCondition)
@@ -17,7 +17,10 @@ internal static class RepositorySourceArbiter
         if (!string.IsNullOrWhiteSpace(duty) && !string.IsNullOrWhiteSpace(entryDuty))
             return string.Equals(duty, entryDuty, StringComparison.OrdinalIgnoreCase);
 
-        return territory != 0 && territory == entryTerritory || condition != 0 && condition == entryCondition;
+        return territory != 0 && territory == entryTerritory
+            || condition != 0 && condition == entryCondition
+            || string.IsNullOrWhiteSpace(duty) && !string.IsNullOrWhiteSpace(officialDuty)
+                && string.Equals(officialDuty, entryDuty, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool CanManageTrust(DutyFlowInstalledPackageInfo? installed, string url) =>
@@ -45,7 +48,8 @@ internal static class RepositorySourceArbiter
         uint territory,
         string? duty,
         uint condition,
-        string? scriptKey = null)
+        string? scriptKey = null,
+        string? officialDuty = null)
     {
         if (local is { IsOfficial: false } && File.Exists(local.AbsolutePath))
             return (local.AbsolutePath, DutyFlowCatalog.UserPriority);
@@ -53,7 +57,7 @@ internal static class RepositorySourceArbiter
         if (repositories is not null)
         {
             var found = scriptKey is null
-                ? repositories.TryResolveFlowFile(territory, duty, condition, out var path)
+                ? repositories.TryResolveFlowFile(territory, duty, condition, officialDuty, out var path)
                 : repositories.TryResolveScriptFile(scriptKey, duty, out path);
             if (found)
                 return (path, DutyFlowCatalog.RepositoryPriority);

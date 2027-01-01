@@ -69,6 +69,7 @@ internal sealed class RepositoryTransport : IDisposable
                     ? "Blocked unsafe redirect downgrade."
                     : "Unexpected redirect outside the repository transport.");
             }
+            response.RequestMessage ??= request;
             if (!IsRedirectStatus(response.StatusCode))
                 return response;
 
@@ -149,6 +150,14 @@ internal sealed class RepositoryTransport : IDisposable
         if (parsed.UserInfo.Length > 0)
         {
             error = "Credentials in repository URLs are not supported.";
+            return false;
+        }
+
+        if (!(_allowLoopback && parsed.IsLoopback)
+            && (parsed.IsLoopback || IsDisallowedHostname(parsed.DnsSafeHost)
+                || IPAddress.TryParse(parsed.DnsSafeHost, out var address) && IsPrivateOrLoopbackAddress(address)))
+        {
+            error = "Private or loopback repository address rejected.";
             return false;
         }
 

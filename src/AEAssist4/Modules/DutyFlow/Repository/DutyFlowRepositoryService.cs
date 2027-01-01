@@ -57,7 +57,8 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
             handler: null,
             onRepositoriesChanged: null,
             openBrowser: null,
-            authTimeout: null)
+            authTimeout: null,
+            allowLoopbackForTests: false)
     {
     }
 
@@ -70,7 +71,8 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
         string? coreAssemblyDirectory = null,
         Action? onRepositoriesChanged = null,
         Func<Uri, bool>? openBrowser = null,
-        TimeSpan? authTimeout = null)
+        TimeSpan? authTimeout = null,
+        bool allowLoopbackForTests = false)
         : this(
             configuration,
             pluginInterface,
@@ -80,7 +82,8 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
             handler,
             onRepositoriesChanged,
             openBrowser,
-            authTimeout)
+            authTimeout,
+            allowLoopbackForTests)
     {
     }
 
@@ -93,7 +96,8 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
         HttpMessageHandler? handler,
         Action? onRepositoriesChanged,
         Func<Uri, bool>? openBrowser,
-        TimeSpan? authTimeout)
+        TimeSpan? authTimeout,
+        bool allowLoopbackForTests)
     {
         ManifestAdapter = new TrustRepositoryManifestAdapter(this);
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
@@ -109,7 +113,8 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
         SyncDisabledPackagesCacheLocked();
         LoadPersistedCredentialsLocked();
 
-        _transport = new RepositoryTransport(handler, allowLoopback: true, TimeSpan.FromSeconds(30));
+        _transport = new RepositoryTransport(handler,
+            allowLoopback: handler is not null && allowLoopbackForTests, TimeSpan.FromSeconds(30));
         try
         {
             DutyFlowPackageInstaller.PruneStaleFolders(ReposRootDirectory);
@@ -145,6 +150,9 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
             return false;
 
         var normalizedUrl = location!.NormalizedInputUrl;
+        if (!_transport.TryParseAllowedInitialUri(normalizedUrl, out _, out error))
+            return false;
+
         lock (_gate)
         {
             var entries = _configuration.DutyFlow.RepositorySources;
@@ -344,6 +352,10 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
 
     /// <summary>从已启用的第三方配置包索引中 O(1) 解析匹配目标副本的单份流程文件路径（按 <c>PackageId</c> 升序确定性优先）。</summary>
     public bool TryResolveFlowFile(uint territoryId, string? dutyKey, uint conditionId, out string filePath)
+        => TryResolveFlowFile(territoryId, dutyKey, conditionId, null, out filePath);
+
+    internal bool TryResolveFlowFile(
+        uint territoryId, string? dutyKey, uint conditionId, string? officialDuty, out string filePath)
     {
         filePath = string.Empty;
         if (territoryId == 0u && string.IsNullOrWhiteSpace(dutyKey) && conditionId == 0u)
@@ -357,7 +369,7 @@ public sealed partial class DutyFlowRepositoryService : IDisposable
             {
                 var flow = pkg.Flows[j];
                 if (!RepositorySourceArbiter.MatchesDuty(territoryId, dutyKey, conditionId,
-                        flow.TerritoryId, flow.DutyKey, flow.ConditionId))
+                        flow.TerritoryId, flow.DutyKey, flow.ConditionId, officialDuty))
                     continue;
 
                 if (DutyFlowPackageInstaller.TryResolvePackageRelativeFile(pkg.PackageDirectory, flow.RelativePath, out var candidate)

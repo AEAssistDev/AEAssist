@@ -125,7 +125,7 @@ public sealed class ContentPackRuntimeSnapshot
         private readonly ConcurrentDictionary<DutyRoleKey, ResolvedPackEntry> _byRole = new(RoleKeyComparer);
         private readonly ConcurrentDictionary<string, ResolvedPackEntry> _byEncounterId = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<EncounterAcrKey, ResolvedPackEntry> _byEncounterAcr = new(EncAcrKeyComparer);
-        private readonly ConcurrentDictionary<FlowScriptLookup, ResolvedPackEntry> _byFlowScript = new();
+        private readonly ConcurrentDictionary<FlowScriptLookup, ResolvedPackEntry> _byFlowScript = new(new FlowScriptLookupComparer());
         private readonly ConcurrentDictionary<string, ResolvedPackEntry> _byStatic = new(StringComparer.OrdinalIgnoreCase);
 
         public bool TryGetVariant(DutyRoleVariantKey key, out ResolvedPackEntry? entry) => _byVariant.TryGetValue(key, out entry);
@@ -660,6 +660,18 @@ public sealed class ContentPackRuntimeSnapshot
     internal static IEqualityComparer<EncounterAcrKey> EncounterAcrComparer => EncAcrKeyComparer;
     internal static IEqualityComparer<DutyRoleVariantSourceKey> DutyRoleVariantSourceComparer => VariantSourceKeyComparer;
     internal static IEqualityComparer<DutyRoleSourceKey> DutyRoleSourceComparer => RoleSourceKeyComparer;
+
+    private sealed class FlowScriptLookupComparer : IEqualityComparer<FlowScriptLookup>
+    {
+        public bool Equals(FlowScriptLookup x, FlowScriptLookup y)
+            => x.Territory == y.Territory
+               && StringComparer.OrdinalIgnoreCase.Equals(x.Key, y.Key)
+               && StringComparer.OrdinalIgnoreCase.Equals(x.Duty, y.Duty);
+
+        public int GetHashCode(FlowScriptLookup obj)
+            => HashCode.Combine(obj.Territory, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Key),
+                obj.Duty is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Duty));
+    }
 
     private sealed class DutyRoleVariantKeyComparer : IEqualityComparer<DutyRoleVariantKey>
     {

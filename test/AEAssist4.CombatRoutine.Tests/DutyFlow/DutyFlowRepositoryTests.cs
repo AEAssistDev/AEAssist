@@ -217,6 +217,61 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
+    [Theory]
+    [InlineData("http://localhost/trust-repo.json")]
+    [InlineData("https://127.0.0.1/trust-repo.json")]
+    [InlineData("https://[::1]/trust-repo.json")]
+    public void RepositoryAddressesUseThePublicEndpointPolicyByDefault(string url)
+    {
+        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        using var service = new DutyFlowRepositoryService(new Configuration(), host.PluginInterface, _tempRoot,
+            new StubHttpMessageHandler(_ => new(HttpStatusCode.NotFound)));
+        using var lifecycle = new ContentPackLifecycleService(Path.Combine(_tempRoot, "packs"));
+        using var runtime = new ContentPackRuntimeService(lifecycle, new StubCharacterIdentityProvider(1));
+        using var installer = new ContentPackInstallService(runtime, dutyRepositories: service);
+
+        Assert.False(installer.TryAddRepositorySource(url, null, out _));
+        Assert.False(service.AddSource(url, null, out _));
+        Assert.Empty(service.Snapshot.Sources);
+    }
+
+    [Fact]
+    public async Task RemoteSourceCannotUseLocalFilesEvenWithLocalTestTransport()
+    {
+        const string source = "https://repo.example.test/trust-repo.json";
+        var token = TestContext.Current.CancellationToken;
+        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        var requests = 0;
+        using var service = new DutyFlowRepositoryService(new Configuration(), host.PluginInterface, _tempRoot,
+            new StubHttpMessageHandler(_ =>
+            {
+                requests++;
+                return BytesResponse([]);
+            }), allowLoopbackForTests: true);
+        await Assert.ThrowsAsync<RepositoryEndpointException>(() => service.FetchBytesForSourceAsync(
+            source, new Uri("https://localhost/fixture.zip"), new Uri(source), token).AsTask());
+        Assert.Equal(0, requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task RedirectedAuthorizationFailuresLeaveTheOriginalSourceUnchanged(HttpStatusCode status)
+    {
+        const string source = "https://repo.example.test/trust-repo.json";
+        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        var config = new Configuration();
+        config.DutyFlow.RepositorySources.Add(new() { Url = source, Enabled = true });
+        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, _tempRoot,
+            new StubHttpMessageHandler(request => request.RequestUri!.Host == "repo.example.test"
+                ? new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://cdn.example.test/file") } }
+                : new HttpResponseMessage(status) { Content = new StringContent("{}") }));
+        var before = Assert.Single(service.Snapshot.Sources).Auth;
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => service.FetchBytesForSourceAsync(
+            source, new Uri(source), new Uri(source), TestContext.Current.CancellationToken).AsTask());
+        Assert.Equal(before, Assert.Single(service.Snapshot.Sources).Auth);
+    }
+
     [Fact]
     public async Task RedirectsRetainAuthenticationOnlyWithinTheOriginalAuthority()
     {
@@ -568,7 +623,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
 
         var config = new Configuration();
         var host = new MockDalamudHost(new SimulatedCombatWorld());
-        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
 
         var ct = TestContext.Current.CancellationToken;
         Assert.True(service.AddSource(manifestUrl, "LocalLoose", out _));
@@ -694,7 +749,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
 
         var config = new Configuration();
         var host = new MockDalamudHost(new SimulatedCombatWorld());
-        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
 
         var ct = TestContext.Current.CancellationToken;
         Assert.True(service.AddSource(manifestUrl, null, out _));
@@ -764,7 +819,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var manifestUrl = "http://127.0.0.1:9003/trust-repo.json";
         var config = new Configuration();
         var host = new MockDalamudHost(new SimulatedCombatWorld());
-        var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
 
         var ct = TestContext.Current.CancellationToken;
         Assert.True(service.AddSource(manifestUrl, null, out _));
@@ -857,7 +912,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         ((MockPlayerState)host.PlayerState).ContentId = charA;
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
 
-        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         services.AddSingleton(config);
@@ -933,10 +988,33 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         Assert.NotNull(packRuntime.Lifecycle.AuthorizeDraft("local-flow-draft", [ContentPackRoles.Flow], charA));
         var flowsDraft = dutyService.GetAvailableFlows(forceReload: true);
         Assert.Equal("Draft Sastasha", Assert.Single(flowsDraft).DisplayName);
+        Assert.True(dutyService.TryLoadSingleFlowForTarget(new DutyFlowCatalog(), 1036u, null, 4u,
+            keepLastValidOnError: false, out var draftFlow, out var draftError), draftError?.Message);
+        Assert.Equal("Draft Sastasha", draftFlow!.DisplayName);
 
         Assert.True(packRuntime.Lifecycle.DeleteLocalDraft("local-flow-draft"));
         var flowsAfterDraftDeleted = dutyService.GetAvailableFlows(forceReload: true);
         Assert.Equal("Beta Repo Sastasha", Assert.Single(flowsAfterDraftDeleted).DisplayName);
+
+        const string managedKey = "sastasha_setpos";
+        const string managedPath = "duties/sastasha_setpos/flow.json";
+        var managedDir = Path.Combine(packTemp.Path, "managed-source");
+        var managedHash = ContentPackTestFixtures.WriteFile(managedDir, managedPath,
+            BuildValidFlowJson(1036u, managedKey, 4u, "Managed Sastasha"));
+        var managedEntry = ContentPackTestFixtures.Entry(managedKey, ContentPackRoles.Flow, "default",
+            "bundle", managedPath, managedHash, e =>
+            {
+                e["territoryId"] = 1036u;
+                e["cfcId"] = 4u;
+            });
+        ContentPackTestFixtures.WritePackV2(managedDir, "managed-flow", "managed", "managed-flow", [managedEntry]);
+        var installed = packRuntime.Lifecycle.InstallPack(managedDir);
+        Assert.True(installed.Succeeded, installed.Error);
+        Assert.NotNull(packRuntime.Lifecycle.AuthorizePack("managed-flow", [ContentPackRoles.Flow], charA));
+        Assert.True(dutyService.TryLoadSingleFlowForTarget(new DutyFlowCatalog(), 1036u, null, 0u,
+            keepLastValidOnError: false, out var managedFlow, out var managedError), managedError?.Message);
+        Assert.Equal("Managed Sastasha", managedFlow!.DisplayName);
+        Assert.True(packRuntime.Lifecycle.UninstallPack("managed-flow"));
 
         // 5) CustomFlowsDirectory 完全替代 Local/Repo/Official。
         var customDir = Path.Combine(_tempRoot, "custom-flows");
@@ -1058,14 +1136,16 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var charProvider = new StubCharacterIdentityProvider(charA);
         using var lifecycle = new ContentPackLifecycleService(packsDir, officialRoot);
         using var packRuntime = new ContentPackRuntimeService(lifecycle, charProvider);
-        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
         using var scriptHost = new DutyFlowScriptHost(config, layout, frameworkDispatcher: null, repositoryService: repoService, contentPackRuntime: packRuntime);
 
         // 1) 初始命中官方脚本。
         Assert.True(scriptHost.TryResolve(scriptKey, "d01sastasha", 1036u, out var officialInstance, out var err1), err1);
         Assert.Equal("MarkerScript_official", officialInstance!.GetType().Name);
         Assert.False(packRuntime.Current.TryResolveFlowScript(scriptKey, "unrelated", 1036u, out _));
-        Assert.True(packRuntime.Current.TryResolveFlowScript(scriptKey, "d01sastasha", 1036u, out _));
+        Assert.True(packRuntime.Current.TryResolveFlowScript(scriptKey, "d01sastasha", 1036u, out var first));
+        Assert.True(packRuntime.Current.TryResolveFlowScript(scriptKey.ToUpperInvariant(), "D01SASTASHA", 1036u, out var cached));
+        Assert.Same(first, cached);
 
         // 2) 安装仓库包后命中仓库脚本。
         var ct = TestContext.Current.CancellationToken;
@@ -1197,7 +1277,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var host = new MockDalamudHost(world);
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
 
-        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         services.AddSingleton(config);
@@ -1256,8 +1336,13 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         Assert.Equal("MarkerScript_repo", reloadedRepoScript!.GetType().Name);
     }
 
-    [Fact]
-    public async Task SingleFlowUpsertOfRepoFlowOverridesExistingOfficialEntryWithoutReplaceFlag()
+    [Theory]
+    [InlineData("d01sastasha", "d01sastasha", 1036u, 4u)]
+    [InlineData("sastasha_setpos", "sastasha_setpos", 1036u, 4u)]
+    [InlineData("sastasha_setpos", null, 1036u, 0u)]
+    [InlineData("sastasha_setpos", null, 0u, 4u)]
+    public async Task SingleFlowUpsertOfRepoFlowOverridesExistingOfficialEntryWithoutReplaceFlag(
+        string repoKey, string? requestedKey, uint territory, uint condition)
     {
         using var packTemp = new ContentPackTestFixtures.TempDirectory("trust-upsert-prio");
         var installedRoot = Path.Combine(packTemp.Path, "Installed");
@@ -1288,7 +1373,8 @@ public sealed class DutyFlowRepositoryTests : IDisposable
             BundledPacksDirectory: bundledPacksDir,
             DutyFlowReposDirectoryOverride: reposDir);
 
-        var repoZip = CreateZipBytes(("duties/d01sastasha/flow.json", Encoding.UTF8.GetBytes(BuildValidFlowJson(1036u, "d01sastasha", 4u, "Repo Sastasha"))));
+        var repoZip = CreateZipBytes(($"duties/{repoKey}/flow.json", Encoding.UTF8.GetBytes(
+            BuildValidFlowJson(1036u, repoKey, 4u, "Repo Sastasha"))));
         var manifest = $$"""
         {
           "schemaVersion": 1,
@@ -1314,7 +1400,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         var host = new MockDalamudHost(world);
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
 
-        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var repoService = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         services.AddSingleton(config);
@@ -1340,8 +1426,14 @@ public sealed class DutyFlowRepositoryTests : IDisposable
         Assert.True(await repoService.ProbeSourceAsync(manifestUrl, ct));
         Assert.True(await repoService.InstallOrUpdatePackageAsync(manifestUrl, "override-pack", ct));
 
-        Assert.True(dutyService.TryLoadSingleFlowForTarget(catalog, 1036u, "d01sastasha", 4u, keepLastValidOnError: false, out var repoDoc, out var err2, replaceDifferentPath: false), err2?.Message);
+        Assert.True(dutyService.TryLoadSingleFlowForTarget(catalog, territory, requestedKey, condition, keepLastValidOnError: false, out var repoDoc, out var err2, replaceDifferentPath: false), err2?.Message);
         Assert.Equal("Repo Sastasha", repoDoc!.DisplayName);
+        if (repoKey != "d01sastasha")
+        {
+            Assert.True(dutyService.TryLoadSingleFlowForTarget(new DutyFlowCatalog(), 1036u, "d01sastasha", 4u,
+                keepLastValidOnError: false, out var pinned, out var pinError), pinError?.Message);
+            Assert.Equal("Official Sastasha", pinned!.DisplayName);
+        }
     }
 
     [Fact]
@@ -1402,7 +1494,7 @@ public sealed class DutyFlowRepositoryTests : IDisposable
 
         var config = new Configuration();
         var host = new MockDalamudHost(new SimulatedCombatWorld());
-        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler);
+        using var service = new DutyFlowRepositoryService(config, host.PluginInterface, reposDir, handler, allowLoopbackForTests: true);
 
         var ct = TestContext.Current.CancellationToken;
         Assert.True(service.AddSource(manifestUrl, null, out _));

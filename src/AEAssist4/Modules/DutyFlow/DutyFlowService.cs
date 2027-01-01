@@ -2496,9 +2496,9 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             }
         }
 
-        var canonicalKey = packRes is not null && IsValidDutyKeySegment(packRes.DutyKey)
+        var officialKey = packRes is not null && IsValidDutyKeySegment(packRes.DutyKey)
             ? packRes.DutyKey
-            : validDutyKey;
+            : null;
 
         // 3) 当前角色已授权的内容包叠加层（replay-override / active draft / managed pack）。
         ResolvedPackEntry? local = null;
@@ -2507,8 +2507,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             foreach (var entry in contentPackRuntime.Current.FlowEntries)
             {
                 if (!entry.IsOfficial
-                    && RepositorySourceArbiter.MatchesDuty(territoryId, canonicalKey, conditionId,
-                        entry.TerritoryId, entry.DutyKey, entry.CfcId)
+                    && RepositorySourceArbiter.MatchesDuty(territoryId, validDutyKey, conditionId,
+                        entry.TerritoryId, entry.DutyKey, entry.CfcId, officialKey)
                     && File.Exists(entry.AbsolutePath))
                 {
                     local = entry;
@@ -2518,7 +2518,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         }
 
         var selected = RepositorySourceArbiter.Resolve(local, repositoryService, packRes?.AbsolutePath,
-            territoryId, canonicalKey, conditionId);
+            territoryId, validDutyKey, conditionId, officialDuty: officialKey);
         if (string.IsNullOrWhiteSpace(selected.Path))
             return false;
 
