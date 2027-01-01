@@ -41,14 +41,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/a20detector/scripts",
-      "sha256": "2db3ee3908938d488557161565c9237cc104b7bd49362407a4c4dc420ddfae58",
+      "sha256": "d2893d8aa500f12d88b12555b2d05d765ce3589f2ec59a4a9e65f715883c8d31",
       "sourceId": "_official",
       "territoryId": 1304,
       "scriptDirectory": "duties/a20detector/scripts",
       "files": [
         {
           "path": "duties/a20detector/scripts/A20detectorEncounterScript.cs",
-          "sha256": "256a4c09af95e822a2a531ac8eb53002b5d2b1dbab359aed87a84616290cf617"
+          "sha256": "636250a56227d390d82b52926913d65518148a104d7ca00b1ad11cd1aa4d562a"
         }
       ]
     },
@@ -58,11 +58,11 @@
       "variant": "ecs-a20detector",
       "root": "bundle",
       "path": "duties/a20detector/timeline/forecast.json",
-      "sha256": "c43c21ee2492e5f565955bb185ed3e35c7f22212a21e2c07c2781e135a9efc8d",
+      "sha256": "b74dc2d47c9ee4780c1b5a34f637d6804b8996c8d91840422504b882c6db02b2",
       "sourceId": "_official",
       "territoryId": 1304,
       "encounterId": "ecs-a20detector",
-      "encounterHash": "2db3ee3908938d48"
+      "encounterHash": "d2893d8aa500f12d"
     },
     {
       "dutyKey": "a30shantoto",

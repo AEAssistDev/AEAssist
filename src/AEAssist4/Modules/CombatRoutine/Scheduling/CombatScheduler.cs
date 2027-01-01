@@ -1884,6 +1884,22 @@ public sealed class CombatScheduler
             }
         }
 
+        // 可防击退处于触发窗口时，防击退（亲疏自行/沉稳咏唱）优先级高于救命疾跑：
+        // 避免 Plan B 回退期 HardSprint 抢占唯一 oGCD 窗并锁死动画锁，导致错过防击退窗被击退坠崖。
+        if (_frameworkActionDecision is { } urgentFramework && LastWindow.PrePullOpenMs is not > 0
+            && hostState.KnockbackAtMs.HasValue
+            && ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState))
+        {
+            var antiKb = urgentFramework.SelectUrgentAntiKnockback(packageFrame, hostState.KnockbackAtMs, _hasSubmittedAction);
+            if (antiKb is { } antiKbAction
+                && !castGate.Blocks(antiKbAction.Intent.Kind, antiKbAction.CastTimeMs, antiKbAction.Intent.ActionKey, antiKbAction.ActionId)
+                && PrepareFrameworkAction(frame, antiKbAction) is { Intent: not null } preparedAntiKb)
+            {
+                decision = preparedAntiKb;
+                return true;
+            }
+        }
+
         // 非阻塞疾跑预约器：支持 Soft 双阶段职业破坏护栏与 Hard PONR 抢救强交，窗口未开时绝不阻塞下游动作。
         if (TrySelectScheduledSprint(in frame, hostState, out decision))
             return true;
