@@ -24,7 +24,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 - **标准 Dalamud 插件入口**：`src/AEAssist4/Plugin.cs` 直接实现 `IDalamudPlugin`，由 Dalamud 自身的 `PluginLoadContext` 装载与卸载，通过构造注入接收 22 项 Dalamud 服务并转发至 `CoreEntry.Initialize`。分发与版本更新由 GitHub Releases 与 Dalamud 自定义插件仓库承担，详见 [github-release-and-custom-repo.md](github-release-and-custom-repo.md)。
 - **安装目录与持久化目录分离**：生产期只读随包内容（`AEAssist4.dll`、随包 `ACR/` 与官方内容包 `Packs/_official/`）位于 Dalamud 版本化安装目录；用户持久化数据（`Log/`、用户 `ACR/`、受管 `Packs/` 与本地稿、`DutyFlowRepos/`、`Tools/`）位于 `pluginConfigs/AEAssist4/`（或 `Configuration.DataRootOverride`）。
-- **Core 引用**：`CombatRoutine.Contracts`、`AEAssist4.Jobs`、`ImGuiEx`、`AEAssist4.Scripting`、`AEAssist4.Mechanics`、`AEAssist4.DutyFlow`、`Analyzers`（编译期）。
+- **Core 引用**：`CombatRoutine.Contracts`、`AEAssist4.Jobs`、`ImGuiEx`、`AEAssist4.Scripting`、`AEAssist4.Mechanics`、`AEAssist4.DutyFlow`、`AEAssist4.ContentPacks`、`Analyzers`（编译期）。
 - **职业定义与策略独立**：宿主不引用任何 `acr/` 工程。Core 和模拟世界通过只读 `JobCatalog` 按 `JobId` 或 `JobGaugeKind` 查询 23 个内置职业定义。重载 ACR 只替换策略，不影响职业事实、动作表和量谱。详见 [contracts/jobs.md](contracts/jobs.md)。
 - **ACR 包依赖**：`Contracts` 与 `AEAssist4.Jobs` 均以 `Private=false` 引用（不复制宿主 DLL 进包目录）；`AEAssist4.ACR.Common` 随包发布。包产出于 `Output/<配置>/ACR/{目录名}/{目录名}.dll`。
 - **单仓双根与 Simulation 依赖**：`AEAssist4.Simulation` 目标为 `net10.0-windows`，直接引用 Core（`AEAssist4`）、`CombatRoutine.Contracts`、`AEAssist4.Jobs` 与 `AEAssist4.CombatReplay.Core`。Dalamud 对象接口适配集中在 `test/AEAssist4.Simulator.Mocks`。
@@ -95,7 +95,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 `Modules/ContentPacks/`（命名空间 `AEAssist4.ContentPacks`）提供：
 
-- `ContentPackResolver` / `ContentPackValidator` / `ContentPackRoots`：L0→L1→L2 三层惰性解析与整包原子校验。`IndexOnly` 启动时零 L1/L2 读盘，按查询维度按需验签加载命中分片并在返回 `Pack` 时复核磁盘路径与 SHA-256；仅返回 `Pack` 或 `NotFound`。
+- 纯库 `AEAssist4.ContentPacks` 中的 `ContentPackResolver` / `ContentPackValidator` / `ContentPackRoots`：L0→L1→L2 三层惰性解析与整包原子校验。`IndexOnly` 启动时零 L1/L2 读盘，按查询维度按需验签加载命中分片并在返回 `Pack` 时复核磁盘路径与 SHA-256；仅返回 `Pack` 或 `NotFound`。
 - `ContentPackLocator`：按 `pack.json` 定位包目录，支持包根、包内子目录或运行期根路径；`TryResolvePackRootFromPack` 核验 `duties/manifest` 与 `duties/metadata` 同根有效。
 - `ContentPackLifecycleService` / `ContentPackRuntimeService`（`IContentPackRuntime`）：提供按 64 位 `ContentId` 隔离的不可变运行时快照、受管包安装/更新/卸载原子替换与失败回滚、显式角色授权（绑定版本与 L0 `pack.json` 哈希；`jobAxisScripts` 与 `jobAxis` 独立授权）、本地稿管理与会话级临时回放覆写。
 - `ContentPackInstallService`（`IContentPackInstallService`）与 `UI/ContentPacksPanel` 提供本地归档和目录导入，在「系统与数据 → 内容包」管理 `aeassist4-pack-index-v1` 和 `trust-repo.json`。两类仓库通过 `ManagedBackgroundWorkHost` 管理后台任务，复用下载和解压逻辑。`TrustRepositoryManifestAdapter` 将亲信包交由 `DutyFlowRepositoryService` 管理，保留独立的来源、凭据和目录。

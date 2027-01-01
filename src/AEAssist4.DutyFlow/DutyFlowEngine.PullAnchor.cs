@@ -6,6 +6,9 @@ public sealed partial class DutyFlowEngine
 {
     private DutyFlowStepResult ExecutePullAnchor(in DutyFlowContext ctx, DutyFlowNode node)
     {
+        if (ctx.WasMacroTeleportedLastFrame)
+            _node.SawMacroTeleportOnNode = true;
+
         // 玩家已在连续 PullAnchor 之后跨入下游 BossArena（如一波流/手动跑位绕过前置拉怪锚点）：立即衔接至 BossArena，避免整场 Boss 战滞留旧 PullAnchor。
         if (TryAdvanceIntoEnteredBossArena(in ctx))
         {
@@ -57,6 +60,7 @@ public sealed partial class DutyFlowEngine
                 AbortActiveSetPosPullNpcIfNeeded();
                 _node.HadCombatOnCurrentNode = true;
                 ClearSetPosPullNpcPostLandingTimer();
+                ClearSetPosPullNpcWaypointSettleTimer();
                 _node.EngageWaitStartSec = float.NegativeInfinity;
                 _node.WasPullCombatActive = true;
                 _node.CombatClearSinceSec = float.NegativeInfinity;
@@ -126,6 +130,16 @@ public sealed partial class DutyFlowEngine
                 _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
                 if (!isFinalAnchor)
                 {
+                    if (!inCombatNow && ShouldWaitAfterSetPosWaypointArrival(in ctx, node, target))
+                    {
+                        var suspendWpCombat = ignoreCombat || crossFloorOnlyCombat;
+                        ApplyCombatState(active: !suspendWpCombat, suspendAutoTarget: suspendWpCombat);
+                        _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                        SetState(DutyFlowState.RunningNode);
+                        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+                    }
+
+                    ClearSetPosPullNpcWaypointSettleTimer();
                     _node.WaypointIndex++;
                     ResetAutoSlopeSegmentState();
                     continue;
@@ -261,7 +275,7 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvanceIntoEnteredBossArena(in DutyFlowContext ctx)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding || _nodeIndex + 1 >= _document.Nodes.Count
+        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding || IsAwaitingSetPosLandingSettle(in ctx) || _nodeIndex + 1 >= _document.Nodes.Count
             || ResolveNextIndex(_document.Nodes[_nodeIndex], _nodeIndex) != _nodeIndex + 1)
             return false;
 
@@ -348,7 +362,7 @@ public sealed partial class DutyFlowEngine
 
     private bool TryAdvancePassedPullNodes(in DutyFlowContext ctx, DutyFlowNode currentNode, Vector3 currentTarget)
     {
-        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding)
+        if (_document is null || _document.RequiresDirectTeleport || _node.SetPosPullNpcActive || _node.SetPosPullNpcPendingLanding || IsAwaitingSetPosLandingSettle(in ctx))
             return false;
         var nextIndex = ResolveNextIndex(currentNode, _nodeIndex);
         if ((uint)nextIndex >= (uint)_document.Nodes.Count)

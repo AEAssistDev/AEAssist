@@ -54,26 +54,29 @@ public sealed partial class DutyFlowEngine
         if (isBossArena && !isCombatHold && !isInsideBoss && (!hasCtx || !ctx.InCombat))
             return DutyFlowCombatAnchor.None;
 
-        var anchorPos = isBossArena
+        var isBossCombat = isBossArena && (isInsideBoss || _node.BossEngaged || (hasCtx && ctx.EncounterInBossBattle));
+        var anchorPos = isBossCombat
             ? (node.ArenaBounds is { Shape: not DutyArenaShape.Unbounded }
                 ? node.ArenaBounds.Center.ToVector3()
                 : node.Position.ToVector3())
-            : (_node.WaypointIndex < node.Waypoints.Count
-                ? node.Waypoints[_node.WaypointIndex].ToVector3()
-                : node.Position.ToVector3());
-        var leashRadius = isBossArena
+            : (isBossArena && hasCtx
+                ? ctx.PlayerPosition
+                : (_node.WaypointIndex < node.Waypoints.Count
+                    ? node.Waypoints[_node.WaypointIndex].ToVector3()
+                    : node.Position.ToVector3()));
+        var leashRadius = isBossCombat
             ? ResolveArenaLeashRadius(node)
             : MathF.Max(node.ClearRadiusYalms, 25f);
         // 非首领走廊持战期，若坦克将怪群一波流拉出旧锚点拴绳范围（如爬坡拉至下一波），按实时交战怪群或交战坦克位置重定锚点，避免战斗走位被旧路点 25y 拴绳锁死在射程外。
-        if (isCombatHold && !isBossArena && hasCtx)
+        if (isCombatHold && !isBossCombat && hasCtx)
             RecenterNonBossCombatAnchor(in ctx, ref anchorPos, ref leashRadius);
         var pullPolicy = node.PullPolicy ?? _roleProfile?.PullPolicy ?? DutyPullPolicy.NpcTankLead;
 
         return new DutyFlowCombatAnchor(
             IsActive: true,
-            IsNonBossCombatHold: isCombatHold && !isBossArena,
-            IsBossArena: isBossArena,
-            IsInsideBossArena: isInsideBoss,
+            IsNonBossCombatHold: isCombatHold && !isBossCombat,
+            IsBossArena: isBossCombat,
+            IsInsideBossArena: isBossCombat && isInsideBoss,
             AnchorPosition: anchorPos,
             LeashRadiusYalms: leashRadius,
             PullPolicy: pullPolicy);

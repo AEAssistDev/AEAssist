@@ -99,6 +99,16 @@ public sealed partial class DutyFlowEngine
         var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, targetPos);
         var interactDist = ResolveEffectiveInteractApproachDistance(node.MaxInteractDistanceYalms, in targetActor, hasActor);
 
+        if (IsOptionalInteractable(node)
+            && !isTransport
+            && !_node.InteractSubmitted
+            && !_node.AwaitingYesNoConfirm
+            && !ctx.IsBetweenAreas
+            && ShouldSkipUnreachableOptionalInteractable(in ctx, node, anchorPos, targetPos, interactDist, out var skipReason))
+        {
+            return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, skipReason);
+        }
+
         if (!IsWithin(ctx.PlayerPosition, targetPos, interactDist))
         {
             var blockedAtCollisionLimit = false;
@@ -562,6 +572,65 @@ public sealed partial class DutyFlowEngine
 
     private static bool IsOptionalInteractable(DutyFlowNode node) =>
         node.Optional || node.InteractableKind == DutyInteractableKind.Chest;
+
+    private bool ShouldSkipUnreachableOptionalInteractable(
+        in DutyFlowContext ctx,
+        DutyFlowNode node,
+        Vector3 anchorPos,
+        Vector3 targetPos,
+        float interactDist,
+        out string skipReason)
+    {
+        if (MathF.Abs(ctx.PlayerPosition.Y - anchorPos.Y) > CrossFloorDeltaYalms && _document is not null)
+        {
+            var cursor = ResolveNextIndex(node, _nodeIndex);
+            for (var step = 0; step < 16 && (uint)cursor < (uint)_document.Nodes.Count; step++)
+            {
+                var cand = _document.Nodes[cursor];
+                if (cand.Kind == DutyFlowNodeKind.Transition
+                    && !cand.UseReturnSpell
+                    && !IsVerticalLiftTransition(cand)
+                    && cand.ExpectedDestination is { } dest
+                    && IsLandedOnCrossFloorTransitionDestination(ctx.PlayerPosition, cand.Position.ToVector3(), dest.ToVector3()))
+                {
+                    skipReason = $"Optional interactable '{node.Id}' skipped: player already landed on cross-floor transition '{cand.Id}' destination.";
+                    return true;
+                }
+
+                if (cand.Kind == DutyFlowNodeKind.BossArena && IsPlayerEnteredBossArena(in ctx, cand))
+                {
+                    skipReason = $"Optional interactable '{node.Id}' skipped: player already entered downstream boss arena '{cand.Id}'.";
+                    return true;
+                }
+
+                if (cand.Kind == DutyFlowNodeKind.PullAnchor
+                    && TryGetClosestSameFloorNodePoint(ctx.PlayerPosition, cand, out var nearestPtDist)
+                    && nearestPtDist <= MathF.Max(cand.ClearRadiusYalms, 25f))
+                {
+                    skipReason = $"Optional interactable '{node.Id}' skipped: player already reached downstream lower-floor anchor '{cand.Id}'.";
+                    return true;
+                }
+
+                var next = ResolveNextIndex(cand, cursor);
+                if (next == cursor)
+                    break;
+                cursor = next;
+            }
+        }
+
+        if (!IsWithin(ctx.PlayerPosition, targetPos, interactDist)
+            && !ctx.EnableSetPosPullNpc
+            && ctx.MacroBlockKind == MacroNavigationBlockKind.NavexFailed
+            && ctx.MacroNavConsecutiveFailures >= 3
+            && MathF.Abs(ctx.PlayerPosition.Y - targetPos.Y) > CrossFloorDeltaYalms)
+        {
+            skipReason = $"Optional interactable '{node.Id}' skipped: unreachable across floors after {ctx.MacroNavConsecutiveFailures} navex failures.";
+            return true;
+        }
+
+        skipReason = string.Empty;
+        return false;
+    }
 
     private static bool IsTransportInteractable(DutyFlowNode node) =>
         node.InteractableKind is DutyInteractableKind.Lift or DutyInteractableKind.Portal
