@@ -890,14 +890,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/e06garuda/scripts",
-      "sha256": "abc3201a8cc2ae234383a01098eaaaaef234dc439c723f5663fa2168017fb417",
+      "sha256": "ac2a5f4e2ab90f73e4635a57437332a20948ea00a9fed4e1ef491580330e6289",
       "sourceId": "_official",
       "territoryId": 903,
       "scriptDirectory": "duties/e06garuda/scripts",
       "files": [
         {
           "path": "duties/e06garuda/scripts/E06garudaEncounterScript.cs",
-          "sha256": "bd133bc2ec53d5cedec7d2f0d713318fb78a5ea7c92a33d0100e79041c8e1e9a"
+          "sha256": "aa7df2d697b6dc9a4a24fac47b96c6bb6f72980bce2be3064da885d0d74872f1"
         }
       ]
     },
@@ -907,11 +907,11 @@
       "variant": "ecs-e06garuda",
       "root": "bundle",
       "path": "duties/e06garuda/timeline/forecast.json",
-      "sha256": "9e250772bbda5854f49b7186018e98487c78f5ac89bb024484aff73f2a8c36cb",
+      "sha256": "edc07ed258f80600e662e97287d2ccd3e3a462fcfbbc1f25ad97411cb8ad2c0f",
       "sourceId": "_official",
       "territoryId": 903,
       "encounterId": "ecs-e06garuda",
-      "encounterHash": "abc3201a8cc2ae23"
+      "encounterHash": "ac2a5f4e2ab90f73"
     },
     {
       "dutyKey": "e07theidolofdarkness",
