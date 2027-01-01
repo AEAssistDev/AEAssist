@@ -862,4 +862,128 @@ public sealed class DutyFlowSetPosPullNpcTests
             Assert.True(hDist <= 55f, $"Segment {doc.Nodes[i].Id} -> {doc.Nodes[i + 1].Id} horizontal distance {hDist:F1}y exceeds 55y.");
         }
     }
+
+    [Fact]
+    public void Issue467_SetPosWaitsBrieflyAtKeyIntermediateWaypointAndEngagesDelayedSpawn()
+    {
+        var wp = new Vector3(23.3f, -183.7f, 433.2f);
+        var anchor = new Vector3(29.498f, -185.077f, 424.869f);
+        var doc = CreateDoc(new DutyFlowNode
+        {
+            Id = "pull_7",
+            Kind = DutyFlowNodeKind.PullAnchor,
+            Position = DutyFlowVector3.FromVector3(anchor),
+            Waypoints = [DutyFlowVector3.FromVector3(wp)],
+            ClearRadiusYalms = 18f
+        });
+        var npc = new[] { NpcMember(2UL, wp + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+
+        // 1. 刚抵达距锚点 >= 5y 的中间路点且无敌怪时，应原地停留 SetPosPullNpcWaypointSettleSec 等待服务器触发刷怪。
+        var engineWait = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineWait.Start(doc, DutyFlowRoleCategory.Caster, wp, nowSec: 0f).IsValid);
+        var rArrive = engineWait.Tick(CreateContext(0.0f, wp, party: npc));
+        Assert.Equal(DutyFlowState.RunningNode, rArrive.State);
+        Assert.False(rArrive.MoveRequest.IsActive);
+
+        var rHold = engineWait.Tick(CreateContext(DutyFlowEngine.SetPosPullNpcWaypointSettleSec - 0.1f, wp, party: npc));
+        Assert.Equal(DutyFlowState.RunningNode, rHold.State);
+        Assert.False(rHold.MoveRequest.IsActive);
+
+        // 等待窗内若无刷怪且计时到期，自动推进至终锚点。
+        var rAdvance = engineWait.Tick(CreateContext(DutyFlowEngine.SetPosPullNpcWaypointSettleSec + 0.05f, wp, party: npc));
+        Assert.Equal(DutyFlowState.RunningNode, rAdvance.State);
+        Assert.True(rAdvance.MoveRequest.IsActive);
+        Assert.Equal(anchor, rAdvance.MoveRequest.TargetPosition);
+
+        // 2. 等待窗内刷出敌怪则立即放行（或进战停步），不空等满窗。
+        var engineSpawn = new DutyFlowEngine(new StubFlowPort());
+        Assert.True(engineSpawn.Start(doc, DutyFlowRoleCategory.Caster, wp, nowSec: 0f).IsValid);
+        var rEarly = engineSpawn.Tick(CreateContext(0.0f, wp, party: npc));
+        Assert.False(rEarly.MoveRequest.IsActive);
+
+        var mob = new[]
+        {
+            new DutyFlowActor
+            {
+                GameObjectId = 301UL,
+                Kind = DutyFlowActorKind.Enemy,
+                IsHostile = true,
+                Position = anchor
+            }
+        };
+        var rMobSpawned = engineSpawn.Tick(CreateContext(0.15f, wp, party: npc, nearby: mob));
+        Assert.True(rMobSpawned.MoveRequest.IsActive);
+        Assert.Equal(anchor, rMobSpawned.MoveRequest.TargetPosition);
+    }
+
+    [Fact]
+    public void Issue467_D05AitiascopeCoversEventRangeTriggersAndSettlesAtPull7Waypoint()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? flowPath = null;
+        while (dir is not null)
+        {
+            var cand = Path.Combine(dir.FullName, "data", "packs", "_official", "duties", "d05aitiascope", "flow.json");
+            if (File.Exists(cand))
+            {
+                flowPath = cand;
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(flowPath);
+
+        var doc = JsonSerializer.Deserialize(File.ReadAllText(flowPath!), DutyFlowJsonContext.Default.DutyFlowDocument);
+        Assert.NotNull(doc);
+        var validation = DutyFlowValidator.Validate(doc!);
+        Assert.True(validation.IsValid, string.Join("; ", validation.Issues.Select(i => $"{i.Code}:{i.Message}")));
+
+        static bool InsideBox(Vector3 p, Vector3 center, float rotY, Vector3 scale)
+        {
+            var dx = p.X - center.X;
+            var dy = p.Y - center.Y;
+            var dz = p.Z - center.Z;
+            var c = MathF.Cos(-rotY);
+            var s = MathF.Sin(-rotY);
+            var lx = (dx * c) - (dz * s);
+            var lz = (dx * s) + (dz * c);
+            return MathF.Abs(lx) <= scale.X * 0.5f
+                && MathF.Abs(lz) <= scale.Z * 0.5f
+                && MathF.Abs(dy) <= (scale.Y * 0.5f) + 2f;
+        }
+
+        var expectedBoxes = new (string NodeId, Vector3 Center, float RotY, Vector3 Scale)[]
+        {
+            ("pull_7", new Vector3(23.3f, -183.7f, 433.2f), -0.62f, new Vector3(10f, 4f, 3f)),
+            ("pull_8", new Vector3(39.5f, -197.3f, 380.1f), 0.47f, new Vector3(10f, 4f, 3f)),
+            ("pull_9", new Vector3(-8.5f, -204.2f, 299.3f), 0f, new Vector3(10f, 4f, 3f)),
+            ("pull_10", new Vector3(-14.6f, -211.4f, 250.5f), 0f, new Vector3(10f, 4f, 3f)),
+            ("pull_19", new Vector3(-8.3f, -238.3f, -368.3f), 0f, new Vector3(8f, 4f, 3f))
+        };
+
+        foreach (var (nodeId, center, rotY, scale) in expectedBoxes)
+        {
+            var node = Assert.Single(doc!.Nodes, n => n.Id == nodeId);
+            var hit = node.Waypoints.Select(w => w.ToVector3()).Append(node.Position.ToVector3())
+                .Any(p => InsideBox(p, center, rotY, scale));
+            Assert.True(hit, $"Node {nodeId} does not pass through EventRange box at {center}.");
+        }
+
+        // 模拟 SetPos 从 trans_6 落点进入 pull_7，验证先落在 8881676 触发盒并在地面停顿等待刷怪。
+        var pull7Idx = doc!.Nodes.FindIndex(n => n.Id == "pull_7");
+        var trans6Dest = doc.Nodes[pull7Idx - 1].ExpectedDestination!.Value.ToVector3();
+        var pull7Wp = doc.Nodes[pull7Idx].Waypoints[0].ToVector3();
+        var npc = new[] { NpcMember(2UL, trans6Dest + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
+
+        var engine = new DutyFlowEngine(new StubFlowPort());
+        var resumeCtx = CreateContext(0f, trans6Dest, party: npc);
+        Assert.True(engine.ResumeWithDocument(doc, DutyFlowRoleCategory.Caster, pull7Idx, in resumeCtx).IsValid);
+        var rFirst = engine.Tick(CreateContext(0f, trans6Dest, party: npc));
+        Assert.Equal(pull7Idx, rFirst.NodeIndex);
+        Assert.Equal(pull7Wp, rFirst.MoveRequest.TargetPosition);
+
+        var rAtTrigger = engine.Tick(CreateContext(0.1f, pull7Wp, party: npc));
+        Assert.Equal(pull7Idx, rAtTrigger.NodeIndex);
+        Assert.False(rAtTrigger.MoveRequest.IsActive);
+    }
 }

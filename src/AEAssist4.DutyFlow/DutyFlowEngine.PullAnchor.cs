@@ -57,6 +57,7 @@ public sealed partial class DutyFlowEngine
                 AbortActiveSetPosPullNpcIfNeeded();
                 _node.HadCombatOnCurrentNode = true;
                 ClearSetPosPullNpcPostLandingTimer();
+                ClearSetPosPullNpcWaypointSettleTimer();
                 _node.EngageWaitStartSec = float.NegativeInfinity;
                 _node.WasPullCombatActive = true;
                 _node.CombatClearSinceSec = float.NegativeInfinity;
@@ -126,6 +127,16 @@ public sealed partial class DutyFlowEngine
                 _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
                 if (!isFinalAnchor)
                 {
+                    if (!inCombatNow && ShouldWaitAfterSetPosWaypointArrival(in ctx, node, target))
+                    {
+                        var suspendWpCombat = ignoreCombat || crossFloorOnlyCombat;
+                        ApplyCombatState(active: !suspendWpCombat, suspendAutoTarget: suspendWpCombat);
+                        _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                        SetState(DutyFlowState.RunningNode);
+                        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+                    }
+
+                    ClearSetPosPullNpcWaypointSettleTimer();
                     _node.WaypointIndex++;
                     ResetAutoSlopeSegmentState();
                     continue;

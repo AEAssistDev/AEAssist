@@ -224,9 +224,33 @@ internal static class CoarseSippPlanner
             return false;
 
         var heuristicGoal = useLayeredObjective && !hardConstraints.IsEmpty ? hardConstraints.PrimaryGoal : goal;
+        Span<Vector2> losHeuristicTargets = stackalloc Vector2[8];
+        var losTargetCount = 0;
+        if (heuristicGoal.Kind == GoalKind.None && ws.ActiveHazardCount > 0)
+        {
+            Span<Vector2> tempBuf = stackalloc Vector2[8];
+            var losMargin = cfg.SafetyMarginYalms + 0.35f;
+            for (var hi = 0; hi < ws.ActiveHazardCount && losTargetCount < losHeuristicTargets.Length; hi++)
+            {
+                ref readonly var h = ref ws.Hazards[hi];
+                if (h.Kind != HazardKind.LineOfSight)
+                    continue;
+                var evalSec = MathF.Max(h.StartSec, nowSec);
+                if (h.EndSec <= nowSec || h.SignedDistanceAt(startPos, evalSec) >= cfg.SafetyMarginYalms)
+                    continue;
+                var candCount = h.EmitEscapeProjections(startPos, losMargin, tempBuf);
+                for (var ci = 0; ci < candCount && losTargetCount < losHeuristicTargets.Length; ci++)
+                {
+                    var cand = tempBuf[ci];
+                    if (domain.ContainsWalkable(cand, nowSec) && h.SignedDistanceAt(cand, evalSec) >= cfg.SafetyMarginYalms)
+                        losHeuristicTargets[losTargetCount++] = cand;
+                }
+            }
+        }
+        ReadOnlySpan<Vector2> activeLosTargets = losHeuristicTargets[..losTargetCount];
         EnsureIntervals(ws, startCell, cfg);
         var startInterval = FindContainingInterval(ws, startCell, 0f);
-        var startIdx = AllocateNode(ws, startCell, startInterval, 0f, 0f, 0f, ComputeHeuristic(ws, startCell, in heuristicGoal, in combatValue), -1);
+        var startIdx = AllocateNode(ws, startCell, startInterval, 0f, 0f, 0f, ComputeHeuristic(ws, startCell, in heuristicGoal, in combatValue, activeLosTargets), -1);
         if (startIdx < 0)
             return false;
 
@@ -383,7 +407,7 @@ internal static class CoarseSippPlanner
                                     if (ws.CellIntervalNodeGen[retKeySlot] != ws.SearchGeneration
                                         || ws.SippNodes[ws.CellIntervalNodeIndex[retKeySlot]].GCost > retGCost)
                                     {
-                                        var hRet = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue);
+                                        var hRet = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue, activeLosTargets);
                                         var retNodeIdx = AllocateNode(ws, nextCell, 255, retArrive, cur.ArrivalTimeSec, retGCost, retGCost + hRet, curIdx);
                                         if (retNodeIdx >= 0)
                                         {
@@ -436,7 +460,7 @@ internal static class CoarseSippPlanner
                         if (ws.CellIntervalNodeGen[escKeySlot] != ws.SearchGeneration
                             || ws.SippNodes[ws.CellIntervalNodeIndex[escKeySlot]].GCost > escGCost)
                         {
-                            var hEsc = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue);
+                            var hEsc = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue, activeLosTargets);
                             var escNodeIdx = AllocateNode(ws, nextCell, 255, escArrive, cur.ArrivalTimeSec, escGCost, escGCost + hEsc, curIdx);
                             if (escNodeIdx >= 0)
                             {
@@ -490,7 +514,7 @@ internal static class CoarseSippPlanner
                             continue;
                     }
 
-                    var h = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue);
+                    var h = ComputeHeuristic(ws, nextCell, in heuristicGoal, in combatValue, activeLosTargets);
                     var nextNodeIdx = AllocateNode(ws, nextCell, iv, arrive, earliestDepart, gCost, gCost + h, curIdx);
                     if (nextNodeIdx >= 0)
                     {
@@ -603,12 +627,24 @@ internal static class CoarseSippPlanner
         return idx;
     }
 
-    private static float ComputeHeuristic(SolverWorkspace ws, int cellIndex, in GoalSpec goal, in CombatValueField combatValue)
+    private static float ComputeHeuristic(SolverWorkspace ws, int cellIndex, in GoalSpec goal, in CombatValueField combatValue, ReadOnlySpan<Vector2> losTargets)
     {
         if (goal.Kind is GoalKind.PointAnchor or GoalKind.SoakDisk)
             return Vector2.Distance(GetCellCenter(ws, cellIndex), goal.TargetPosition);
         if (goal.Kind == GoalKind.StayOutside)
             return MathF.Max(0f, goal.MinRangeYalms - Vector2.Distance(GetCellCenter(ws, cellIndex), goal.TargetPosition));
+        if (goal.Kind == GoalKind.None && !losTargets.IsEmpty)
+        {
+            var center = GetCellCenter(ws, cellIndex);
+            var minDist = float.PositiveInfinity;
+            for (var i = 0; i < losTargets.Length; i++)
+            {
+                var d = Vector2.Distance(center, losTargets[i]);
+                if (d < minDist)
+                    minDist = d;
+            }
+            return minDist;
+        }
         if (combatValue.IsActive && combatValue.HasCombatTarget)
             return MathF.Max(0f, Vector2.Distance(GetCellCenter(ws, cellIndex), combatValue.TargetPositionXZ) - combatValue.EffectiveMaxAttackRangeYalms);
         return 0f;
