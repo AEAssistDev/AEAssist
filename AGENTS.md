@@ -116,7 +116,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 10. **跨半边界**：`src/`/`test/`/`tools/` 不引 `acr/`；ACR（含 `templates/ExternalAcr/`）经 `ProjectReference`（`Private=false`）引宿主、不读 Core；外部 ACR 放 `ACR/<Name>/` 加载，见 `docs/combat-routine-package-authoring.md`。
 11. **职业事实归宿主**：动作表、量谱上界、`WORLD` 职业段与 `jobGauge` 归 `AEAssist4.Jobs` 静态 `JobCatalog`，无扫描装载，见 `docs/contracts/jobs.md` 与 `docs/simulation-add-a-job.md`。
 12. **测试口径**：只写业务行为测试（输入→决策/动作/状态/数值/错误），见 `docs/conventions/testing.md`。
-13. **生产单线程**：宿主与生产 ACR 受 `AEAS0010`/`AEAS0011` 约束，后台 IO 须 `[SuppressMessage]` 豁免；离线工具/测试除外。
+13. **生产单线程**：宿主与生产 ACR 受 `AEAS0010`/`AEAS0011` 约束，宿主后台 IO 使用 `ManagedBackgroundWorkHost`。专用线程或同步边界须单独说明豁免原因。离线工具与测试除外。
 
 ## 文档与 Agent 资产
 
