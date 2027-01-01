@@ -1260,7 +1260,7 @@ public sealed class EncounterForecastFusionTests
         var identity = new RotationIdentity(new("test"), new("v3"));
         var probe = new ProxyProbe();
         using var proxy = CreateProxy(identity, probe);
-        using var service = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(), new Source([], 1000),
+        using var service = CombatRoutineTestHost.Create(actions, auras, CombatRoutineServiceStubs.Client(), new Source([], 1000),
             config, plugin, loader, snapshot, new WorldProbe(config, actions, auras), timelineCoordinator: coordinator);
         var active = new LoadedRotation("v3", "v3.dll", proxy, null!, identity, proxy.SessionKey);
         ((ICombatRoutineHost)service).SetCurrentRotation(active);
