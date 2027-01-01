@@ -12,7 +12,7 @@
 直属子目录：
 - `Bmr/` — BossModReborn AST 解析、ECS 与组件脚本生成、野外导入、审计与转场导出（`BmrEcsScriptEmitter`、`BmrAstParser*`、`BmrFact*`、`BmrTimelineExporter`、`BmrOverworldImporter`、`BmrExtrasExporter`）。
 - `Deathwall/` — 死亡之墙边界挖掘与 C# 发射（`DeathwallMineCommand`、`DeathwallBoundaryMiner`）。
-- `ContentPacks/` — Pack v2 三层 Merkle 索引构建、编解码、路径策略与包校验（`ContentPackIndexModels`、`ContentPackIndexBuilder`、`ContentPackIndexCodec`、`ContentPackPathPolicy`、`ContentPackPackValidator`、`ContentPackCommand`）。
+- `ContentPacks/` — `ContentPackIndexBuilder` 与 `ContentPackIndexCodec` 生成 Pack v2 索引。`ContentPackCommand` 使用 `AEAssist4.ContentPacks` 共享的路径与整包校验。
 
 ## 约定
 

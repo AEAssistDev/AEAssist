@@ -1,6 +1,6 @@
 # AEAssist4.Studio — 本地内容包、时间轴与副本流程可视化工作台
 
-独立桌面 CLI 与本地回环 HTTP 工作台（`net10.0-windows`，`x64`，输出 `Output/Tools/Studio/`），根目录可通过 `open-studio.bat` 启动。引用 Core、`Contracts`、`DutyFlow`、`Mechanics`、`Scripting`、`CombatReplay` 及 `AEAssist4.Analyzers`（编译期分析器）。
+独立桌面 CLI 与本地回环 HTTP 工作台（`net10.0-windows`，`x64`，输出 `Output/Tools/Studio/`），根目录可通过 `open-studio.bat` 启动。引用 Core、`Contracts`、`DutyFlow`、`Mechanics`、`Scripting`、`ContentPacks`、`CombatReplay` 及 `AEAssist4.Analyzers`（编译期分析器）。
 
 ## 顶层类型与直属子目录
 

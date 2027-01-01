@@ -790,6 +790,68 @@ public sealed class ContentPackResolutionTests
         Assert.False(RelativePath(RepoRoot(), normalScript.AbsolutePath!).Contains("overworld", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("shards")]
+    public void DistributionRejectsLegacyFieldsWithoutChangingInstalledPackCompatibility(string field)
+    {
+        using var temp = new ContentPackTestFixtures.TempDirectory("mixed-schema");
+        var roots = ContentPackTestFixtures.CreateRoots(temp);
+        ContentPackTestFixtures.WritePackV2(roots.BundleRoot, "mixed", "managed", "mixed", []);
+        var path = Path.Combine(roots.BundleRoot, "pack.json");
+        var manifest = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        manifest[field] = field == "entries" ? new JsonArray() : null;
+        File.WriteAllText(path, manifest.ToJsonString());
+
+        var installed = ContentPackValidator.Validate(roots.BundleRoot, roots);
+        Assert.True(installed.IsValid, string.Join(Environment.NewLine, installed.Issues.Select(i => i.Format())));
+        Assert.True(ContentPackValidator.Validate(roots.BundleRoot, roots, mode: ContentPackValidationMode.IndexOnly).IsValid);
+        var release = ContentPackValidator.ValidateForDistribution(roots.BundleRoot, roots);
+        Assert.Contains(release.Issues, i => i.Code == "LEGACY_MANIFEST_FIELD");
+    }
+
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("demo", "wrong", false)]
+    [InlineData("other", "demo", false)]
+    [InlineData("demo", "demo", true)]
+    [InlineData("demo", "demo", true, "FORECAST")]
+    [InlineData("demo", "DEMO", true)]
+    public void DistributedForecastRequiresItsOwnEncounterAxisEvenWithNoPhases(
+        string? duty, string? encounter, bool valid, string? source = null)
+    {
+        using var temp = new ContentPackTestFixtures.TempDirectory("forecast-reference");
+        var roots = ContentPackTestFixtures.CreateRoots(temp);
+        const string path = "duties/demo/timeline/forecast.json";
+        var sha = ContentPackTestFixtures.WriteFile(roots.BundleRoot, path,
+            """{"schemaVersion":1,"dutyKey":"demo","encounterId":"demo","encounterHash":"0123456789abcdef","coverage":[],"windows":[]}""");
+        var forecast = ContentPackTestFixtures.Entry("demo", ContentPackRoles.Forecast, "demo", "bundle", path, sha, e =>
+        {
+            if (source is not null)
+                e["sourceId"] = source;
+            e["encounterId"] = "demo";
+            e["encounterHash"] = "0123456789abcdef";
+        });
+        var entries = new List<JsonObject> { forecast };
+        if (duty is not null && encounter is not null)
+        {
+            var axisPath = $"duties/{duty}/timeline/encounter.json";
+            var axisSha = ContentPackTestFixtures.WriteFile(roots.BundleRoot, axisPath, "{}");
+            entries.Add(ContentPackTestFixtures.Entry(duty, ContentPackRoles.EncounterAxis, encounter, "bundle", axisPath, axisSha, e =>
+            {
+                e["encounterId"] = encounter;
+                e["territoryId"] = 1001;
+                e["cfcId"] = 2001;
+            }));
+        }
+        ContentPackTestFixtures.WritePackV2(roots.BundleRoot, "forecast", "managed", null, entries);
+        var result = ContentPackValidator.ValidateForDistribution(roots.BundleRoot, roots);
+        if (valid)
+            Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Issues.Select(i => i.Format())));
+        else
+            Assert.Contains(result.Issues, i => i.Code == "CROSS_REFERENCE" && i.Role == ContentPackRoles.Forecast);
+    }
+
     // 10. forecast 角色：合法条目校验/解析，绑定键 encounterId+encounterHash 必需
     [Fact]
     public void ForecastEntryValidatesAndResolvesWithEncounterHashBinding()

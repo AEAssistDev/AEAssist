@@ -22,7 +22,7 @@
 - `Modules/` — 业务模块（目录名不入命名空间）：
   - `Home/` — `HomeModule` 战斗状态、快捷操作与系统健康。
   - `CombatRoutine/` — ACR 宿主编排、调度、热键、时间轴与浮层，见 `Modules/CombatRoutine/AGENTS.md`。
-  - `ContentPacks/` — 内容包索引/解析/生命周期/安装更新与管理 UI（嵌入 `SystemDataModule.TabContentPacks`），见 `Modules/ContentPacks/AGENTS.md`。
+  - `ContentPacks/` — 内容包生命周期/安装更新与管理 UI（嵌入 `SystemDataModule.TabContentPacks`），见 `Modules/ContentPacks/AGENTS.md`。
   - `SystemData/` — `SystemDataModule`：系统设置、在线数据与内容包管理页签宿主。
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision`/`FrameworkInterruptDecision`/`FrameworkRaiseDecision`）：自动盾姿、内丹、浴血、醒梦、速行、防击退、打断、复活（含多变与新月岛辅助复活）与爆发药配置。
   - `Automation/` — 新月岛辅助职业/多变技能自动配置页。
