@@ -210,14 +210,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d02worqor_zormor/scripts",
-      "sha256": "cb9d79388a6756378d9ea0e162bf51b438bc4faff3a70013e801bd91d952cf6d",
+      "sha256": "e8f2d10ae0e44497fc49ec8eeb505fe6e1ebfbd0eee790c6d46180006af83418",
       "sourceId": "_official",
       "territoryId": 1193,
       "scriptDirectory": "duties/d02worqor_zormor/scripts",
       "files": [
         {
           "path": "duties/d02worqor_zormor/scripts/D02worqorZormorEncounterScript.cs",
-          "sha256": "65e9c4996831361a1a9a09906cb83784cd15f645d7c5188d52e14f485f4ffbc8"
+          "sha256": "374aaa531b39e74006e240ff0df6da859d609d72fdb230349532a1f0df0a5fa3"
         }
       ]
     },
@@ -227,7 +227,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/d02worqor_zormor/flow.json",
-      "sha256": "98f18d00fb21d5f108fb706df06b4a011e1a8ab55195c14521912cfacccc91b3",
+      "sha256": "4cdb46f3e9b79b86ce62db345145396015ee5e8266f63c57cd28c7b18b67bd23",
       "sourceId": "_official",
       "territoryId": 1193,
       "cfcId": 824
