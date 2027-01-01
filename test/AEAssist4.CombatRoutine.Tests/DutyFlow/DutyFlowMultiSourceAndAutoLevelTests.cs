@@ -102,6 +102,36 @@ public sealed class DutyFlowMultiSourceAndAutoLevelTests : IDisposable
         _world.SetEncounter(default(EncounterSnapshot) with { InCombat = false, IsPvp = false, DutyState = DutyState.None });
     }
 
+    [Theory]
+    [InlineData("builtin", "BuiltIn-Haukke")]
+    [InlineData("pkg:arr-2x-ext", "ExternalTP-Haukke")]
+    [InlineData("pkg:removed", "")]
+    public void ColdStartUsesOnlyPinnedSourceBeforeOpeningThePreview(string source, string expected)
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.EntryMode = DutyEntryMode.DutySupport;
+        plan.TargetSourceId = source;
+        plan.TargetTerritoryId = 1040u;
+        plan.TargetConditionId = 6u;
+        plan.TargetDutyKey = "d06haukke";
+        _control.MockAverageItemLevel = 400;
+        _configuration.DutyFlow.MovementMode = DutyFlowMovementMode.SetPos;
+        var routine = _provider.GetRequiredService<AEAssist4.CombatRoutine.CombatRoutineService>();
+        var hotkeys = _provider.GetRequiredService<AEAssist4.CombatRoutine.CombatRoutineHotkeys>();
+        var timeline = _provider.GetRequiredService<AEAssist4.CombatRoutine.TimelineInterpreter>();
+        var dispatcher = _provider.GetRequiredService<AEAssist4.CombatRoutine.Ui.IBindingDispatcher>();
+        _duty.StartCycle();
+        for (var i = 0; i < 3; i++)
+        {
+            _world.Advance(100);
+            routine.ProcessFrame(hotkeys, timeline, dispatcher);
+            ((AEAssist4.Framework.Lifecycle.IFrameworkUpdate)_duty).OnFrameworkUpdate();
+        }
+        Assert.Equal(expected, _duty.GetDebugSnapshot().SelectedDisplayName ?? "");
+        Assert.Equal(0, _duty.SourceCatalogVersion);
+    }
+
     [Fact]
     public void SourceGroupsKeepBuiltInAndGroupedRepoDistinctWithoutOverwriting()
     {

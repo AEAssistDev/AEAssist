@@ -1379,6 +1379,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             _lastMissedRuntimeTerritoryId = 0u;
         }
 
+        Func<DutyFlowCandidateSpec, DutyFlowDocument?>? pinnedSelection = null;
         // 运行期按需单区补载：进本或切入新副本时仅加载该 TerritoryId 的单份流程（单区缺失锁存避免每帧重复读盘）。
         if (world.InDuty && !betweenAreas && world.TerritoryId != 0u)
         {
@@ -1456,7 +1457,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             }
             else if (_cycle.Plan.SelectionMode == DutySelectionMode.SpecificDuty)
             {
-                EnsureSpecificDutyLoadedInCatalog(_cycle.Plan);
+                EnsureSpecificDutyLoadedInCatalog(_cycle.Plan, out pinnedSelection);
             }
         }
 
@@ -1472,7 +1473,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             PlayerItemLevel = _dutyControl.ReadAverageItemLevel(),
             DutyItemLevelRequired = _dutyControl.GetDutyItemLevelRequired,
             IsDutyUnlocked = _dutyControl.IsDutyUnlocked,
-            ResolveCandidateFlow = ResolveCandidateFlowFromSources,
+            ResolveCandidateFlow = pinnedSelection ?? ResolveCandidateFlowFromSources,
             FlowContext = flowCtx,
             TrustCandidates = CollectTrustCandidates(),
             Consumables = new DutyConsumableSnapshot(
@@ -2359,8 +2360,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _pendingAutoLevelFullLoad = true;
     }
 
-    private void EnsureSpecificDutyLoadedInCatalog(DutyCyclePlan plan)
+    private void EnsureSpecificDutyLoadedInCatalog(DutyCyclePlan plan,
+        out Func<DutyFlowCandidateSpec, DutyFlowDocument?>? pinnedSelection)
     {
+        pinnedSelection = null;
         if (!string.IsNullOrWhiteSpace(plan.TargetSourceId))
         {
             if (TryResolveFlowFileForPinnedSource(
@@ -2371,8 +2374,20 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                     out var pinnedPath,
                     out var pinnedScriptRoot))
             {
-                _catalog.TryUpsertFile(pinnedPath, DutyFlowCatalog.UserPriority, out _, out _, keepLastValidOnError: true, replaceDifferentPath: true);
+                _catalog.TryUpsertFile(pinnedPath, DutyFlowCatalog.UserPriority, out var loaded, out _, keepLastValidOnError: true, replaceDifferentPath: true);
                 ApplyScriptRootOverride(pinnedScriptRoot);
+                // 未打开预览页时，来源分组尚未构建。当前选本只认刚按指定来源读取的文件，
+                // 不回退到可能被其他仓库覆盖的合并目录，也不在运行帧加载整个预览。
+                if (_sourceGroups.Count == 0)
+                {
+                    var target = new DutyFlowCandidateSpec(plan.TargetSourceId, plan.TargetTerritoryId,
+                        plan.TargetConditionId, plan.TargetDutyKey ?? string.Empty);
+                    pinnedSelection = candidate => candidate == target && loaded != null
+                        && (candidate.TerritoryId == 0 || loaded.TerritoryId == candidate.TerritoryId)
+                        && (candidate.ContentFinderConditionId == 0 || loaded.ContentFinderConditionId == candidate.ContentFinderConditionId)
+                        && (string.IsNullOrEmpty(candidate.DutyKey) || string.Equals(loaded.DutyKey, candidate.DutyKey, StringComparison.OrdinalIgnoreCase))
+                        ? loaded : null;
+                }
                 return;
             }
         }
