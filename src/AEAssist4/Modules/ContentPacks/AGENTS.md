@@ -5,10 +5,11 @@
 ## 本目录顶层类型与直属子目录
 
 直属子目录：
-- `UI/` — `RepositoryUiPrimitives`（机制避险与副本流程共用的配置仓库绘制基元）、`ContentPacksViewModel`（纯逻辑视图模型）与 `ContentPacksPanel`（四卡浮岛配置仓库面板，嵌入 `MechanicsModule.TabRepositories` 与 `SystemDataModule.TabContentPacks`；官方只读置顶且不触发 L1/L2 全量读盘；暴露独立 `jobAxisScripts` 开关与脚本警示，不暴露 `overworldScript`）。
+- `UI/` — `RepositoryUiPrimitives`（机制避险与副本流程共用的配置仓库绘制基元）、`TrustRepositoryPanel`（亲信来源与已安装清单）、`ContentPacksViewModel`（纯逻辑视图模型）与 `ContentPacksPanel`（四卡浮岛配置仓库面板，嵌入 `MechanicsModule.TabRepositories` 与 `SystemDataModule.TabContentPacks`；官方只读置顶且不触发 L1/L2 全量读盘；暴露独立 `jobAxisScripts` 开关与脚本警示，不暴露 `overworldScript`）。
 
 直属 `.cs`：
 - `ContentPackRoots.cs` — `ContentPackRoots(BundleRoot)`、`ContentPackSource`；`AllowedAliases = ["bundle"]`；提供 `IndexRoot`/`GlobalRoot`/`DutiesRoot`/`OverworldRegistryPath`；`FromRepository` → `data/packs/_official`。
+- `RepositoryTransport` / `RepositoryEndpointException` 管理下载、鉴权请求、重定向与大小限制。`TrustRepositoryManifestAdapter` 适配 `trust-repo.json` v1，使用 `ContentPackArchiveExtractor` 统一检查归档，流程校验由 `DutyFlowPackageInstaller` 执行。`RepositorySourceArbiter` 对流程和脚本使用一致的来源顺序。
 - `ContentPackModels.cs` — 10 角色 `ContentPackRoles`（`jobAxis` 以 `files[]` 折叠脚本，`overworldScript` 仅限官方包 `_official`）、`ContentPackEntry`、`ContentPackFile`、`ContentPackFlowScriptNode`、三层描述符（`ContentPackDutyIndexDescriptor`/`ContentPackBucketDescriptor`/`ContentPackJobShardDescriptor`）、`ContentPackValidationMode`（`Full`/`IndexOnly`）、校验结果与 `ContentPackResolutionKind`（`Pack`/`NotFound`）。
 - `ContentPackPathPolicy.cs` — 根内路径、前缀与 packId 规则：拒绝 `..`/绝对/盘符/ADS/反斜杠/设备名/尾点空格/控制字符与逐段重解析点（`TryResolveWithinRootLexical` 零 IO 词法校验）；`static` 须以 `global/` 开头，`overworldScript` 仅官方包且限 `global/overworld/scripts/<dutyKey>`，其余角色须以 `duties/<dutyKey>/` 开头。
 - `ContentPackValidator.cs` — Pack v2 三层校验（L0 `aeassist4-content-pack-v2` → L1 `duty-v2`/`bucket-v2` → L2 `job-shard-v2`）：`Full` 校验整树、三分支内容哈希（脚本组目录聚合、`jobAxis` 主文件+折叠 `files[]`、其余单文件）、重复/同源冲突、交叉引用及官方 `overworld/registry` ↔ `overworldScript` 1:1 对账；`IndexOnly` 仅校验 L0 与静态表词法边界。

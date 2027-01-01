@@ -1,10 +1,12 @@
+using AEAssist4.Framework.Diagnostics;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
+using AEAssist4.ContentPacks;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using AEAssist4.Framework.Async;
 using AEAssist4.Framework.Log;
 
 namespace AEAssist4.DutyFlow.Repository;
@@ -47,7 +49,7 @@ public sealed partial class DutyFlowRepositoryService
         }
 
         try { active.Cancel(); }
-        catch (ObjectDisposedException) { }
+        catch (ObjectDisposedException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
 
         UpdateSourceAuthState(url, current => current with
         {
@@ -82,7 +84,10 @@ public sealed partial class DutyFlowRepositoryService
         return removed;
     }
 
-    internal async Task<bool> AuthorizeSourceAsync(string url, CancellationToken cancellationToken = default)
+    internal Task<bool> AuthorizeSourceAsync(string url, CancellationToken cancellationToken = default)
+        => AuthorizeSourceWorkerAsync(url, cancellationToken).AsTask();
+
+    private async ContextFreeTask<bool> AuthorizeSourceWorkerAsync(string url, CancellationToken cancellationToken)
     {
         if (_disposed || string.IsNullOrWhiteSpace(url))
             return false;
@@ -94,10 +99,11 @@ public sealed partial class DutyFlowRepositoryService
         CancellationTokenSource flowCts;
         try
         {
-            flowCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+            flowCts = _work.Link(cancellationToken, _authTimeout);
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             return false;
         }
 
@@ -116,13 +122,12 @@ public sealed partial class DutyFlowRepositoryService
         if (previous is not null)
         {
             try { previous.Cancel(); }
-            catch (ObjectDisposedException) { }
+            catch (ObjectDisposedException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
         }
 
         TcpListener? listener = null;
         try
         {
-            flowCts.CancelAfter(_authTimeout);
             var state = DutyFlowRepositoryAuthProtocol.CreateRandomBase64Url(32);
             var codeVerifier = DutyFlowRepositoryAuthProtocol.CreateRandomBase64Url(32);
             var codeChallenge = DutyFlowRepositoryAuthProtocol.ComputePkceS256Challenge(codeVerifier);
@@ -155,7 +160,7 @@ public sealed partial class DutyFlowRepositoryService
                 return false;
             }
 
-            var callback = await WaitForLoopbackCallbackAsync(listener, state, flowCts.Token).ConfigureAwait(false);
+            var callback = await WaitForLoopbackCallbackAsync(listener, state, flowCts.Token);
             StopListenerSafely(listener);
             listener = null;
 
@@ -175,7 +180,7 @@ public sealed partial class DutyFlowRepositoryService
                 callback.Code,
                 redirectUri,
                 codeVerifier,
-                flowCts.Token).ConfigureAwait(false);
+                flowCts.Token);
 
             if (!exchangeResult.Succeeded || exchangeResult.Credential is null)
             {
@@ -207,7 +212,7 @@ public sealed partial class DutyFlowRepositoryService
         }
         catch (OperationCanceledException)
         {
-            var timedOut = !cancellationToken.IsCancellationRequested && !_shutdown.IsCancellationRequested;
+            var timedOut = !cancellationToken.IsCancellationRequested && !_work.Token.IsCancellationRequested;
             if (timedOut)
             {
                 UpdateSourceAuthState(url, _ => new DutyFlowSourceAuthSnapshot(
@@ -266,7 +271,7 @@ public sealed partial class DutyFlowRepositoryService
         foreach (var cts in _activeAuthFlows.Values)
         {
             try { cts.Cancel(); }
-            catch (ObjectDisposedException) { }
+            catch (ObjectDisposedException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
         }
         _activeAuthFlows.Clear();
     }
@@ -314,7 +319,7 @@ public sealed partial class DutyFlowRepositoryService
         return false;
     }
 
-    private async Task<byte[]> FetchBytesForSourceAsync(
+    internal async ContextFreeTask<byte[]> FetchBytesForSourceAsync(
         string sourceUrl,
         Uri uri,
         Uri? authOriginUri,
@@ -327,22 +332,23 @@ public sealed partial class DutyFlowRepositoryService
         try
         {
             if (sameOrigin)
-                bearerToken = await GetOrRefreshBearerTokenAsync(sourceUrl, effectiveOrigin!, cancellationToken).ConfigureAwait(false);
+                bearerToken = await GetOrRefreshBearerTokenAsync(sourceUrl, effectiveOrigin!, cancellationToken);
 
-            var data = await FetchBytesWithOptionalBearerAsync(uri, bearerToken, cancellationToken).ConfigureAwait(false);
+            var data = await FetchBytesWithOptionalBearerAsync(uri, bearerToken, cancellationToken);
             if (sameOrigin && !string.IsNullOrEmpty(bearerToken))
                 RestoreAuthorizedAuthStateIfNeeded(sourceUrl);
             return data;
         }
         catch (RepositoryAuthException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized && sameOrigin)
         {
+            BoundaryDiagnostics.Record(ex);
             if (ex.Descriptor is not null)
                 RecordDiscoveredAuthDescriptor(sourceUrl, ex.Descriptor);
 
             // 若持有 refresh_token，仅尝试静默刷新并重试一次；刷新若返回 403 则优先向上保留其具体错误文案。
             if (!string.IsNullOrEmpty(bearerToken))
             {
-                var refreshResult = await TryRefreshStoredTokenAsync(sourceUrl, effectiveOrigin!, ex.Descriptor, cancellationToken).ConfigureAwait(false);
+                var refreshResult = await TryRefreshStoredTokenAsync(sourceUrl, effectiveOrigin!, ex.Descriptor, cancellationToken);
                 if (refreshResult.Succeeded)
                 {
                     string? refreshedToken;
@@ -353,7 +359,7 @@ public sealed partial class DutyFlowRepositoryService
                     {
                         try
                         {
-                            var retryData = await FetchBytesWithOptionalBearerAsync(uri, refreshedToken, cancellationToken).ConfigureAwait(false);
+                            var retryData = await FetchBytesWithOptionalBearerAsync(uri, refreshedToken, cancellationToken);
                             RestoreAuthorizedAuthStateIfNeeded(sourceUrl);
                             return retryData;
                         }
@@ -382,7 +388,7 @@ public sealed partial class DutyFlowRepositoryService
         }
     }
 
-    private async Task<string?> GetOrRefreshBearerTokenAsync(
+    private async ContextFreeTask<string?> GetOrRefreshBearerTokenAsync(
         string sourceUrl,
         Uri originUri,
         CancellationToken cancellationToken)
@@ -397,7 +403,7 @@ public sealed partial class DutyFlowRepositoryService
         var now = TimeProvider.System.GetUtcNow();
         if (cred.ExpiresAtUtc is { } exp && exp <= now + ProactiveRefreshSkew && !string.IsNullOrWhiteSpace(cred.RefreshToken))
         {
-            var refreshResult = await TryRefreshStoredTokenAsync(sourceUrl, originUri, discoveredDescriptor: null, cancellationToken).ConfigureAwait(false);
+            var refreshResult = await TryRefreshStoredTokenAsync(sourceUrl, originUri, discoveredDescriptor: null, cancellationToken);
             if (refreshResult.Succeeded)
             {
                 lock (_gate)
@@ -414,7 +420,7 @@ public sealed partial class DutyFlowRepositoryService
         return cred.AccessToken;
     }
 
-    private async Task<TokenRefreshResult> TryRefreshStoredTokenAsync(
+    private async ContextFreeTask<TokenRefreshResult> TryRefreshStoredTokenAsync(
         string sourceUrl,
         Uri originUri,
         DutyFlowRepositoryAuthDescriptor? discoveredDescriptor,
@@ -443,8 +449,8 @@ public sealed partial class DutyFlowRepositoryService
             {
                 Content = new StringContent(bodyJson, Encoding.UTF8, "application/json"),
             };
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            var payload = await ReadBoundedBytesAsync(response, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken).ConfigureAwait(false);
+            using var response = await _transport.SendAuthorizationAsync(request, cancellationToken);
+            var payload = await RepositoryTransport.ReadBoundedBytesAsync(response.Content, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -497,6 +503,7 @@ public sealed partial class DutyFlowRepositoryService
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsTransientOrFormatError(ex))
         {
+            BoundaryDiagnostics.Record(ex);
             return default;
         }
     }
@@ -569,7 +576,7 @@ public sealed partial class DutyFlowRepositoryService
         }
     }
 
-    private async Task<(bool Succeeded, DutyFlowSourceAuthCredential? Credential, string? Error)> ExchangeAuthorizationCodeAsync(
+    private async ContextFreeTask<(bool Succeeded, DutyFlowSourceAuthCredential? Credential, string? Error)> ExchangeAuthorizationCodeAsync(
         DutyFlowRepositoryAuthDescriptor descriptor,
         string code,
         string redirectUri,
@@ -587,8 +594,8 @@ public sealed partial class DutyFlowRepositoryService
         {
             Content = new StringContent(bodyJson, Encoding.UTF8, "application/json"),
         };
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await ReadBoundedBytesAsync(response, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken).ConfigureAwait(false);
+        using var response = await _transport.SendAuthorizationAsync(request, cancellationToken);
+        var payload = await RepositoryTransport.ReadBoundedBytesAsync(response.Content, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -612,7 +619,7 @@ public sealed partial class DutyFlowRepositoryService
         return (true, cred, null);
     }
 
-    private static async Task<(bool Succeeded, string? Code, string? Error)> WaitForLoopbackCallbackAsync(
+    private async ContextFreeTask<(bool Succeeded, string? Code, string? Error)> WaitForLoopbackCallbackAsync(
         TcpListener listener,
         string expectedState,
         CancellationToken cancellationToken)
@@ -622,10 +629,9 @@ public sealed partial class DutyFlowRepositoryService
             using var client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
             client.NoDelay = true;
             using var stream = client.GetStream();
-            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            readCts.CancelAfter(LoopbackReadTimeout);
+            using var readCts = _work.Link(cancellationToken, LoopbackReadTimeout);
 
-            var requestLine = await ReadHttpRequestLineAsync(stream, readCts.Token).ConfigureAwait(false);
+            var requestLine = await ReadHttpRequestLineAsync(stream, readCts.Token);
             if (requestLine is null
                 || !DutyFlowRepositoryAuthProtocol.TryParseLoopbackRequestLine(requestLine, out var method, out var path, out var query))
             {
@@ -636,7 +642,7 @@ public sealed partial class DutyFlowRepositoryService
                         "Bad Request",
                         "Invalid Request",
                         "Could not read authorization callback request."),
-                    readCts.Token).ConfigureAwait(false);
+                    readCts.Token);
                 continue;
             }
 
@@ -650,7 +656,7 @@ public sealed partial class DutyFlowRepositoryService
                         "Not Found",
                         "Not Found",
                         "Waiting for authorization callback."),
-                    readCts.Token).ConfigureAwait(false);
+                    readCts.Token);
                 continue;
             }
 
@@ -664,7 +670,7 @@ public sealed partial class DutyFlowRepositoryService
                         "Bad Request",
                         "Authorization Rejected",
                         "State verification failed. Please start authorization again from AEAssist4."),
-                    readCts.Token).ConfigureAwait(false);
+                    readCts.Token);
                 return (false, null, "Authorization state verification failed.");
             }
 
@@ -679,7 +685,7 @@ public sealed partial class DutyFlowRepositoryService
                         "OK",
                         "Authorization Denied",
                         message),
-                    readCts.Token).ConfigureAwait(false);
+                    readCts.Token);
                 return (false, null, message);
             }
 
@@ -692,7 +698,7 @@ public sealed partial class DutyFlowRepositoryService
                         "Bad Request",
                         "Missing Authorization Code",
                         "The callback did not include an authorization code."),
-                    readCts.Token).ConfigureAwait(false);
+                    readCts.Token);
                 return (false, null, "Callback did not include an authorization code.");
             }
 
@@ -703,12 +709,12 @@ public sealed partial class DutyFlowRepositoryService
                     "OK",
                     "Authorization Complete",
                     "You can close this browser tab and return to AEAssist4."),
-                readCts.Token).ConfigureAwait(false);
+                readCts.Token);
             return (true, code, null);
         }
     }
 
-    private static async Task<string?> ReadHttpRequestLineAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async ContextFreeTask<string?> ReadHttpRequestLineAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var buffer = new byte[4096];
         var total = 0;
@@ -732,15 +738,15 @@ public sealed partial class DutyFlowRepositoryService
         return null;
     }
 
-    private static async Task WriteLoopbackResponseAsync(NetworkStream stream, byte[] responseBytes, CancellationToken cancellationToken)
+    private static async ContextFreeTask WriteLoopbackResponseAsync(NetworkStream stream, byte[] responseBytes, CancellationToken cancellationToken)
     {
         try
         {
             await stream.WriteAsync(responseBytes, cancellationToken).ConfigureAwait(false);
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (IOException) { }
-        catch (SocketException) { }
+        catch (IOException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
+        catch (SocketException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
     }
 
     private static void StopListenerSafely(TcpListener? listener)
@@ -749,36 +755,17 @@ public sealed partial class DutyFlowRepositoryService
             return;
 
         try { listener.Stop(); }
-        catch (SocketException) { }
-        catch (ObjectDisposedException) { }
+        catch (SocketException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
+        catch (ObjectDisposedException boundaryError) { BoundaryDiagnostics.Record(boundaryError); }
     }
 
-    private async Task<byte[]> FetchBytesWithOptionalBearerAsync(Uri uri, string? bearerToken, CancellationToken cancellationToken)
+    private async ContextFreeTask<byte[]> FetchBytesWithOptionalBearerAsync(Uri uri, string? bearerToken, CancellationToken cancellationToken)
     {
-        if (!DutyFlowRepositoryUrlResolver.IsAllowedHttpUri(uri))
-            throw new UnsafeRedirectException($"Disallowed URL scheme or host: '{uri}'.");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        if (!string.IsNullOrWhiteSpace(bearerToken))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
-
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-
+        using var response = await _transport.GetAsync(uri, null, cancellationToken, bearerToken);
         var finalUri = response.RequestMessage?.RequestUri;
-        if (finalUri is not null && !DutyFlowRepositoryUrlResolver.IsAllowedHttpUri(finalUri))
-            throw new UnsafeRedirectException($"Blocked unsafe redirect downgrade to '{finalUri}'.");
-
-        var statusCode = (int)response.StatusCode;
-        if (statusCode is >= 300 and <= 399 && response.Headers.Location is { } locationHeader)
-        {
-            var redirectUri = locationHeader.IsAbsoluteUri ? locationHeader : new Uri(uri, locationHeader);
-            if (!DutyFlowRepositoryUrlResolver.IsAllowedHttpUri(redirectUri))
-                throw new UnsafeRedirectException($"Blocked unsafe redirect downgrade to '{redirectUri}'.");
-        }
-
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            var errPayload = await ReadBoundedBytesAsync(response, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken).ConfigureAwait(false);
+            var errPayload = await RepositoryTransport.ReadBoundedBytesAsync(response.Content, DutyFlowRepositoryAuthProtocol.MaxAuthPayloadBytes, cancellationToken);
             DutyFlowRepositoryAuthProtocol.ParseAuthErrorPayload(
                 errPayload,
                 finalUri ?? uri,
@@ -789,33 +776,7 @@ public sealed partial class DutyFlowRepositoryService
         }
 
         response.EnsureSuccessStatusCode();
-        return await ReadBoundedBytesAsync(response, MaxHttpResponseBytes, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<byte[]> ReadBoundedBytesAsync(HttpResponseMessage response, int maxBytes, CancellationToken cancellationToken)
-    {
-        if (response.Content.Headers.ContentLength is { } len && len > maxBytes)
-            throw new InvalidDataException($"HTTP response exceeds maximum allowed size ({maxBytes} bytes).");
-
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using var _streamScope = stream.ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        var buffer = new byte[16 * 1024];
-        long total = 0;
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read <= 0)
-                break;
-
-            total += read;
-            if (total > maxBytes)
-                throw new InvalidDataException($"HTTP response exceeded maximum allowed size ({maxBytes} bytes).");
-
-            ms.Write(buffer, 0, read);
-        }
-
-        return ms.ToArray();
+        return await RepositoryTransport.ReadBoundedBytesAsync(response.Content, MaxHttpResponseBytes, cancellationToken);
     }
 
     private void UpdateSourceAuthState(string url, Func<DutyFlowSourceAuthSnapshot, DutyFlowSourceAuthSnapshot> transform)
