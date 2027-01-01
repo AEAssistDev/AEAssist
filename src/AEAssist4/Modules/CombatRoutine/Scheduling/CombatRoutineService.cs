@@ -1247,6 +1247,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var gcdRemMsForPonr = _api.Actions.GetRemainingGCDMs();
         var gcdDurationMs = _api.Actions.GetGCDDurationMs();
         var previousTargetId = frame.CurrentTarget.ObjectId;
+        frame = frame with
+        {
+            ExecutionWindow = _execution.LastWindow with
+            {
+                GcdRemainingMs = float.IsFinite(gcdRemMsForPonr) && gcdRemMsForPonr >= 0f ? (long)gcdRemMsForPonr : null,
+                GcdDurationMs = float.IsFinite(gcdDurationMs) && gcdDurationMs > 0f ? (long)gcdDurationMs : null
+            }
+        };
 
         // 2. 自动选敌：严格晚于 IPreTargetFrameConsumer 且严格早于 ICombatFrameConsumer，消除空间规划与转火之间的 1 帧滞后。
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !preActionsSuppressed && _targetSelector is { } selector)
@@ -1264,7 +1272,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                     NextDowntimeEndInMs = frame.WorldHints.NextDowntimeEndInMs
                 };
             }
-            ApplyTargetSelection(selector, ref frame, preTargetHints, preWorldHintsOutput.HoldCasts, gcdRemMsForPonr, gcdDurationMs, previousTargetId);
+            ApplyTargetSelection(selector, ref frame, preTargetHints, preWorldHintsOutput.HoldCasts, previousTargetId);
         }
         else
         {
@@ -2156,8 +2164,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         ref CombatFrame frame,
         in WorldHints targetWorldHints,
         bool holdCasts,
-        float gcdRemainingMs,
-        float gcdDurationMs,
         ulong? previousTargetId)
     {
         try
@@ -2169,12 +2175,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 WorldHints = targetWorldHints,
                 HoldCasts = holdCasts,
                 ExecutionHistory = _execution.TimelineHistory,
-                PriorityRequestHistory = _execution.PriorityRequestHistory,
-                ExecutionWindow = _execution.LastWindow with
-                {
-                    GcdRemainingMs = (long)gcdRemainingMs,
-                    GcdDurationMs = (long)gcdDurationMs
-                }
+                PriorityRequestHistory = _execution.PriorityRequestHistory
             };
             var switched = selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId, out var aoe);
             var effectiveAoe = frame.AoeDisabled ? default : aoe;
