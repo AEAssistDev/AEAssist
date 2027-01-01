@@ -760,6 +760,7 @@ public sealed partial class MechanicsSolveDispatcher : IDisposable
 
         _disposed = true;
         StopAndRelease();
+        _warmup.Dispose();
     }
 
     private void ExpireStaleCommitments(float nowSec)
