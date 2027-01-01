@@ -477,7 +477,7 @@ public sealed class HostCombatControlsTests
             IsHighEndDuty = true,
         });
         var auras = CombatRoutineServiceStubs.Aura();
-        var service = new CombatRoutineService(
+        var service = CombatRoutineTestHost.Create(
             world,
             auras,
             CombatRoutineServiceStubs.Client(),
