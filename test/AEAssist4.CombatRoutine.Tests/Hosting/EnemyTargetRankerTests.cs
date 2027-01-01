@@ -915,6 +915,46 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(12UL, picked);
     }
 
+    [Fact]
+    public void ExplicitDutyRulePriorityOutranksStatusMatchedAndTimelineFocusBoosts()
+    {
+        var targetA = Enemy(11, 5) with { DataId = 1101 };
+        var targetB = Enemy(12, 10) with { DataId = 1102 };
+        var targetC = Enemy(13, 12) with { DataId = 1102 };
+        var frame = Frame([targetA, targetB, targetC], 11, 12, 13) with
+        {
+            Encounter = default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress, CombatElapsedMs = 30_000 },
+            CurrentTarget = new(11)
+        };
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.Nearest };
+        var preferred = new HashSet<ulong> { 11 };
+        TimelineTarget[] focusA = [new("focus_a", 1101, TimelineTargetRole.Focus, 0, null, [])];
+
+        // 显式副本规则给予 targetB/targetC +1（targetA 为 0）：即使 targetA 同时有 StatusMatched(+200) 和 Focus(+100)，
+        // 仍选更近的 targetB (12) 且 AoE 候选仅含 [12, 13]。
+        var dutyRanker = new EnemyTargetRanker([new Rule(70, 1102, 1)]);
+        var aoe = new AoeProvider(13);
+        var picked = dutyRanker.Pick(frame, settings, preserveCurrent: false, out _, aoe, epoch: 1,
+            timelineTargets: focusA, preferredTargets: preferred);
+        Assert.Equal(12UL, picked?.ObjectId);
+        Assert.Equal(new ulong[] { 12, 13 }, aoe.CandidateIds);
+
+        // 无显式副本规则优先差异（均返回 0）：StatusMatched(+200) 仍高于 TimelineFocus(+100)。
+        var neutralRanker = new EnemyTargetRanker([new Rule(70, 1102, 0)]);
+        TimelineTarget[] focusB = [new("focus_b", 1102, TimelineTargetRole.Focus, 0, null, [])];
+        var preferredPair = new HashSet<ulong> { 11, 14 };
+        var targetD = Enemy(14, 14) with { DataId = 1103 };
+        var neutralFrame = Frame([targetA, targetB, targetD], 11, 12, 14) with
+        {
+            Encounter = default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress, CombatElapsedMs = 30_000 },
+            CurrentTarget = new(11)
+        };
+        var pickedNeutral = neutralRanker.Pick(neutralFrame, settings, preserveCurrent: false, out _, aoe, epoch: 2,
+            timelineTargets: focusB, preferredTargets: preferredPair);
+        Assert.Null(pickedNeutral); // 当前已选中 targetA (11)，因 +200 > +100 保留 11
+        Assert.Equal(new ulong[] { 11, 14 }, aoe.CandidateIds);
+    }
+
     private static TargetSelectorService CreateTimelineSelector(bool keepCurrent = false)
     {
         var targets = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch

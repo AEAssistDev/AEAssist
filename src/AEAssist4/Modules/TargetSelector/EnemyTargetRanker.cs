@@ -112,10 +112,10 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         float? currentFallbackDistance = null;
         (float Distance, bool NotCurrent, ulong ObjectId) fallbackRank = default;
         var bestIndex = -1;
-        (int Parry, long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
+        (int Parry, long RuleDuty, long BoostPriority, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
         var hasCurrentCandidate = false;
         var currentDistance = 0f;
-        (int Parry, long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) currentRank = default;
+        (int Parry, long RuleDuty, long BoostPriority, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) currentRank = default;
         var priority = priorityOverride ?? (context.Scene switch
         {
             SmartTargetScene.Fixed => settings.Priority,
@@ -126,7 +126,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         var excludedCount = 0;
         var candidateCount = 0;
         var canUseAoe = aoe is not null && CanScoreAoe(frame);
-        long candidateDutyPriority = long.MinValue;
+        (long RuleDuty, long BoostPriority) candidatePriority = (long.MinValue, long.MinValue);
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
@@ -194,9 +194,9 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 }
                 preDutyExcluded = true;
             }
-            long dutyPriority = 0;
+            long ruleDutyPriority = 0;
             IDutyTargetRule? excludingRule = null;
-            if (preDutyExcluded || !TryGetDutyPriority(rules, frame, entity, out dutyPriority, out _, out excludingRule))
+            if (preDutyExcluded || !TryGetDutyPriority(rules, frame, entity, out ruleDutyPriority, out _, out excludingRule))
             {
                 if (!preDutyExcluded)
                     anyExcludingRule ??= excludingRule;
@@ -206,10 +206,11 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     canUseAoe = false;
                 continue;
             }
+            long boostPriority = 0;
             if (preferredTargets is { Count: > 0 } && preferredTargets.Contains(id))
-                dutyPriority += StatusMatchedPriorityBoost;
+                boostPriority += StatusMatchedPriorityBoost;
             if (_activeTimelineFocusTargets.Count > 0 && !(suppressTimelineFocusOverride && current != 0))
-                dutyPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
+                boostPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -251,13 +252,15 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList));
             if (isAoeCandidate)
             {
-                if (dutyPriority > candidateDutyPriority)
+                var entityPriority = (ruleDutyPriority, boostPriority);
+                var priorityCompare = entityPriority.CompareTo(candidatePriority);
+                if (priorityCompare > 0)
                 {
-                    candidateDutyPriority = dutyPriority;
+                    candidatePriority = entityPriority;
                     candidateCount = 0;
                 }
 
-                if (dutyPriority == candidateDutyPriority)
+                if (priorityCompare >= 0)
                 {
                     if (candidateCount < _candidates.Length)
                         _candidates[candidateCount++] = new(entity, score);
@@ -272,7 +275,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
 
             // 同分时先保留当前目标。处于定向格挡扇区内的目标降权但不硬排除，避免单 Boss 战清掉唯一目标。
             var parryPriority = isParried ? -1 : 0;
-            var rank = (parryPriority, dutyPriority, attackMarkerPriority,
+            var rank = (parryPriority, ruleDutyPriority, boostPriority, attackMarkerPriority,
                 activityPriority, score, id == current, context.Scene == SmartTargetScene.Fixed ? 0f : -distance, ulong.MaxValue - id);
             if (id == current)
             {
@@ -317,7 +320,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         if (priority == TargetSelectorPriority.Nearest
             && hasCurrentCandidate
             && bestRank.Parry == currentRank.Parry
-            && bestRank.Duty == currentRank.Duty
+            && bestRank.RuleDuty == currentRank.RuleDuty
+            && bestRank.BoostPriority == currentRank.BoostPriority
             && bestRank.AttackMarker == currentRank.AttackMarker
             && bestRank.Activity == currentRank.Activity
             && KeepNearest(frame.Player.Role, currentDistance, (float)-bestRank.Score))
