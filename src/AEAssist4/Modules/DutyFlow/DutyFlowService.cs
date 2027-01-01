@@ -2537,47 +2537,34 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             }
         }
 
-        var canonicalKey = packRes is not null && IsValidDutyKeySegment(packRes.DutyKey)
+        var officialKey = packRes is not null && IsValidDutyKeySegment(packRes.DutyKey)
             ? packRes.DutyKey
-            : validDutyKey;
+            : null;
 
         // 3) 当前角色已授权的内容包叠加层（replay-override / active draft / managed pack）。
+        ResolvedPackEntry? local = null;
         if (contentPackRuntime is not null)
         {
-            var overlayFlows = contentPackRuntime.Current.FlowEntries;
-            for (var i = 0; i < overlayFlows.Count; i++)
+            foreach (var entry in contentPackRuntime.Current.FlowEntries)
             {
-                var entry = overlayFlows[i];
-                if (entry.IsOfficial || string.IsNullOrWhiteSpace(entry.AbsolutePath) || !File.Exists(entry.AbsolutePath))
-                    continue;
-
-                var matches = (territoryId != 0u && entry.TerritoryId == territoryId)
-                    || (canonicalKey is not null && string.Equals(entry.DutyKey, canonicalKey, StringComparison.OrdinalIgnoreCase))
-                    || (conditionId != 0u && entry.CfcId == conditionId);
-                if (matches)
+                if (!entry.IsOfficial
+                    && RepositorySourceArbiter.MatchesDuty(territoryId, validDutyKey, conditionId,
+                        entry.TerritoryId, entry.DutyKey, entry.CfcId, officialKey)
+                    && File.Exists(entry.AbsolutePath))
                 {
-                    source = new ResolvedFlowSource(entry.AbsolutePath, DutyFlowCatalog.UserPriority);
-                    return true;
+                    local = entry;
+                    break;
                 }
             }
         }
 
-        // 4) 已启用的第三方配置仓库包（基于 .trust-source.json 索引 O(1) 定位；优先于官方包，低于已授权内容包叠加层）。
-        if (repositoryService is not null
-            && repositoryService.TryResolveFlowFile(territoryId, canonicalKey, conditionId, out var repoFlowPath))
-        {
-            source = new ResolvedFlowSource(repoFlowPath, DutyFlowCatalog.RepositoryPriority);
-            return true;
-        }
+        var selected = RepositorySourceArbiter.Resolve(local, repositoryService, packRes?.AbsolutePath,
+            territoryId, validDutyKey, conditionId, officialDuty: officialKey);
+        if (string.IsNullOrWhiteSpace(selected.Path))
+            return false;
 
-        // 5) 回退官方内容包。
-        if (packRes is not null && !string.IsNullOrWhiteSpace(packRes.AbsolutePath))
-        {
-            source = new ResolvedFlowSource(packRes.AbsolutePath, DutyFlowCatalog.BundledPriority);
-            return true;
-        }
-
-        return false;
+        source = new ResolvedFlowSource(selected.Path, selected.Priority);
+        return true;
     }
 
     private static bool TryProbeDirectFlowFile(

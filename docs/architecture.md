@@ -78,7 +78,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 槽位 2 与 4 为保留空槽，不复用。目标选择器经 `ICombatFrameTargetSelector` 消费同一战斗帧，在时间轴与调度器之前更新已确认硬目标（见 [target-selector.md](target-selector.md)）。
 
-`ManagedBackgroundWorkHost` 管理 Studio 工具、在线数据、配置落盘、战斗与求解器预热、脚本编译和时间轴加载。关闭时停止接收任务、发出取消并限时等待，超时任务结束后再释放取消源。需要变更主线程状态时经 `FrameworkDispatcher` 回送。后台异常和边界兜底由 `BoundaryDiagnostics` 聚合，提供 Debug RPC 计数和限频战斗日志。
+`ManagedBackgroundWorkHost` 管理内容安装、亲信仓库、Studio 工具、在线数据、配置落盘、战斗与求解器预热、脚本编译和时间轴加载。关闭时停止接收任务、发出取消并限时等待，超时任务结束后再释放取消源。需要变更主线程状态时经 `FrameworkDispatcher` 回送。后台异常和边界兜底由 `BoundaryDiagnostics` 聚合，提供 Debug RPC 计数和限频战斗日志。
 
 ## 游戏数据访问层
 
@@ -98,7 +98,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 - 纯库 `AEAssist4.ContentPacks` 中的 `ContentPackResolver` / `ContentPackValidator` / `ContentPackRoots`：L0→L1→L2 三层惰性解析与整包原子校验。`IndexOnly` 启动时零 L1/L2 读盘，按查询维度按需验签加载命中分片并在返回 `Pack` 时复核磁盘路径与 SHA-256；仅返回 `Pack` 或 `NotFound`。
 - `ContentPackLocator`：按 `pack.json` 定位包目录，支持包根、包内子目录或运行期根路径；`TryResolvePackRootFromPack` 核验 `duties/manifest` 与 `duties/metadata` 同根有效。
 - `ContentPackLifecycleService` / `ContentPackRuntimeService`（`IContentPackRuntime`）：提供按 64 位 `ContentId` 隔离的不可变运行时快照、受管包安装/更新/卸载原子替换与失败回滚、显式角色授权（绑定版本与 L0 `pack.json` 哈希；`jobAxisScripts` 与 `jobAxis` 独立授权）、本地稿管理与会话级临时回放覆写。
-- `ContentPackInstallService`（`IContentPackInstallService`）与 `UI/ContentPacksPanel`：提供本地 `.zip`/目录导入与 HTTPS-only 远程 `aeassist4-pack-index-v1` 索引/归档安装更新器，管理面板嵌入主窗口「系统与数据 → 内容包」。
+- `ContentPackInstallService`（`IContentPackInstallService`）与 `UI/ContentPacksPanel` 提供本地归档和目录导入，在「系统与数据 → 内容包」管理 `aeassist4-pack-index-v1` 和 `trust-repo.json`。两类仓库通过 `ManagedBackgroundWorkHost` 管理后台任务，复用下载和解压逻辑。`TrustRepositoryManifestAdapter` 将亲信包交由 `DutyFlowRepositoryService` 管理，保留独立的来源、凭据和目录。
 
 主要消费点：`EncounterHost`、`EncounterTimelineLoader`、`TimelineSessionCoordinator`、`DutyFlowService`、`DutyFlowScriptHost`、`CombatReplay` 均经 `IContentPackRuntime` 或 `ContentPackLocator` 按需解析官方包及当前角色显式授权的叠加来源；`DutyFlowService` 与 `DutyFlowScriptHost` 另支持 `DutyFlowRepos/` 第三方配置包（见 [contracts/trust-repository-v1.md](contracts/trust-repository-v1.md)）。构建、打包、Studio 布局、校验与增量路由详见 [content-packs.md](content-packs.md)。
 
