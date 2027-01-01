@@ -102,7 +102,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ## ACR 子系统
 
-`CombatRoutineService` 负责逐帧编排。`CombatActionServices` 提供动作读写与副本动作，`CombatFrameInputs` 构造帧发布器，`CombatCollaborationHub` 聚合动作协商、运动和身位通道。`CombatCastTracker` 跟踪读条、入队冻结和停步，`CombatRoutineTelemetry` 记录生命周期与提交结果，`CombatIpcFacade` 成对管理循环和选敌 IPC。
+`CombatRoutineService` 负责逐帧编排。`CombatActionServices` 提供动作读写与副本动作，`CombatFrameInputs` 构造帧发布器，`CombatCollaborationHub` 聚合动作协商、运动和身位通道。`CombatCastTracker` 跟踪活跃读条、断条和移动锁，排队读条冻结与停步由 `CombatRoutineService` 和 `CombatScheduler` 协调。`CombatRoutineTelemetry` 记录战斗生命周期、阶段和事件，动作提交结果由调度器记录，`CombatIpcFacade` 成对管理循环和选敌 IPC。
 
 ACR 是受信任的同进程内部 DLL，宿主不实现安全沙箱、签名或程序集黑名单。正确性由以下机制保证：
 

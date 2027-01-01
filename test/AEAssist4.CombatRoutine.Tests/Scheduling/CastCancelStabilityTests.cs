@@ -162,9 +162,11 @@ public sealed class CastCancelStabilityTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CombatExitAndShutdownClearLiveCastAndPositionalGuidance(bool shutdown)
+    [InlineData("exit")]
+    [InlineData("dispose")]
+    [InlineData("disable")]
+    [InlineData("stop")]
+    public void EndingRotationControlClearsLiveCastAndPositionalGuidance(string transition)
     {
         var world = new SimulatedCombatWorld();
         world.SetEncounter(new EncounterSnapshot { InCombat = true });
@@ -200,13 +202,24 @@ public sealed class CastCancelStabilityTests
         Assert.True(previews.TryGetLatest(now, out _));
         Assert.NotEqual(MeleePositionalPlan.None, positionals.Current);
 
-        if (shutdown)
-            service.Dispose();
-        else
+        switch (transition)
         {
-            world.SetEncounter(new EncounterSnapshot { InCombat = false });
-            world.Advance(20);
-            service.ProcessFrame(hotkeys, timeline, dispatcher);
+            case "dispose":
+                service.Dispose();
+                break;
+            case "disable":
+                service.IsEnabled = false;
+                break;
+            case "stop":
+                service.IsStopped = true;
+                break;
+            case "exit":
+                world.SetEncounter(new EncounterSnapshot { InCombat = false });
+                world.Advance(20);
+                service.ProcessFrame(hotkeys, timeline, dispatcher);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(transition));
         }
 
         Assert.False(movement.TryGetLatest(world.MonotonicTimeMs, out _));

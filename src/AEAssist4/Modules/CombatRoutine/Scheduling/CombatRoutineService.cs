@@ -28,6 +28,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private const int SnapshotSchemaVersion = 7;
     private readonly CombatActionServices _api;
     private readonly CombatFrameInputs _inputs;
+    private readonly ICombatFrameTargetSelector? _targetSelector;
     private readonly CombatCollaborationHub _collaboration;
     private readonly CombatIpcFacade _ipc;
     private readonly CombatRoutineTelemetry _telemetry;
@@ -142,6 +143,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     {
         _api = api;
         _inputs = inputs;
+        _targetSelector = inputs.TargetSelector;
         _collaboration = collaboration;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -181,7 +183,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _casts = new(this, api, inputs, collaboration.MovementArbiter, configuration, _execution, _activity);
         _telemetry = new(this, api, inputs, configuration, _execution, _frames, timelineCoordinator);
         _enabled = configuration.CombatRoutine.IsEnabled;
-        _ipc = new(this, pluginInterface, configuration, inputs.TargetSelector,
+        _ipc = new(this, pluginInterface, configuration, _targetSelector,
             TriggerExternalNoCasting, EndExternalNoCasting, TriggerExternalFaceAway, EndExternalFaceAway);
         if (_dutyState is not null)
             _dutyState.DutyWiped += OnDutyWiped;
@@ -604,7 +606,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _externalNoCastingUntilMs = long.MinValue;
             _externalCombatSuppressed = false;
             _movementStartLatch.Reset();
-            _collaboration.MobilityLease?.ClearAcrLease();
+            _collaboration.ClearCommitments();
             ClearDesiredPositional();
             ClearActivityState();
             FaceAwayController.Stop();
@@ -664,7 +666,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _externalNoCastingUntilMs = long.MinValue;
                 _externalCombatSuppressed = false;
                 _movementStartLatch.Reset();
-                _collaboration.MobilityLease?.ClearAcrLease();
+                _collaboration.ClearCommitments();
                 ClearDesiredPositional();
                 ClearActivityState();
                 FaceAwayController.Stop();
@@ -1246,7 +1248,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var previousTargetId = frame.CurrentTarget.ObjectId;
 
         // 2. 自动选敌：严格晚于 IPreTargetFrameConsumer 且严格早于 ICombatFrameConsumer，消除空间规划与转火之间的 1 帧滞后。
-        if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !preActionsSuppressed && _inputs.TargetSelector is { } selector)
+        if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !preActionsSuppressed && _targetSelector is { } selector)
         {
             var preMaxCastTimeMs = MinNullable(preWorldHintsOutput.MaxCastTimeMs, preNoCasting.MaxCastTimeMs);
             var preTargetHints = preNoCasting.MaxCastTimeMs.HasValue
@@ -2225,7 +2227,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private void ApplyDamageExclusionsToFrame(ref CombatFrame frame)
     {
-        if (_inputs.TargetSelector is not { } selector)
+        if (_targetSelector is not { } selector)
             return;
         var entities = frame.Entities.Span;
         if (entities.IsEmpty)
