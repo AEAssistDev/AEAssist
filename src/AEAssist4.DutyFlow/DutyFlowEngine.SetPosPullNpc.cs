@@ -468,14 +468,24 @@ public sealed partial class DutyFlowEngine
         _node.SetPosPullNpcWaypointSettleLastPauseTickSec = float.NegativeInfinity;
     }
 
+    private bool ShouldUseSetPosLandingSettle(in DutyFlowContext ctx, Vector3 target) =>
+        (ctx.EnableSetPosPullNpc && !IsSetPosPullNpcBypassedByDocument)
+        || _node.SawMacroTeleportOnNode
+        || ctx.WasMacroTeleportedLastFrame
+        || (IsSetPosPullNpcBypassedByDocument && HasAliveNpcBuddyElevatedAbove(in ctx, target));
+
+    private bool IsAwaitingSetPosLandingSettle(in DutyFlowContext ctx) =>
+        ctx.WasMacroTeleportedLastFrame
+        || !float.IsNegativeInfinity(_node.SetPosPullNpcPostLandingStartSec)
+        || !float.IsNegativeInfinity(_node.SetPosPullNpcWaypointSettleStartSec);
+
     /// <summary>
-    /// SetPos 模式抵达关键中间路点（刚从高空落点或距下一路点/锚点 ≥ 5y）且周围暂无敌对时，
+    /// SetPos 模式（含自动高空拉取、手动高空等待/直接传送流程与纯 SetPos 落地）抵达关键中间路点（刚从高空落点或距下一路点/锚点 ≥ 5y）且周围暂无敌对时，
     /// 原地短暂停留等待位置同步包发往服务器以稳定触发 EventRange 刷怪。
     /// </summary>
     private bool ShouldWaitAfterSetPosWaypointArrival(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
     {
-        if (!ctx.EnableSetPosPullNpc
-            || IsSetPosPullNpcBypassedByDocument
+        if (!ShouldUseSetPosLandingSettle(in ctx, target)
             || node.IgnoreCombat
             || _node.HadCombatOnCurrentNode
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, target)
@@ -515,13 +525,12 @@ public sealed partial class DutyFlowEngine
     }
 
     /// <summary>
-    /// SetPos 拉取亲信模式首次抵达未战斗的 PullAnchor 终锚点后保留最短地面同步观察窗，
-    /// 防止落地 1 帧即跳走导致服务器未及时刷怪或高空亲信尚未落地接敌。
+    /// SetPos 模式（含自动高空拉取、手动高空等待/直接传送流程与纯 SetPos 落地）首次抵达未战斗的 PullAnchor 终锚点后保留最短地面同步观察窗，
+    /// 防止落地 1 帧即跳走导致服务器未及时刷怪、客户端对象表未同步或高空亲信尚未落地接敌。
     /// </summary>
     private bool ShouldWaitAfterSetPosPullAnchorLanding(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
     {
-        if (!ctx.EnableSetPosPullNpc
-            || IsSetPosPullNpcBypassedByDocument
+        if (!ShouldUseSetPosLandingSettle(in ctx, target)
             || node.IgnoreCombat
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, target)
             || _node.HadCombatOnCurrentNode)
