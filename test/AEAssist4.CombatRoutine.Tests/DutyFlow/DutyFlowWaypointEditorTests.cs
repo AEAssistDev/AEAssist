@@ -7,6 +7,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Mechanics;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.Studio;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -206,7 +207,19 @@ public sealed class DutyFlowWaypointEditorTests
         Assert.Same(editor, service.WaypointEditor);
         var saved = editor.Save();
         Assert.True(saved.Succeeded, saved.ErrorMessage);
-        Assert.Equal(Path.Combine(layout.StudioWorkspaceDirectory, "recordings", "duties", "flows", "duty_9999", "flow.json"), saved.FilePath);
+        var workspace = new StudioWorkspace(new StudioOptions
+        {
+            PacksDirectory = Path.Combine(temp.Path, "packs"),
+            WorkspaceDirectory = layout.StudioWorkspaceDirectory,
+            CacheDirectory = Path.Combine(temp.Path, "cache"),
+            CombatLogsDirectory = Path.Combine(temp.Path, "logs"),
+            OpenBrowser = false
+        });
+        Assert.True(workspace.FlowCatalog.TryGetByTerritory(9999u, out var draft));
+        Assert.Equal(new Vector3(4, 2, 0), Assert.Single(draft.Nodes).Position.ToVector3());
+        var source = workspace.TryReadFlowSourceText("duty_9999", out var draftPath, out _);
+        Assert.Equal(saved.FilePath, draftPath);
+        Assert.Equal(File.ReadAllText(saved.FilePath), source);
         Assert.Empty(service.GetAvailableFlows(forceReload: true));
         Assert.False(File.Exists(Path.Combine(custom, "9999.flow.json")));
         service.CloseWaypointEditor();

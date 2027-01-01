@@ -40,7 +40,7 @@ public sealed partial class DutyFlowService
         {
             var source = ResolveEditorSource(territoryId);
             var key = ResolveSafeDutyKeySegment(source.DutyKey, territoryId);
-            var path = Path.Combine(_pathLayout.StudioWorkspaceDirectory, "recordings", "duties", "flows", key, DutyFlowCatalog.CanonicalFileName);
+            var path = Path.Combine(_pathLayout.StudioWorkspaceDirectory, "default", "duties", key, DutyFlowCatalog.CanonicalFileName);
             WaypointEditor = new DutyFlowWaypointEditor(source, path, playerPos);
             return true;
         }

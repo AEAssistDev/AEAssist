@@ -81,11 +81,11 @@ public sealed partial class DutyFlowEngine
         }
 
         var outsideSection = !IsWithin(ctx.PlayerPosition, returnPos, DeathSameSectionMaxDistanceYalms);
-        var atCheckpoint = LastReachedCheckpointNodeIndex >= 0
-            && IsWithin(ctx.PlayerPosition, _checkpointPosition, RecoveryShortcutSearchRadiusYalms);
         if (outsideSection || LastReachedCheckpointNodeIndex >= 0)
         {
-            if (!atCheckpoint && TryFindLiveRecoveryShortcut(in ctx, out var shortcutActor))
+            // Ordinary forward portals share the shortcut actor kind.
+            if (!IsAtRecoveryCheckpoint(ctx.PlayerPosition)
+                && TryFindLiveRecoveryShortcut(in ctx, entranceOnly: !outsideSection, out var shortcutActor))
             {
                 _usingRecoveryShortcut = true;
                 _recoveryShortcutObjectId = shortcutActor.GameObjectId;
@@ -299,7 +299,7 @@ public sealed partial class DutyFlowEngine
         return false;
     }
 
-    private static bool TryFindLiveRecoveryShortcut(in DutyFlowContext ctx, out DutyFlowActor found)
+    private static bool TryFindLiveRecoveryShortcut(in DutyFlowContext ctx, bool entranceOnly, out DutyFlowActor found)
     {
         var span = ctx.NearbyActors.Span;
         var maxDistSq = RecoveryShortcutSearchRadiusYalms * RecoveryShortcutSearchRadiusYalms;
@@ -317,7 +317,8 @@ public sealed partial class DutyFlowEngine
             if (actor.Kind != DutyFlowActorKind.Shortcut
                 || !actor.IsInteractable
                 || actor.GameObjectId == 0UL
-                || actor.DataId == DungeonExitPointDataId)
+                || actor.DataId == DungeonExitPointDataId
+                || (entranceOnly && actor.DataId != DungeonEntranceShortcutDataId))
             {
                 continue;
             }

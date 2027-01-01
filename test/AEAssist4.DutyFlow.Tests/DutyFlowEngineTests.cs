@@ -229,6 +229,62 @@ public sealed class DutyFlowEngineTests
         Assert.Equal(-1, engine.LastReachedCheckpointNodeIndex);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SameSectionReviveIgnoresForwardPortalsAfterUnlockingACheckpoint(bool entranceAvailable)
+    {
+        var port = new FakeDutyFlowPort();
+        var engine = Started(port,
+            new DutyFlowNode { Id = "gate", Position = new(0, 1, 0), IsCheckpoint = true },
+            NextNode);
+        Assert.Equal("next", Tick(engine, At(1f)).NodeId);
+        Assert.Equal(0, engine.LastReachedCheckpointNodeIndex);
+        Tick(engine, StepAt(2f, 42f) with { IsDead = true });
+        var portal = new DutyFlowActor
+        {
+            GameObjectId = 51UL, DataId = 2010000u, Kind = DutyFlowActorKind.Shortcut,
+            Position = new(42, 1, 0), IsInteractable = true
+        };
+        var entrance = new DutyFlowActor
+        {
+            GameObjectId = 52UL, DataId = 2000700u, Kind = DutyFlowActorKind.Shortcut,
+            Position = new(43, 1, 0), IsInteractable = entranceAvailable
+        };
+        var revived = Tick(engine, At(3f, portal, entrance) with { PlayerPosition = portal.Position });
+        if (entranceAvailable)
+            Assert.Equal(entrance.GameObjectId, Assert.Single(port.InteractedObjectIds));
+        else
+        {
+            Assert.Empty(port.InteractedObjectIds);
+            Assert.Equal("next", revived.NodeId);
+            Assert.False(engine.GetDebugSnapshot(portal.Position, 3f).RecoveringFromDeath);
+        }
+    }
+
+    [Fact]
+    public void RespawnAcrossTheBossRoomRetainsTheDefeatedBossCheckpoint()
+    {
+        var port = new FakeDutyFlowPort();
+        var arena = new DutyFlowNode
+        {
+            Id = "boss", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = BossId,
+            Position = new(0, 1, 0), WaitForParty = false,
+            ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new(0, 1, 0), Radius = 24f }
+        };
+        var engine = Started(port, arena, NextNode);
+        var farSide = new Vector3(17f, 1f, 0f);
+        Tick(engine, InCombat(At(1f, Boss())) with { PlayerPosition = farSide });
+        Tick(engine, At(2f, Boss(dead: true)) with { PlayerPosition = farSide });
+        Assert.Equal("next", Tick(engine, At(6f, Boss(dead: true)) with { PlayerPosition = farSide }).NodeId);
+        Assert.Equal(0, engine.LastReachedCheckpointNodeIndex);
+        Tick(engine, StepAt(7f, 44f) with { IsDead = true });
+        var revived = Tick(engine, StepAt(8f, -17f));
+        Assert.Equal("next", revived.NodeId);
+        Assert.Equal(0, engine.LastReachedCheckpointNodeIndex);
+        Assert.Empty(port.InteractedObjectIds);
+    }
+
     [Fact]
     public void RecoveryRetainsTheTurnAfterACheckpoint()
     {

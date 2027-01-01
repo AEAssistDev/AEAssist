@@ -82,6 +82,19 @@ public sealed partial class DutyFlowEngine
 
     private readonly record struct RecoveryAnchor(int RouteIndex, int WaypointIndex);
 
+    private bool IsAtRecoveryCheckpoint(Vector3 playerPos)
+    {
+        if (_document is null || (uint)LastReachedCheckpointNodeIndex >= (uint)_document.Nodes.Count)
+            return false;
+        if (IsWithin(playerPos, _checkpointPosition, RecoveryShortcutSearchRadiusYalms))
+            return true;
+
+        var node = _document.Nodes[LastReachedCheckpointNodeIndex];
+        return node.Kind == DutyFlowNodeKind.BossArena
+            && MathF.Abs(playerPos.Y - _checkpointPosition.Y) <= MaxArrivalHeightDeltaYalms
+            && IsInsideBossArena(node, playerPos);
+    }
+
     private RecoveryAnchor FindRecoveryAnchor(in DutyFlowContext ctx, bool landedViaShortcut)
     {
         var playerPos = ctx.PlayerPosition;
@@ -90,8 +103,7 @@ public sealed partial class DutyFlowEngine
             return new(-1, 0);
 
         var checkpoint = _recoveryRoute.IndexOf(LastReachedCheckpointNodeIndex);
-        if (checkpoint >= 0 && checkpoint < last
-            && IsWithin(playerPos, _checkpointPosition, RecoveryShortcutSearchRadiusYalms))
+        if (checkpoint >= 0 && checkpoint < last && IsAtRecoveryCheckpoint(playerPos))
         {
             // The first leg can climb to a new floor or turn back towards the checkpoint.
             return ResumeFromCheckpoint(_document, in ctx, checkpoint + 1, last);
