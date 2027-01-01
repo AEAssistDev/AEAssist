@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 
@@ -78,7 +79,8 @@ public sealed record OverlayLayout(
     /// <summary>状态胶囊是否收成精简模式（默认 false）。</summary>
     public bool CapsuleCompact { get; init; }
 
-    /// <summary>精简模式显示的内容，所有职业共用。</summary>
+    /// <summary>精简模式显示的内容，所有职业共用；只存在于内存与宿主共享配置，不写入 per-ACR 布局文件（旧版严格读取未知字段会失败）。</summary>
+    [JsonIgnore]
     public CompactCapsuleItems CapsuleCompactItems { get; init; } = CompactCapsuleItems.Default;
 
     internal CompactCapsuleItems VisibleCapsuleItems => CapsuleCompact

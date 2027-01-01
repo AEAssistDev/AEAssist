@@ -542,6 +542,7 @@ internal sealed class InterfaceModule : IModule
     {
         using var id = ImRaii.PushId("capsule-compact-items");
         using var indent = UiLayout.Indent();
+        ImGui.AlignTextToFramePadding(); // 让标签与同行首个复选框基线对齐。
         UiText.Label(App.Loc("interface.capsule_compact_items")); // 精简时显示
         var before = items;
         DrawCompactItem(ref items, CompactCapsuleItems.StatusText, App.Loc("interface.capsule_compact_status")); // 状态文字

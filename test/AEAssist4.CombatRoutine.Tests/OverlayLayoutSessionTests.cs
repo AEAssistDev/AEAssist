@@ -571,6 +571,48 @@ public sealed class OverlayLayoutSessionTests
         Assert.False(restored.CapsuleActivityVisible);
     }
 
+    // 精简模式显示项只存在宿主共享配置；per-ACR 布局文件不得写出该字段（旧版严格读取未知字段会抛错），重开会话后仍能恢复用户选择。
+    [Fact]
+    public async Task CompactCapsuleItemsStayOutOfTheRotationLayoutFileAndRestoreFromSharedSettings()
+    {
+        using var directory = new TemporaryDirectory();
+        using var configDir = new TemporaryDirectory();
+        await SeedLegacyLayout(directory.Path, Identity, 372, 61);
+        var config = new Configuration();
+        var plugin = new MockPluginInterface(null!, configDir.Path);
+        using (var service = new RotationUiService(config, plugin))
+        {
+            var session = service.CreateSession(Identity, PackageSessionKey.Create("compact-items"), directory.Path, Definition(), new HashSet<string>());
+            service.SetCurrent(session);
+            try
+            {
+                await WaitForLayout(session, layout => layout.Revision == 1);
+                var edited = OverlayLayoutEdit.SetCapsuleCompactItems(
+                    OverlayLayoutEdit.SetCapsuleCompact(session.OverlayLayout, true),
+                    CompactCapsuleItems.None);
+                Assert.True(session.ApplyOverlayLayout(edited));
+                service.FlushCapsuleSettings();
+            }
+            finally
+            {
+                await session.DisposeAsync();
+            }
+        }
+
+        var raw = await File.ReadAllTextAsync(Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile), TestContext.Current.CancellationToken);
+        Assert.Contains("\"capsuleCompact\":", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("capsuleCompactItems", raw, StringComparison.OrdinalIgnoreCase);
+
+        var saved = Assert.IsType<Configuration>(new MockPluginInterface(null!, configDir.Path).GetPluginConfig());
+        Assert.Equal(CompactCapsuleItems.None, saved.StatusCapsule?.CompactItems);
+        using var restarted = new RotationUiService(saved.Normalize());
+        await using var reopened = restarted.CreateSession(Identity, PackageSessionKey.Create("compact-items-reopen"), directory.Path, Definition(), new HashSet<string>());
+        restarted.SetCurrent(reopened);
+        var restored = await WaitForLayout(reopened, layout => layout.Revision == 2);
+        Assert.True(restored.CapsuleCompact);
+        Assert.Equal(CompactCapsuleItems.None, restored.VisibleCapsuleItems);
+    }
+
     [Fact]
     public async Task SharedOverlayMigratesOnlyFromActiveRotationAndFollowsSwitchesAndReloads()
     {
