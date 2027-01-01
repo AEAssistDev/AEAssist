@@ -42,6 +42,9 @@ public sealed class RadarUiSettings
     /// <summary>是否在 2D 战术雷达上绘制首领与精英目标的判定范围圈。</summary>
     public bool ShowBossHitboxRings { get; set; } = true;
 
+    public bool ShowPartyRoles { get; set; } = true;
+    public bool ShowMechanicArrows { get; set; } = true;
+    public bool ShowBossPositionals { get; set; }
     /// <summary>是否在 2D 战术雷达上显示游戏内已放置的场地标点。</summary>
     public bool ShowFieldWaymarks { get; set; } = true;
 

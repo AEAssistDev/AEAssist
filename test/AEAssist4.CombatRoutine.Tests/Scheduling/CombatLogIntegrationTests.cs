@@ -322,6 +322,7 @@ public sealed class CombatLogIntegrationTests : IDisposable
         world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with
         {
             TerritoryId = 1234,
+            IsHighEndDuty = false,
             InCombat = true,
             CombatElapsedMs = 1_000,
             IsPvp = false,
@@ -477,6 +478,7 @@ public sealed class CombatLogIntegrationTests : IDisposable
         world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with
         {
             TerritoryId = 1234,
+            IsHighEndDuty = false,
             InCombat = false,
             CombatElapsedMs = null,
             IsPvp = false,

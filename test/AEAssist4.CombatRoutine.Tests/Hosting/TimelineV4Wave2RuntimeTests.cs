@@ -431,9 +431,11 @@ public sealed class TimelineV4Wave2RuntimeTests
         Assert.True(selector.TrySelectTarget(BuildTargetFrame(3200, null), out picked));
         Assert.Equal(30UL, picked);
 
-        // ClearAllTimelineOverrides 后恢复用户默认 Nearest（选最近 10）。
         selector.ClearAllTimelineOverrides();
-        Assert.True(selector.TrySelectTarget(BuildTargetFrame(3400, null), out picked));
+        var afterClear = BuildTargetFrame(3400, null);
+        Assert.False(selector.TrySelectTarget(afterClear, out _));
+        var casual = afterClear with { Encounter = afterClear.Encounter with { IsHighEndDuty = false } };
+        Assert.True(selector.TrySelectTarget(casual, out picked));
         Assert.Equal(10UL, picked);
     }
 

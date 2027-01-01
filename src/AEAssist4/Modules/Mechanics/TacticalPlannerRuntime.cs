@@ -47,6 +47,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
     private readonly KinematicsSpec[] _sortedKnockbacks = new KinematicsSpec[EncounterMechanicSink.MaxKnockbacks];
     private readonly BranchSafeRegion[] _choreographyBranchScratch = new BranchSafeRegion[8];
     private readonly RadarRenderSnapshot[] _radarBuffers = [new(), new()];
+    private readonly RadarGuideBuilder _radarGuides = new();
 
     private int _futureHazardCount;
     private int _readRadarIndex;
@@ -398,6 +399,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             var playerState = objective.PlayerState;
             PublishVisualSnapshot(
                 in frame,
+                perception.PartyRoster,
                 sink,
                 objectiveBuilder.SlotDebugEntries,
                 objective.Choreography,
@@ -512,6 +514,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
     public void ClearVisualSnapshot()
     {
         _hasRadarSnapshot = false;
+        _radarGuides.Clear();
         for (var i = 0; i < _radarBuffers.Length; i++)
             _radarBuffers[i].Clear();
     }
@@ -540,6 +543,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
 
     private void PublishVisualSnapshot(
         in CombatFrame frame,
+        in PartyRosterSnapshot roster,
         EncounterMechanicSink sink,
         ReadOnlySpan<SlotDebugEntry> slotDebugEntries,
         in PhaseChoreographyEvaluation choreography,
@@ -689,18 +693,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             snap.SippCorridorCount = cc;
         }
 
-        var ec = 0;
-        // 0 弧度表示正南，朝向缺失时只让雷达图标省略箭头，保留快照原有的默认值。
-        snap.Entities[ec++] = new RadarEntityItem(playerXZ, frame.Player.FacingRadians ?? float.NaN, 0.5f, false, true, true);
-        var entities = frame.Entities.Span;
-        for (var i = 0; i < entities.Length && ec < RadarRenderSnapshot.MaxEntities; i++)
-        {
-            ref readonly var e = ref entities[i];
-            if (TryBuildRadarEntity(in e, frame.Player.ObjectId, out var radarEntity))
-                snap.Entities[ec++] = radarEntity;
-        }
-
-        snap.EntityCount = ec;
+        _radarGuides.Populate(in frame, sink, snap, in roster);
         if (!populateBlockedTiles || floorGrid is not { HasData: true })
         {
             snap.DynamicBlockedCellCount = 0;

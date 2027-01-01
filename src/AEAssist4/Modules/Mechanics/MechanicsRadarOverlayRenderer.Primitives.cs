@@ -966,7 +966,8 @@ public sealed partial class MechanicsRadarOverlayRenderer
     private static void DrawRadarKnockbacks(
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
-        RadarRenderSnapshot snapshot)
+        RadarRenderSnapshot snapshot,
+        bool showArrows)
     {
         var count = Math.Clamp(snapshot.KnockbackCount, 0, RadarRenderSnapshot.MaxKnockbacks);
         if (count <= 0)
@@ -1007,6 +1008,8 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 : (kb.ImmunityState == KnockbackImmunityState.Unblockable ? unblockableCol : safeCol);
 
             drawList.AddLine(from, to, col, 2.0f * transform.DpiScale);
+            if (showArrows)
+                DrawGuideArrowhead(drawList, from, to, col, transform.DpiScale);
             drawList.AddCircle(to, 4.0f * transform.DpiScale, col, 12, 1.5f * transform.DpiScale);
             if (kb.ImmunityState == KnockbackImmunityState.Unblockable)
                 drawList.AddCircle(to, 6.8f * transform.DpiScale, col, 12, 1.2f * transform.DpiScale);

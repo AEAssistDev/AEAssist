@@ -370,6 +370,7 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             session.StepFrame(16);
             session.CaptureFullViewport("19b_capsule_stopped_compact.png", auditLayout: false);
             CheckCompactItems(session);
+            CheckCompactToggle(session);
             attack.Click();
             attack.ExpectChecked(attackBefore);
             fold.Click();
@@ -974,6 +975,68 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
         session.CombatRoutine.IsPaused = false;
         session.CombatRoutine.IsEnabled = true;
         session.StepFrame(3);
+    }
+
+    private static void CheckCompactToggle(UiTestSession session)
+    {
+        var capsule = session.Configuration.StatusCapsule ?? throw new InvalidOperationException("Compact settings missing.");
+        var ui = CurrentBardSession(session);
+        var original = ui.OverlayLayout;
+        var before = session.CombatRoutine.IsBurstEnabled;
+        var hasGauge = session.World.TryReadGauge(out var savedGauge) && savedGauge.Kind == JobGaugeKind.Bard;
+        try
+        {
+            session.Configuration.StatusCapsule = capsule with
+            {
+                CompactFields = new CompactCapsuleSettings
+                {
+                    ShowGauge = true,
+                    Toggle = new CapsuleToggleChoice(FrameworkCombatToggle.Burst.Key)
+                }
+            };
+            const CompactCapsuleItems items = CompactCapsuleItems.All;
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleCompactItems(original, items));
+            session.StepFrame(10);
+            var updated = session.Configuration.StatusCapsule;
+            Require(updated?.CompactItems == items && updated.CompactFields.ShowGauge &&
+                    updated.CompactFields.Toggle?.Key == FrameworkCombatToggle.Burst.Key,
+                "Updating the compact icons lost the custom fields");
+            if (hasGauge)
+                session.World.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+                    new BardGauge(BardSong.WanderersMinuet, 30000, 3, 80, BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
+            session.AdvanceWorld(1, 50);
+            session.StepFrame(15);
+            const string window = CombatRoutine.StatusCapsule.WindowId;
+            session.Locate(window, UiWidgetRole.Button, idContains: "##capsule-proactive-attack").ExpectVisible();
+            var toggle = session.Locate(window, UiWidgetRole.Button, idContains: "##capsule-custom-toggle");
+            toggle.ExpectChecked(before);
+            toggle.Click();
+            session.StepFrame(10);
+            toggle.ExpectChecked(!before);
+            Require(session.CombatRoutine.IsBurstEnabled != before, "Compact toggle did not update the host");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(12);
+            session.CaptureWindow(window, "19b_capsule_custom.png");
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleScale(ui.OverlayLayout, StatusCapsuleSettings.MaxScale));
+            session.StepFrame(18);
+            var fold = session.Locate(window, UiWidgetRole.Button, idContains: "##capsule-fold").ResolveOne();
+            Require(fold.Visible && fold.Min.X >= fold.ClipMin.X && fold.Max.X <= fold.ClipMax.X,
+                "All compact icons at maximum scale must keep the expand button visible");
+            session.CaptureWindow(window, "19c_capsule_max.png");
+            toggle.Click();
+            session.StepFrame(8);
+            Require(session.CombatRoutine.IsBurstEnabled == before && session.CombatRoutine.IsStopped,
+                "Restoring a compact toggle should leave the rotation stopped");
+        }
+        finally
+        {
+            if (hasGauge)
+                session.World.SetGauge(savedGauge);
+            ui.ApplyOverlayLayout(original);
+            session.Configuration.StatusCapsule = capsule;
+            session.CombatRoutine.IsBurstEnabled = before;
+            session.StepFrame(12);
+        }
     }
 
     // 用窗口实宽验证已隐藏按钮和分隔线不再占位，且全关后仍能从胶囊恢复。

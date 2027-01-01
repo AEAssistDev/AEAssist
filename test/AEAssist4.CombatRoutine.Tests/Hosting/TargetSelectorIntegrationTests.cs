@@ -1742,6 +1742,55 @@ public sealed class TargetSelectorIntegrationTests
         ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("los-probe", "los-probe.dll", proxy, ui, metadata.Identity, sessionKey));
     }
 
+    [Fact]
+    public void SkippedSelectionClearsThePreviousForcedTargetHint()
+    {
+        var world = World();
+        world.SetCurrentTarget(11);
+        using var provider = Services(world);
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.KeepCurrentTarget = true;
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var selector = provider.GetRequiredService<ICombatFrameTargetSelector>();
+        Publish(provider, routine);
+        selector.SetTimelineRequestedTarget(12, long.MaxValue);
+        world.Advance(50);
+        Publish(provider, routine);
+        Assert.Equal(12UL, selector.PendingForcedTargetId);
+        world.SetEncounter(world.Encounter with { IsBetweenAreas = true });
+        world.Advance(50);
+        Publish(provider, routine);
+        Assert.Equal(0UL, selector.PendingForcedTargetId);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void HighEndHealingKeepsBothTheActualAllyAndTheRotationEnemy()
+    {
+        var world = World();
+        world.SetHeader(1362, 1);
+        world.SetEncounter(world.Encounter with
+        {
+            IsHighEndDuty = true, DutyState = DutyState.InProgress, IsDutyStarted = true
+        });
+        world.SetParty([new(2, 31, JobId.Warrior, 100, 10_000, 10_000, 10_000, 10_000, false)]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.AttackEnemiesWhileTargetingAlly = true;
+        world.SetCurrentTarget(12);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+        world.Advance(200);
+        world.SetCurrentTarget(31);
+        Publish(provider, routine);
+        Assert.Equal(31UL, world.CurrentTargetObjectId);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.Player.CurrentTargetObjectId);
+    }
+
     private static SimulatedCombatWorld World(bool inCombat = true)
     {
         var world = new SimulatedCombatWorld();
