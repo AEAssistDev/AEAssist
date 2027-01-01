@@ -61,6 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | `src/AEAssist4.ImGuiEx` | 浮岛控件、布局、主题、动效与 UI 自动化探针，不引用 Core；详见其 `AGENTS.md`。 |
 | `src/AEAssist4.Analyzers` | 14 条诊断（`AEAS0001`–`0004`、`0006`–`0015`）+ 3 个 `IIncrementalGenerator`（DI/每帧，`0007` 并入 `ModuleStartupGenerator`）。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口/版本握手、作者 UI、命令、宿主能力、帧快照、时间轴与 API schema。 |
+| `src/AEAssist4.ContentPacks` | Pack v2 索引、路径、来源及校验纯库。 |
 | `src/AEAssist4.CombatReplay.Core` | `ReplayInputLoader` 将 FFLogs 缓存和 `combat-log-v1` 转为 `ReplayFightTimeline`。 |
 | `src/AEAssist4.Jobs` | 职业事实纯库：`IJobDefinition`、`JobCatalog`、23 职业目录与 `Simulation/`/`Client/`。 |
 | `src/AEAssist4.Scripting` | Roslyn 动态编译、SemanticModel 安全扫描、负缓存与可回收 ALC（含时间轴脚本）。 |
@@ -83,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ```powershell
 .\build-release.bat     # Release 快速增量：单图并行编宿主+ACR 并 staging Packs/_official（可加 host/acr；full 为全量含打包）
-.\publish-release.bat   # 常规发布（y+1,z=0）：预检→构建→提交 version.json/Tag 推送→gh release（-DryRun 预演）
+.\publish-release.bat   # 常规发布（y+1,z=0）：默认预检并推 Tag 触发 GitHub Actions 云端构建发版（-Local 本地打包，-DryRun 预演）
 .\publish-small.bat     # 小版本发布（仅 z+1）；-Bump major 见 publish-release.bat
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
