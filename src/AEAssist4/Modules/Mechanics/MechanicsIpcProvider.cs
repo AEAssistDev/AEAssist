@@ -1,3 +1,4 @@
+using AEAssist4.Framework.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
@@ -217,8 +218,9 @@ internal sealed class MechanicsIpcProvider : IDisposable
             if (!TryParseConfigPatch(document.RootElement, out patch))
                 return false;
         }
-        catch (JsonException)
+        catch (JsonException boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             return false;
         }
 
@@ -629,8 +631,9 @@ internal sealed class MechanicsIpcProvider : IDisposable
         {
             provider?.UnregisterFunc();
         }
-        catch (Exception)
+        catch (Exception boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             // 忽略宿主接口在卸载期的重复注销或不支持异常。
         }
     }
@@ -641,8 +644,9 @@ internal sealed class MechanicsIpcProvider : IDisposable
         {
             provider?.UnregisterFunc();
         }
-        catch (Exception)
+        catch (Exception boundaryError)
         {
+            BoundaryDiagnostics.Record(boundaryError);
             // 忽略宿主接口在卸载期的重复注销或不支持异常。
         }
     }
