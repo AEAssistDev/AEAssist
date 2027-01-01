@@ -130,32 +130,7 @@ internal static partial class ContentPackIndexBuilder
             if (hasManifest && !manifestByKey.TryGetValue(dutyKey, out manifestRow))
                 throw new InvalidOperationException($"duty directory 'duties/{dutyKey}' is not registered in global/duties/manifest.json.");
 
-            // 1) 机制脚本编译组（duties/<dutyKey>/scripts/*.cs）
-            var scriptsDir = Path.Combine(dutyDir, "scripts");
-            if (Directory.Exists(scriptsDir))
-            {
-                var fileRefs = CollectScriptFiles(packRoot, scriptsDir);
-                if (fileRefs.Count > 0)
-                {
-                    var relScriptDir = $"duties/{dutyKey}/scripts";
-                    dutyEntries.Add(new ContentPackEntry
-                    {
-                        PackId = options.PackId,
-                        DutyKey = dutyKey,
-                        Role = ContentPackRoles.EncounterScript,
-                        Variant = "main",
-                        RootAlias = ContentPackRoots.BundleRootAlias,
-                        Path = relScriptDir,
-                        Sha256 = ContentPackPathPolicy.ComputeScriptGroupHash(fileRefs),
-                        SourceId = options.SourceId,
-                        TerritoryId = manifestRow is { TerritoryId: > 0 } ? manifestRow.TerritoryId : null,
-                        ScriptDirectory = relScriptDir,
-                        Files = fileRefs,
-                    });
-                }
-            }
-
-            // 2) 流程（duties/<dutyKey>/flow.json）与流程脚本（duties/<dutyKey>/flow-script.cs）
+            // 1) 流程（duties/<dutyKey>/flow.json）与流程脚本（duties/<dutyKey>/flow-script.cs）
             FlowInfo? flowInfo = null;
             var flowPath = Path.Combine(dutyDir, "flow.json");
             if (File.Exists(flowPath))
@@ -256,7 +231,7 @@ internal static partial class ContentPackIndexBuilder
                 throw new InvalidOperationException($"flow '{flowInfo.RelativePath}' references scriptKey(s) [{missingKeys}] but sibling duties/{dutyKey}/flow-script.cs is missing.");
             }
 
-            // 3) 多攻略预设（duties/<dutyKey>/strategies.json）与标点预设（duties/<dutyKey>/waymarks.json）
+            // 2) 多攻略预设（duties/<dutyKey>/strategies.json）与标点预设（duties/<dutyKey>/waymarks.json）
             var stratPath = Path.Combine(dutyDir, "strategies.json");
             var stratExpected = manifestRow is not null ? !string.IsNullOrWhiteSpace(manifestRow.StrategiesFile) : File.Exists(stratPath);
             if (stratExpected)
@@ -337,18 +312,52 @@ internal static partial class ContentPackIndexBuilder
                 throw new InvalidOperationException($"unbound waymarks file 'duties/{dutyKey}/waymarks.json' exists on disk without manifest waymarksFile binding.");
             }
 
-            // 4) 高难时间轴（duties/<dutyKey>/timeline/{encounter.json, forecast.json?, jobs/<acrId>/{<dutyKey>.job.json, P*.cs}}）
             var timelineDir = Path.Combine(dutyDir, "timeline");
+            var encPath = Path.Combine(timelineDir, "encounter.json");
+            var relEnc = $"duties/{dutyKey}/timeline/encounter.json";
+            using var encDoc = File.Exists(encPath) ? JsonDocument.Parse(File.ReadAllText(encPath)) : null;
+            uint? axisTerritory = encDoc is null ? null : RequiredUInt(encDoc.RootElement, "territoryId", relEnc);
+            var scriptTerritory = axisTerritory ?? (manifestRow is { TerritoryId: > 0 } ? manifestRow.TerritoryId : flowInfo?.TerritoryId);
+
+            // 3) 机制脚本编译组（duties/<dutyKey>/scripts/*.cs）
+            var scriptsDir = Path.Combine(dutyDir, "scripts");
+            if (Directory.Exists(scriptsDir))
+            {
+                var fileRefs = CollectScriptFiles(packRoot, scriptsDir);
+                if (fileRefs.Count > 0)
+                {
+                    var relScriptDir = $"duties/{dutyKey}/scripts";
+                    dutyEntries.Add(new ContentPackEntry
+                    {
+                        PackId = options.PackId,
+                        DutyKey = dutyKey,
+                        Role = ContentPackRoles.EncounterScript,
+                        Variant = "main",
+                        RootAlias = ContentPackRoots.BundleRootAlias,
+                        Path = relScriptDir,
+                        Sha256 = ContentPackPathPolicy.ComputeScriptGroupHash(fileRefs),
+                        SourceId = options.SourceId,
+                        TerritoryId = scriptTerritory,
+                        ScriptDirectory = relScriptDir,
+                        Files = fileRefs,
+                    });
+                }
+            }
+
+            // 4) 高难时间轴（duties/<dutyKey>/timeline/{encounter.json, forecast.json?, jobs/<acrId>/{<dutyKey>.job.json, P*.cs}}）
             if (Directory.Exists(timelineDir))
             {
-                var encPath = Path.Combine(timelineDir, "encounter.json");
-                if (!File.Exists(encPath))
-                    throw new InvalidOperationException($"timeline directory 'duties/{dutyKey}/timeline' is missing encounter.json.");
-                var relEnc = $"duties/{dutyKey}/timeline/encounter.json";
-                using var encDoc = JsonDocument.Parse(File.ReadAllText(encPath));
+                if (encDoc is null || axisTerritory is not { } territoryId)
+                {
+                    if (!File.Exists(Path.Combine(timelineDir, "forecast.json"))
+                        || Directory.Exists(Path.Combine(timelineDir, "jobs")))
+                        throw new InvalidOperationException($"timeline directory 'duties/{dutyKey}/timeline' is missing encounter.json.");
+
+                    AddForecast(options, dutyEntries, dutyKey, timelineDir, ContentPackForecastBinding.ScriptId(dutyKey), scriptTerritory);
+                    continue;
+                }
                 var encRoot = encDoc.RootElement;
                 var encounterId = RequiredString(encRoot, "id", relEnc);
-                var territoryId = RequiredUInt(encRoot, "territoryId", relEnc);
                 var cfcId = RequiredUInt(encRoot, "contentId", relEnc);
                 if (manifestRow is not null
                     && (manifestRow.TerritoryId != territoryId || manifestRow.CfcId != cfcId))
@@ -380,7 +389,7 @@ internal static partial class ContentPackIndexBuilder
                 });
 
                 // 可选伴随预报（duties/<dutyKey>/timeline/forecast.json）
-                AddForecast(options, dutyEntries, dutyKey, timelineDir, encounterId);
+                AddForecast(options, dutyEntries, dutyKey, timelineDir, encounterId, territoryId);
 
                 var jobsDir = Path.Combine(timelineDir, "jobs");
                 if (Directory.Exists(jobsDir))
@@ -503,7 +512,8 @@ internal static partial class ContentPackIndexBuilder
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
         var highEndDutyKeys = entriesByDuty
-            .Where(kv => kv.Value.Any(e => e.Role is ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis or ContentPackRoles.Forecast))
+            .Where(kv => kv.Value.Any(e => e.Role is ContentPackRoles.EncounterAxis or ContentPackRoles.JobAxis
+                || e.Role == ContentPackRoles.Forecast && !ContentPackForecastBinding.IsScriptOnly(e)))
             .Select(kv => kv.Key)
             .OrderBy(k => k, StringComparer.Ordinal)
             .ToList();
@@ -1012,7 +1022,7 @@ internal static partial class ContentPackIndexBuilder
     }
 
     private static void AddForecast(ContentPackIndexOptions options, List<ContentPackEntry> dutyEntries,
-        string dutyKey, string timelineDir, string encounterId)
+        string dutyKey, string timelineDir, string encounterId, uint? territoryId)
     {
         var forecastPath = Path.Combine(timelineDir, "forecast.json");
         if (File.Exists(forecastPath))
@@ -1033,6 +1043,7 @@ internal static partial class ContentPackIndexBuilder
                 PackId = options.PackId,
                 DutyKey = dutyKey,
                 Role = ContentPackRoles.Forecast,
+                TerritoryId = territoryId,
                 Variant = encounterId,
                 RootAlias = ContentPackRoots.BundleRootAlias,
                 Path = relForecast,

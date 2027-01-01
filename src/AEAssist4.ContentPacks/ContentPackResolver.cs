@@ -636,6 +636,34 @@ public sealed class ContentPackResolver
         }
     }
 
+    /// <summary>Find an unambiguous encounter script without materializing unrelated shards.</summary>
+    public string? GetEncounterScriptDutyKey(uint territoryId)
+    {
+        if (territoryId == 0u)
+            return null;
+        lock (_shardLock)
+        {
+            EnsureDutyIndexesMatchingCore(d => d.TerritoryId == territoryId
+                && ContainsIgnoreCase(d.Roles, ContentPackRoles.EncounterScript));
+            EnsureBucketsMatchingCore(b => b.TerritoryIds.Contains(territoryId)
+                && ContainsIgnoreCase(b.Roles, ContentPackRoles.EncounterScript));
+            if (!_entriesByRole.TryGetValue(ContentPackRoles.EncounterScript, out var scripts))
+                return null;
+
+            string? dutyKey = null;
+            foreach (var script in scripts)
+            {
+                if (script.TerritoryId != territoryId || script.Variant != "main")
+                    continue;
+                if (dutyKey is not null && !string.Equals(dutyKey, script.DutyKey, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                dutyKey = script.DutyKey;
+            }
+
+            return dutyKey;
+        }
+    }
+
     /// <summary>按 territoryId 获取副本轴条目（territoryId 非 0 时至多加载匹配的 1 个 L1 高难索引，0 个 L2）。</summary>
     public IReadOnlyList<ContentPackEntry> GetEncounterAxes(uint territoryId = 0u)
     {

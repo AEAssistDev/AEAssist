@@ -50,6 +50,18 @@
     },
     {
       "dutyKey": "ex75",
+      "role": "forecast",
+      "variant": "ex75",
+      "root": "bundle",
+      "path": "duties/ex75/timeline/forecast.json",
+      "sha256": "b573984445baaa31c6e1cae221283fdbbabadc1b75e6b96fd6c9ed4b94f8decc",
+      "sourceId": "_official",
+      "territoryId": 1362,
+      "encounterId": "ex75",
+      "encounterHash": "21b7700b7ecdfd06"
+    },
+    {
+      "dutyKey": "ex75",
       "role": "strategy",
       "variant": "cn_moogle",
       "root": "bundle",

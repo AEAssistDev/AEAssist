@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "dutyKey": "ex6byakko",
+  "encounterId": "ecs-ex6byakko",
+  "encounterHash": "727ff6ad98835104",
+  "liveCasts": {"scriptHash":"727ff6ad9883510445e7080c193907cb3eacf3e948b6402e900b825cb4c35de1","cast":[],"area":[9821,10201,10202,10203,10205,10206,10207,10216,10225,10228,10234],"damage":[],"knockback":[]},
+  "coverage": [],
+  "windows": []
+}

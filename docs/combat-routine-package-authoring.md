@@ -10,7 +10,7 @@
 - **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用宿主的 Contracts、`AEAssist4.Jobs` 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
 - **生命周期借用约束**：`CombatFrame`、借用集合与回调上下文仅在当前回调返回前有效。跨帧只保存标量，禁止缓存 frame、memory、context、delegate 或宿主对象。
 - **宿主时间轴早期策略**：副本轴 `schedule.earlyPolicies` 为仅声明、无回调的静态策略（输入限阶段/阶段时间窗/队内槽位/感知对象；输出限目标偏好/暂缓自动选敌/可撤销预站位），由宿主在选敌前求值；非法引用或输出在装载期停用该策略并记诊断（不拒整轴），不参与 `TimelineScheduleHash`。JSON 语法与拒绝原因见 [contracts/fight-schedule.md](contracts/fight-schedule.md#earlypolicies)。
-- **宿主时间轴预报伴随文件**：同目录 `forecast.json` / `<slug>.forecast.json` v1 为只读预报注解（`coverage`/`windows` 的 `move`/`disengage`/`station`），不携带回调、不是候选、不参与 `TimelineScheduleHash`；解析/哈希/阶段失配整份隔离而不拒绝 v4 轴，缺失按副本轴运行。schema 与 L1 错误见 [contracts/fight-schedule.md](contracts/fight-schedule.md) 的「可选预报伴随文件」。
+- **宿主时间轴预报伴随文件**：同目录 `forecast.json` / `<slug>.forecast.json` v1 为只读预报注解（`coverage`/`windows` 的 `move`/`disengage`/`station`），不携带回调、不是候选、不参与 `TimelineScheduleHash`；解析/哈希/阶段失配整份隔离而不拒绝 v4 轴，缺失按副本轴运行。可选 `liveCasts` 按脚本组校验版本，纯脚本副本由 `ScriptForecastSource` 按实测敌方读条投影，未分类技能仅报告时机。schema 与 L1 错误见 [contracts/fight-schedule.md](contracts/fight-schedule.md) 的「可选预报伴随文件」。
 
 ### v3 协作 ABI（`WithCandidates` / `WithOutlook`）
 
