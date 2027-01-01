@@ -318,6 +318,75 @@ public sealed class TargetSelectorSystemicRegressionTests
     }
 
     [Fact]
+    public void LockedTargetCastKeepsTheCurrentPriorityHintUntilTheMechanicEnds()
+    {
+        var config = EnabledConfiguration();
+        config.TargetSelector.KeepCurrentTarget = true;
+        var sink = new EncounterMechanicSink();
+        var selected = new List<ulong>();
+        var selector = new TargetSelectorService(config, CreateRecordingTargetApi(selected), [], priorityTargetSource: sink);
+        sink.BeginFrame(10f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec
+        {
+            EntityId = Wave2AddId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd,
+            Priority = 1000, ReasonCode = "focus_add"
+        });
+        var frame = HighEndFrame(BossId);
+        frame = frame with { Player = frame.Player with { IsCasting = true } };
+        Assert.False(selector.TrySelectTarget(in frame, out _));
+        Assert.Equal(Wave2AddId, selector.PendingForcedTargetId);
+        sink.BeginFrame(10.1f);
+        Assert.False(selector.TrySelectTarget(in frame, out _));
+        Assert.Equal(0UL, selector.PendingForcedTargetId);
+        Assert.Empty(selected);
+    }
+
+    private sealed class CountingAoe : AEAssist4.Framework.Modules.IAoeTargetingProvider
+    {
+        public int Calls { get; private set; }
+
+        public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
+        {
+            Calls++;
+            return default;
+        }
+    }
+
+    [Fact]
+    public void StableScriptRulesReuseAoeEvaluationUntilEligibilityChanges()
+    {
+        var source = new StageSource();
+        var selected = new List<ulong>();
+        var selector = new TargetSelectorService(EnabledConfiguration(), CreateRecordingTargetApi(selected), [], priorityTargetSource: source);
+        source.Active = new DutyEcsBlueprint
+        {
+            TerritoryId = Ex75TerritoryId,
+            ContentId = 1116,
+            TargetRuleSpecs =
+            [
+                new DutyTargetRuleSpec
+                {
+                    DataIdRules = [new DataIdTargetRule { DataId = AddDataId, Priority = 0, RequirePlayerStatusId = 42 }],
+                },
+            ],
+        };
+        var aoe = new CountingAoe();
+        CombatFrame Active(long now)
+        {
+            var frame = HighEndFrame(BossId, now);
+            return frame with { Statuses = new StatusSnapshot[] { new(PlayerId, 42, null, 8_000, null) } };
+        }
+
+        selector.TrySelectTarget(Active(10_000), aoe, 1L, out _, out _);
+        Assert.Equal(1, aoe.Calls);
+        selector.TrySelectTarget(Active(10_016), aoe, 1L, out _, out _);
+        Assert.Equal(1, aoe.Calls);
+        selector.TrySelectTarget(HighEndFrame(BossId, 10_032), aoe, 1L, out _, out _);
+        selector.TrySelectTarget(Active(10_048), aoe, 1L, out _, out _);
+        Assert.Equal(2, aoe.Calls);
+    }
+
+    [Fact]
     public void LegacyHighEnd_MatchesOnlyActiveScriptAndRetiresRulesOnPhaseChange()
     {
         var source = new StageSource();

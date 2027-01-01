@@ -43,7 +43,7 @@ public sealed class CompactCapsuleTests
             new() { ObjectId = 5, IsHostile = true, IsInvincible = true, IsDead = true },
             new() { ObjectId = 6, IsHostile = true, IsInvincible = true, IsTargetable = false },
             new() { ObjectId = 7, IsHostile = false, IsInvincible = true },
-            new() { ObjectId = 42, IsHostile = true }
+            new() { ObjectId = 42, IsHostile = true, IsTargetable = true, IsDead = false }
         }
     };
 
@@ -113,6 +113,79 @@ public sealed class CompactCapsuleTests
     }
 
     [Fact]
+    public void CountdownUsesTheCurrentPhaseClockAcrossTransitionsAndRecalibration()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("""
+            {"lengthMs":60000,"segments":[],"targets":[],"phaseGraph":{"initialPhaseId":"p1","phases":[{"id":"p1","events":[{"id":"one","offsetMs":1950,"actionId":123,"kind":"Stack","castMs":1500,"impactOffsetMs":2200}]},{"id":"p2","events":[{"id":"two","offsetMs":1200,"actionId":124,"kind":"Stack"}]}]}}
+            """);
+        var timeline = new CombatTimelineService();
+        timeline.Set(TimelineScheduleReader.Read(json.RootElement, "encounter.json"));
+        var config = new Configuration
+        {
+            StatusCapsule = new StatusCapsuleSettings
+            {
+                Visible = true, Compact = true,
+                CompactFields = new CompactCapsuleSettings { ShowNextMechanic = true }
+            }
+        };
+        var state = new CompactCapsuleFrameState(config, new Clock(), timeline);
+        var frame = Frame();
+        timeline.SetPhaseState(new TimelinePhaseState("p1", 1100, 0));
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal("one", state.Next?.Event.Id);
+        Assert.Equal(850, state.Next?.RemainingMs);
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 1000, 1));
+        frame = frame with { Encounter = frame.Encounter with { CombatElapsedMs = null } };
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal("two", state.Next?.Event.Id);
+        Assert.Equal(200, state.Next?.RemainingMs);
+        state.OnCombatFrame(in frame, true, false);
+        Assert.Null(state.Next);
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 1200, 1));
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Null(state.Next);
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 20, 1));
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal(1180, state.Next?.RemainingMs);
+        timeline.BeginFrame();
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Null(state.Next);
+        var next = new TimelineSchedule(60_000, [], [], [], [], [Mechanic("global", 5_300)],
+            new TimelinePhaseGraph("p2", [new TimelinePhase("p2", null, null, [],
+                [Mechanic("local", 1200)], [], [])]));
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 1150, 1));
+        timeline.Set(next);
+        frame = Frame();
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal("global", state.Next?.Event.Id);
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 1000, 1));
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal("local", state.Next?.Event.Id);
+        Assert.Equal(200, state.Next?.RemainingMs);
+        timeline.SetPhaseState(new TimelinePhaseState("p2", 10, 1));
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Equal("global", state.Next?.Event.Id);
+        Assert.Equal(300, state.Next?.RemainingMs);
+        timeline.Set(null);
+        state.OnCombatFrame(in frame, false, false);
+        Assert.Null(state.Next);
+    }
+
+    [Theory]
+    [InlineData(3ul)]
+    [InlineData(4ul)]
+    [InlineData(5ul)]
+    [InlineData(6ul)]
+    [InlineData(7ul)]
+    [InlineData(999ul)]
+    public void ForcedHintIgnoresInvalidOrMissingEnemies(ulong target)
+    {
+        var selector = new Selector { PendingForcedTargetId = target };
+        var hints = CompactCapsuleFrameState.ReadTargetHints(Frame(), selector);
+        Assert.Equal(0ul, hints.ForcedTargetId);
+    }
+
+    [Fact]
     public void CountdownRespectsAbsoluteAndPhaseOffsetsInUnsortedSchedule()
     {
         TimelineEncounterEvent[] events =
@@ -120,13 +193,14 @@ public sealed class CompactCapsuleTests
             Mechanic("later", 12_000), Mechanic("different", 1200, "phase-2"),
             Mechanic("soon", 1950, "phase-1"), Mechanic("past", 8000), Mechanic("ready", 9000)
         ];
-        var first = CompactCapsuleFrameState.NextMechanic(events, new TimelinePhaseState("phase-1", 1100, 0), 9000);
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], events);
+        var first = CompactCapsuleFrameState.NextMechanic(schedule, new TimelinePhaseState("phase-1", 1100, 0), 9000);
         Assert.Equal("soon", first?.Event.Id);
         Assert.Equal(850, first?.RemainingMs);
-        var second = CompactCapsuleFrameState.NextMechanic(events, new TimelinePhaseState("phase-2", 1000, 1), 9000);
+        var second = CompactCapsuleFrameState.NextMechanic(schedule, new TimelinePhaseState("phase-2", 1000, 1), 9000);
         Assert.Equal("different", second?.Event.Id);
         Assert.Equal(200, second?.RemainingMs);
-        Assert.Null(CompactCapsuleFrameState.NextMechanic(events, default, 12000));
+        Assert.Null(CompactCapsuleFrameState.NextMechanic(schedule, default, 12000));
     }
 
     [Fact]

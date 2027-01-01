@@ -397,6 +397,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             var playerState = objective.PlayerState;
             PublishVisualSnapshot(
                 in frame,
+                perception.PartyRoster,
                 sink,
                 objectiveBuilder.SlotDebugEntries,
                 objective.Choreography,
@@ -540,6 +541,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
 
     private void PublishVisualSnapshot(
         in CombatFrame frame,
+        in PartyRosterSnapshot roster,
         EncounterMechanicSink sink,
         ReadOnlySpan<SlotDebugEntry> slotDebugEntries,
         in PhaseChoreographyEvaluation choreography,
@@ -689,7 +691,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             snap.SippCorridorCount = cc;
         }
 
-        _radarGuides.Populate(in frame, sink, snap);
+        _radarGuides.Populate(in frame, sink, snap, in roster);
         if (!populateBlockedTiles || floorGrid is not { HasData: true })
         {
             snap.DynamicBlockedCellCount = 0;

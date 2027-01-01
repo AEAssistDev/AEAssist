@@ -27,6 +27,25 @@ public sealed class RadarGuideBuilderTests
     };
 
     [Fact]
+    public void CurrentRosterOverridesPresetPositionOnlyForItsOwnFrame()
+    {
+        var snapshot = new RadarRenderSnapshot();
+        var builder = new RadarGuideBuilder();
+        var frame = Frame();
+        var overrides = new PartyPositionOverrideTable();
+        overrides.ExplicitRosterByEntityId[4] = PartyPosition.H1;
+        var roster = PartyPositionResolver.ResolveDeterministic(in frame, overrides);
+        builder.Populate(in frame, new EncounterMechanicSink(), snapshot, in roster);
+        var actors = snapshot.Entities[..snapshot.EntityCount];
+        Assert.Contains(actors, e => MechanicsRadarOverlayRenderer.PartyLabel(in e) == "H1");
+        snapshot.ClearForReuse();
+        builder.Populate(in frame, new EncounterMechanicSink(), snapshot);
+        actors = snapshot.Entities[..snapshot.EntityCount];
+        Assert.Contains(actors, e => MechanicsRadarOverlayRenderer.PartyLabel(in e) == "H2");
+        Assert.DoesNotContain(actors, e => MechanicsRadarOverlayRenderer.PartyLabel(in e) == "H1");
+    }
+
+    [Fact]
     public void RolesFollowCurrentPartyAndClearBetweenFrames()
     {
         var snapshot = new RadarRenderSnapshot();

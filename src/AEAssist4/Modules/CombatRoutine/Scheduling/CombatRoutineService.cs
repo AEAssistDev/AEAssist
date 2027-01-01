@@ -1303,6 +1303,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         // 显式暂停/死亡/过图/未启用时先于预推进生效：暂停帧不推进阶段、不采集 HP 样本，恢复不重放。
         timeline.SetPaused(IsPaused || IsStopped || !executionEnabled);
+        _timelineSnapshot?.BeginFrame();
 
         // 先于 Trust 帧消费者同步当帧只读时间轴与阶段状态（不提前派发命令/开关），消除 1 帧阶段感知错位。
         if (_rotation is { } activeForPhase && _timelineCoordinator is { } phaseCoordinator
@@ -1404,6 +1405,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
         else
         {
+            _targetSelector?.OnSelectionSkipped();
             _realCurrentTargetId = null;
         }
 

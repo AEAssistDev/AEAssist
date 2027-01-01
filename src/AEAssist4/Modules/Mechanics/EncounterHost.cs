@@ -223,9 +223,13 @@ public sealed class EncounterHost : IDisposable
     /// <summary>Number of duties loaded in the catalog (0 when not yet initialized).</summary>
     public int LoadedDutyCount => _catalog.Count;
 
-    internal bool IsHighEndDuty(uint territoryId, uint? contentId) =>
-        _catalog.TryGetByTerritoryId(territoryId, out var duty) && duty.Metadata.IsHighEnd
-        && (contentId is null or 0 || duty.Metadata.ContentFinderConditionId == contentId);
+    internal bool IsHighEndDuty(uint territoryId, uint? contentId)
+    {
+        if (contentId is > 0)
+            return _catalog.TryGetByCfcId(contentId.Value, out var match)
+                && match.Metadata.TerritoryId == territoryId && match.Metadata.IsHighEnd;
+        return _catalog.TryGetByTerritoryId(territoryId, out var duty) && duty.Metadata.IsHighEnd;
+    }
 
     internal DutyEcsBlueprint? GetTargetBlueprint(uint territoryId) =>
         _activeTerritoryId == territoryId && GetActiveEncounterModule() is EcsEncounterModule active

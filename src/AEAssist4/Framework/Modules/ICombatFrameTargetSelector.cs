@@ -73,6 +73,8 @@ public interface ICombatFrameTargetSelector
     /// <summary>Active, eligible duty or timeline request that differs from the current target.</summary>
     ulong PendingForcedTargetId => 0;
 
+    void OnSelectionSkipped() { }
+
     /// <summary>最近一次由副本专属选敌规则触发切换时对应的规则名称本地化键。</summary>
     string? LastSwitchDutyRuleNameKey => null;
 

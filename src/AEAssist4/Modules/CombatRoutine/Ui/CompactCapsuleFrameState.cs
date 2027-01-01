@@ -48,8 +48,11 @@ public sealed class CompactCapsuleFrameState(
             Gauge = ReadGauge(in frame);
         if (frame.Encounter.InCombat != true || frame.Player.IsDead == true)
             return;
-        if (fields.ShowNextMechanic && timeline?.Current is { } schedule && frame.Encounter.CombatElapsedMs is >= 0 and { } elapsed)
-            Next = NextMechanic(schedule.Events, timeline.PhaseState, elapsed);
+        if (fields.ShowNextMechanic && timeline?.Current is { } schedule)
+        {
+            var phase = isCombatPaused || isCombatStopped ? default : timeline.ObservedPhase;
+            Next = NextMechanic(schedule, phase, frame.Encounter.CombatElapsedMs);
+        }
         if (fields.ShowTargetHints)
             Targets = ReadTargetHints(in frame, selector);
     }
@@ -77,29 +80,46 @@ public sealed class CompactCapsuleFrameState(
         return null;
     }
 
-    internal static Mechanic? NextMechanic(IReadOnlyList<TimelineEncounterEvent> events, TimelinePhaseState phase, long elapsed)
+    internal static Mechanic? NextMechanic(TimelineSchedule schedule, TimelinePhaseState phase, long? elapsed)
     {
         Mechanic? next = null;
-        for (var i = 0; i < events.Count; i++)
+        Consider(schedule.Events, false);
+        if (!string.IsNullOrEmpty(phase.PhaseId) && schedule.PhaseGraph is { } graph)
         {
-            var candidate = events[i];
-            var phaseBound = !string.IsNullOrEmpty(candidate.PhaseId);
-            if (phaseBound && !string.Equals(candidate.PhaseId, phase.PhaseId, StringComparison.Ordinal))
-                continue;
-            var now = phaseBound ? phase.PhaseElapsedMs : elapsed;
-            if (now < 0 || candidate.OffsetMs <= now)
-                continue;
-            var remaining = candidate.OffsetMs - now;
-            if (!next.HasValue || remaining < next.Value.RemainingMs)
-                next = new Mechanic(candidate, remaining);
+            for (var i = 0; i < graph.Phases.Count; i++)
+            {
+                var current = graph.Phases[i];
+                if (!string.Equals(current.Id, phase.PhaseId, StringComparison.Ordinal))
+                    continue;
+                Consider(current.Events, true);
+                break;
+            }
         }
         return next;
+
+        void Consider(IReadOnlyList<TimelineEncounterEvent> events, bool inPhase)
+        {
+            for (var i = 0; i < events.Count; i++)
+            {
+                var candidate = events[i];
+                var bound = !string.IsNullOrEmpty(candidate.PhaseId);
+                if (bound && !string.Equals(candidate.PhaseId, phase.PhaseId, StringComparison.Ordinal))
+                    continue;
+                var now = inPhase || bound ? phase.PhaseElapsedMs : elapsed;
+                if (now is not >= 0 || candidate.OffsetMs <= now.Value)
+                    continue;
+                var remaining = candidate.OffsetMs - now.Value;
+                if (!next.HasValue || remaining < next.Value.RemainingMs)
+                    next = new Mechanic(candidate, remaining);
+            }
+        }
     }
 
     internal static TargetHints ReadTargetHints(in CombatFrame frame, ICombatFrameTargetSelector? selector)
     {
         var current = frame.CurrentTarget.ObjectId.GetValueOrDefault();
-        var forced = selector?.PendingForcedTargetId ?? 0;
+        var pending = selector?.PendingForcedTargetId ?? 0;
+        var forced = 0UL;
         var excluded = 0;
         foreach (ref readonly var entity in frame.Entities.Span)
         {
@@ -108,7 +128,9 @@ public sealed class CompactCapsuleFrameState(
                 continue;
             if (entity.IsInvincible || selector?.IsDamageExcluded(in frame, in entity) == true)
                 excluded++;
+            else if (entity.ObjectId == pending && entity.IsDead == false && entity.IsTargetable == true && entity.CurrentHp != 1)
+                forced = pending;
         }
-        return new TargetHints(excluded, forced == current ? 0 : forced);
+        return new TargetHints(excluded, forced);
     }
 }

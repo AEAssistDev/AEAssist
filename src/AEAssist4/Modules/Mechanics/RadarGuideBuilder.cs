@@ -19,14 +19,15 @@ internal sealed class RadarGuideBuilder
 
     internal void Clear() => _count = 0;
 
-    internal void Populate(in CombatFrame frame, EncounterMechanicSink sink, RadarRenderSnapshot snapshot)
+    internal void Populate(in CombatFrame frame, EncounterMechanicSink sink, RadarRenderSnapshot snapshot,
+        in PartyRosterSnapshot roster = default)
     {
-        CopyActors(in frame, snapshot);
+        CopyActors(in frame, snapshot, in roster);
         CopyStack(sink, snapshot);
         CopyTethers(in frame, snapshot);
     }
 
-    private static void CopyActors(in CombatFrame frame, RadarRenderSnapshot snapshot)
+    private static void CopyActors(in CombatFrame frame, RadarRenderSnapshot snapshot, in PartyRosterSnapshot roster)
     {
         var player = frame.Player;
         var count = 0;
@@ -42,8 +43,8 @@ internal sealed class RadarGuideBuilder
             snapshot.Entities[count++] = new RadarEntityItem(
                 point, member.FacingRadians ?? float.NaN, member.HitboxRadiusYalms ?? 0.5f, false, false, true)
             {
-                PartyPosition = member.ResolvedPartyPosition,
-                Role = member.Role ?? JobRole.None
+                PartyPosition = roster.TryGetPosition(member.ObjectId, out var resolved) ? resolved : member.ResolvedPartyPosition,
+                Role = PartyPositionResolver.InferRole(member.JobId, member.Role)
             };
         }
 
