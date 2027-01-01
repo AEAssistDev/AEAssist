@@ -62,6 +62,16 @@ internal static class AnalyticRefiner
         var anchor = startPos;
         var anchorTime = 0f;
         var hasLastClear = false;
+        var hasWaited = false;
+        var hasLosHazard = false;
+        for (var hi = 0; hi < ws.ActiveHazardCount; hi++)
+        {
+            if (ws.Hazards[hi].Kind == HazardKind.LineOfSight)
+            {
+                hasLosHazard = true;
+                break;
+            }
+        }
         var lastClearPt = startPos;
         var lastClearRelT = 0f;
 
@@ -73,6 +83,13 @@ internal static class AnalyticRefiner
             var cellCenter = CoarseSippPlanner.GetCellCenter(ws, ws.CorridorCells[i]);
             var isOutsideRecoveryIntermediate = !isLast && !domain.Arena.IsUnbounded && !ws.Cells[ws.CorridorCells[i]].IsWalkable;
             var pt = isOutsideRecoveryIntermediate ? cellCenter : domain.ClampWalkable(cellCenter, nowSec + relT);
+            // 圆洞等内凹边界附近的中继格若紧贴边缘（<0.30y），相邻折线弦会切入不可通行域；尝试外推 0.30y 留出弧弦余量。
+            if (!isLast && !isOutsideRecoveryIntermediate && !domain.ContainsWalkable(cellCenter, nowSec + relT, extraMargin: 0.30f))
+            {
+                var pushed = domain.ClampWalkable(cellCenter, nowSec + relT, extraMargin: 0.30f);
+                if (domain.ContainsWalkable(pushed, nowSec + relT))
+                    pt = pushed;
+            }
             // 中间走廊格保留 SIPP 格心做拉直，避免梯度精修把拐点拉入障碍边沿；仅终点格做解析精修。
             var candidate = isLast
                 ? RefinePoint(ws, in domain, pt, startPos, in goal, in hardConstraints, in combatValue, useLayeredObjective, inActiveStationAnchor, nowSec + relT, cfg, earliestThreatSec, minHorizonEndSec)
@@ -81,6 +98,7 @@ internal static class AnalyticRefiner
             // 若 SIPP 在上一格插入了等待窗口，不得跨等待点做直线拉直，须先落位等待点再从 departT 出发校验。
             if (departT > ws.CorridorArrivalTimes[i - 1] + 0.05f)
             {
+                hasWaited = true;
                 // 仅当等待至 departT 后仍能在剩余时间 (relT - departT) 内以实际移速抵达 candidate 时，才允许把等待点拉回 anchor。
                 var anchorToCandTravelSec = Vector2.Distance(anchor, candidate) / effSpeed;
                 var canWaitAtAnchor = hasLastClear
@@ -141,7 +159,8 @@ internal static class AnalyticRefiner
             }
 
             // 检查是否可通过直线切线跳过中间格，并记录最近可达拐点供拐弯处拉直使用。
-            if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg, requireEndWalkable: !isOutsideRecoveryIntermediate, allowDelayedSnapshotEscape: anchorTime <= 1e-4f, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
+            var allowDelayedHere = anchorTime <= 1e-4f || (hasLosHazard && !hasWaited);
+            if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg, requireEndWalkable: !isOutsideRecoveryIntermediate, allowDelayedSnapshotEscape: allowDelayedHere, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
             {
                 lastClearPt = candidate;
                 lastClearRelT = relT;
@@ -174,7 +193,8 @@ internal static class AnalyticRefiner
                 if (wpCount >= SolverWorkspace.MaxWaypoints)
                     break;
 
-                if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg, requireEndWalkable: !isOutsideRecoveryIntermediate, allowDelayedSnapshotEscape: anchorTime <= 1e-4f, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
+                allowDelayedHere = anchorTime <= 1e-4f || (hasLosHazard && !hasWaited);
+                if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg, requireEndWalkable: !isOutsideRecoveryIntermediate, allowDelayedSnapshotEscape: allowDelayedHere, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
                 {
                     lastClearPt = candidate;
                     lastClearRelT = relT;
@@ -193,7 +213,8 @@ internal static class AnalyticRefiner
             }
 
             // 终点经梯度精修后若被窄缝阻挡，回退至未精修的走廊终点格心，避免精修破坏可行 SIPP 走廊。
-            if (isLast && candidate != pt && IsSegmentClear(ws, in domain, anchor, pt, nowSec + anchorTime, nowSec + relT, cfg, allowDelayedSnapshotEscape: anchorTime <= 1e-4f, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
+            allowDelayedHere = anchorTime <= 1e-4f || (hasLosHazard && !hasWaited);
+            if (isLast && candidate != pt && IsSegmentClear(ws, in domain, anchor, pt, nowSec + anchorTime, nowSec + relT, cfg, allowDelayedSnapshotEscape: allowDelayedHere, allowPreActiveCrossing: allowPreActiveCrossing && anchorTime <= 1e-4f))
             {
                 ws.Waypoints[wpCount] = pt;
                 ws.WaypointArriveTimes[wpCount] = relT;
@@ -575,11 +596,13 @@ internal static class AnalyticRefiner
                         : evalSec;
                     var sdfDelayed = h.SignedDistanceAt(p, delayCheckSec) - cfg.SafetyMarginYalms;
                     // 存在紧迫硬目标（如核心熔毁放完中心黄圈后去八方分散）时，允许步行在尚未进入快照缓冲窗（StartSec - SnapshotCushionSec）
-                    // 前先直线穿过静态未来 AoE 集群，进入缓冲窗后再严格单调远离并在 StartSec 前彻底脱出；无硬目标普通躲圈仍保持全程单调。
-                    var enforceMonotonic = !allowPreActiveCrossing
-                        || slideDurationSec.HasValue
-                        || h.IsMovingOrRotating
-                        || evalSec >= (h.StartSec - cfg.SnapshotCushionSec) - 1e-4f;
+                    // 前先直线穿过静态未来 AoE 集群，进入缓冲窗后再严格单调远离并在 StartSec 前彻底脱出；
+                    // 绕不可通行掩体/圆洞外侧跑向 LoS 阴影时，在快照缓冲窗前同样允许 SDF 短暂非单调（仍须在 StartSec 时彻底安全脱出）。
+                    var enforceMonotonic = !(h.Kind == HazardKind.LineOfSight && evalSec < (h.StartSec - cfg.SnapshotCushionSec) - 1e-4f)
+                        && (!allowPreActiveCrossing
+                            || slideDurationSec.HasValue
+                            || h.IsMovingOrRotating
+                            || evalSec >= (h.StartSec - cfg.SnapshotCushionSec) - 1e-4f);
                     if (s > 0 && enforceMonotonic && (finiteExitAllowedMask & bit) == 0UL && sdfDelayed < prevOccSdf[i] - 0.02f)
                         return false;
                     prevOccSdf[i] = sdfDelayed;

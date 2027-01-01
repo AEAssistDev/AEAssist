@@ -91,6 +91,8 @@ public sealed partial class DutyFlowEngine
         public float SetPosPullNpcLandingLastPauseTickSec = float.NegativeInfinity;
         public float SetPosPullNpcPostLandingStartSec = float.NegativeInfinity;
         public float SetPosPullNpcPostLandingLastPauseTickSec = float.NegativeInfinity;
+        public float SetPosPullNpcWaypointSettleStartSec = float.NegativeInfinity;
+        public float SetPosPullNpcWaypointSettleLastPauseTickSec = float.NegativeInfinity;
         public bool SetPosPullNpcSawBetweenAreas;
         public bool HadCombatOnCurrentNode;
     }
@@ -126,6 +128,8 @@ public sealed partial class DutyFlowEngine
         Shift(ref _node.SetPosPullNpcLandingLastPauseTickSec, delta);
         Shift(ref _node.SetPosPullNpcPostLandingStartSec, delta);
         Shift(ref _node.SetPosPullNpcPostLandingLastPauseTickSec, delta);
+        Shift(ref _node.SetPosPullNpcWaypointSettleStartSec, delta);
+        Shift(ref _node.SetPosPullNpcWaypointSettleLastPauseTickSec, delta);
         Shift(ref _node.ScriptStartSec, delta);
         Shift(ref _node.ScriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);
