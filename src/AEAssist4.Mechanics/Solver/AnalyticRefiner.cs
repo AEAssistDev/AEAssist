@@ -397,6 +397,8 @@ internal static class AnalyticRefiner
             return false;
         var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
         var startWalkable = domain.ContainsWalkable(a, startTimeSec);
+        if (startWalkable && CrossesRectangularHole(domain.Arena, a, b))
+            return false;
         var enteredWalkable = startWalkable;
         var hasBoundedArena = !domain.Arena.IsUnbounded;
         var prevOutsideSigned = hasBoundedArena
@@ -658,6 +660,34 @@ internal static class AnalyticRefiner
         return true;
     }
 
+    internal static bool CrossesRectangularHole(in ArenaBounds arena, Vector2 a, Vector2 b)
+    {
+        if (arena.Kind != ArenaBoundsKind.Composite)
+            return false;
+
+        // 擦过圆角的弦可能落入离散采样间隙，此处按线段到矩形空洞的连续最短距离校验；允许切线贴边。
+        var holes = arena.Holes.AsSpan();
+        var min = Vector2.Min(a, b);
+        var max = Vector2.Max(a, b);
+        for (var i = 1; i < holes.Length; i++)
+        {
+            ref readonly var hole = ref holes[i];
+            if (hole.Kind != ArenaBoundsKind.Rect)
+                continue;
+            if (hole.RotationRadians == 0f)
+            {
+                var gap = Vector2.Max(min - hole.Center, hole.Center - max);
+                if (gap.X - hole.Param1 >= arena.PlayerEdgeInsetYalms || gap.Y - hole.Param2 >= arena.PlayerEdgeInsetYalms)
+                    continue;
+            }
+            var clearance = HazardSegmentGeometry.ComputeRectMinSdf(
+                a, b, hole.Center, hole.RotationRadians, hole.Param2, hole.Param1, hole.Param2);
+            if (clearance < arena.PlayerEdgeInsetYalms - 1e-5f)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>仅校验线段在物理地形、场地边界与动态可行走域上是否直线畅通（不检验危险区 SDF，供紧急逃生点防跨崖校验）。</summary>
     public static bool IsWalkableSegmentClear(
         in WalkableDomain domain,
@@ -671,6 +701,8 @@ internal static class AnalyticRefiner
             return false;
 
         var startWalkable = domain.ContainsWalkable(a, startTimeSec);
+        if (startWalkable && CrossesRectangularHole(domain.Arena, a, b))
+            return false;
         var floorGrid = domain.FloorGrid is { HasData: true } activeFg ? activeFg : null;
         var isEffectiveUnbounded = domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded;
         if (floorGrid is not null && !floorGrid.IsSegmentClearOfTerrain(a, b, isEffectiveUnbounded, allowExitStartBlocked: !startWalkable))
@@ -783,6 +815,7 @@ internal static class AnalyticRefiner
         var floorGrid = domain.FloorGrid is { HasData: true } activeFg ? activeFg : null;
         var isEffectiveUnbounded = domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded;
         var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
+        var crossesHole = CrossesRectangularHole(domain.Arena, a, b);
         var lastGoodT = 0f;
         var lastGoodPt = a;
 
@@ -792,6 +825,7 @@ internal static class AnalyticRefiner
             var p = s == steps ? b : Vector2.Lerp(a, b, t);
             var evalSec = s == steps ? endTimeSec : startTimeSec + ((endTimeSec - startTimeSec) * t);
             var stepOk = domain.ContainsWalkable(p, evalSec)
+                && (!crossesHole || !CrossesRectangularHole(domain.Arena, lastGoodPt, p))
                 && (floorGrid is null || floorGrid.IsSegmentClearOfTerrain(lastGoodPt, p, isEffectiveUnbounded, allowExitStartBlocked: false));
             if (stepOk)
             {
@@ -809,6 +843,7 @@ internal static class AnalyticRefiner
                 var midPt = Vector2.Lerp(a, b, mid);
                 var midSec = startTimeSec + ((endTimeSec - startTimeSec) * mid);
                 var midOk = domain.ContainsWalkable(midPt, midSec)
+                    && (!crossesHole || !CrossesRectangularHole(domain.Arena, lastGoodPt, midPt))
                     && (floorGrid is null || floorGrid.IsSegmentClearOfTerrain(lastGoodPt, midPt, isEffectiveUnbounded, allowExitStartBlocked: false));
                 if (midOk)
                 {
