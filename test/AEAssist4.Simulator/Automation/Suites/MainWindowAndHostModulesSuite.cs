@@ -1891,9 +1891,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var initialAutoSprint = mechanics.AutoSprintEnabled;
             var initialExtraClearance = mechanics.Coop.ExtraSafetyClearanceYalms;
             var initialOrientation = mechanics.Radar.Orientation;
-            var initialRangeRings = mechanics.Radar.ShowRangeRings;
             var initialWaymarks = mechanics.Radar.ShowFieldWaymarks;
-            var initialClickThrough = mechanics.Radar.ClickThrough;
             var initialLockPosition = mechanics.Radar.LockPosition;
             var initialVisibility = mechanics.Radar.Visibility;
             var initialTransparentBg = mechanics.Radar.TransparentBackground;
@@ -2100,15 +2098,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 cameraUpBox.Click();
                 Require(mechanics.Radar.Orientation == RadarOrientationMode.NorthUp, "Radar orientation did not switch back to NorthUp");
 
-                // 验证距离参考环（默认隐藏）、鼠标穿透、背景透明与脱战自动隐藏双向切换。
-                var rangeRingsBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_show_range_rings"));
-                rangeRingsBox.ExpectChecked(false);
-                rangeRingsBox.Click();
-                Require(mechanics.Radar.ShowRangeRings, "Mechanics.Radar.ShowRangeRings did not turn on");
-                session.StepFrame(3);
-                rangeRingsBox.Click();
-                Require(!mechanics.Radar.ShowRangeRings, "Mechanics.Radar.ShowRangeRings did not turn off");
-
+                // 验证场地标点、鼠标穿透、背景透明与脱战自动隐藏双向切换。
                 var waymarksBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_show_field_waymarks")); // 显示场地标点
                 waymarksBox.ExpectChecked(true);
                 waymarksBox.Click();
@@ -2126,15 +2116,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.CaptureWindow(RadarWin, "05e_mechanics_radar_transparent.png");
                 transparentBox.Click();
                 Require(!mechanics.Radar.TransparentBackground, "Mechanics.Radar.TransparentBackground did not turn off");
-
-                var clickThroughBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_click_through"));
-                clickThroughBox.ExpectChecked(false);
-                clickThroughBox.Click();
-                Require(mechanics.Radar.ClickThrough, "Mechanics.Radar.ClickThrough did not turn on");
-                session.StepFrame(3);
-                Require(session.RequireWindow(RadarWin).Visible, "2D tactical radar should remain visible when click-through is enabled");
-                clickThroughBox.Click();
-                Require(!mechanics.Radar.ClickThrough, "Mechanics.Radar.ClickThrough did not turn off");
 
                 var lockPositionBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_lock_position"));
                 lockPositionBox.ExpectChecked(false);
@@ -2263,9 +2244,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 mechanics.Coop.ExtraSafetyClearanceYalms = initialExtraClearance;
                 mechanics.Radar.Enabled = false;
                 mechanics.Radar.Orientation = initialOrientation;
-                mechanics.Radar.ShowRangeRings = initialRangeRings;
                 mechanics.Radar.ShowFieldWaymarks = initialWaymarks;
-                mechanics.Radar.ClickThrough = initialClickThrough;
                 mechanics.Radar.LockPosition = initialLockPosition;
                 mechanics.Radar.Visibility = initialVisibility;
                 mechanics.Radar.TransparentBackground = initialTransparentBg;

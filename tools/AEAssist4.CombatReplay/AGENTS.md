@@ -1,6 +1,6 @@
 # AEAssist4.CombatReplay — 离线机制回放、三引擎对账与四轴基准 CLI
 
-离线回放与机制评测工具工程（`net10.0`，`x64`，输出 `Output/Tools/CombatReplay/`），消费 `AEAssist4.CombatReplay.Core`、`AEAssist4.Mechanics`、`AEAssist4.DutyFlow`、`AEAssist4.Scripting` 与 Pack v2 官方内容包（经 `ContentPackLocator` 解析）。
+离线回放与机制评测工具工程（`net10.0`，`x64`，输出 `Output/Tools/CombatReplay/`），消费 `AEAssist4.CombatReplay.Core`、`AEAssist4.Mechanics`、`AEAssist4.DutyFlow`、`AEAssist4.Scripting`、`AEAssist4.ContentPacks` 与 Pack v2 官方内容包（经 `ContentPackLocator` 解析）。
 
 ## 顶层类型与直属子目录
 

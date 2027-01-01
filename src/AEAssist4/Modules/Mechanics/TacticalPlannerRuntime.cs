@@ -694,19 +694,8 @@ public sealed class TacticalPlannerRuntime : IDisposable
         for (var i = 0; i < entities.Length && ec < RadarRenderSnapshot.MaxEntities; i++)
         {
             ref readonly var e = ref entities[i];
-            if (e.ObjectId == frame.Player.ObjectId || e.PositionYalms is not { } ep)
-                continue;
-
-            if (e.Category == CombatEntityCategory.Hostile || e.Category == CombatEntityCategory.Friendly)
-            {
-                snap.Entities[ec++] = new RadarEntityItem(
-                    new Vector2(ep.X, ep.Z),
-                    e.FacingRadians ?? 0f,
-                    e.HitboxRadiusYalms ?? 1.0f,
-                    e.IsBoss == true,
-                    false,
-                    e.Category == CombatEntityCategory.Friendly);
-            }
+            if (TryBuildRadarEntity(in e, frame.Player.ObjectId, out var radarEntity))
+                snap.Entities[ec++] = radarEntity;
         }
 
         snap.EntityCount = ec;
@@ -724,6 +713,43 @@ public sealed class TacticalPlannerRuntime : IDisposable
         }
         _readRadarIndex = writeIdx;
         _hasRadarSnapshot = true;
+    }
+
+    /// <summary>过滤并映射单个非自身实体为雷达标记（仅保留存活的小队成员与可选中敌对首领）。</summary>
+    internal static bool TryBuildRadarEntity(in EntitySnapshot entity, ulong selfObjectId, out RadarEntityItem item)
+    {
+        if (entity.ObjectId == selfObjectId || entity.PositionYalms is not { } ep || entity.IsDead == true)
+        {
+            item = default;
+            return false;
+        }
+
+        if (entity.Category == CombatEntityCategory.PartyMember)
+        {
+            item = new RadarEntityItem(
+                new Vector2(ep.X, ep.Z),
+                entity.FacingRadians ?? 0f,
+                entity.HitboxRadiusYalms ?? 1.0f,
+                IsBoss: false,
+                IsSelf: false,
+                IsParty: true);
+            return true;
+        }
+
+        if (entity.Category == CombatEntityCategory.Hostile && entity.IsBoss == true && entity.IsTargetable == true)
+        {
+            item = new RadarEntityItem(
+                new Vector2(ep.X, ep.Z),
+                entity.FacingRadians ?? 0f,
+                entity.HitboxRadiusYalms ?? 1.0f,
+                IsBoss: true,
+                IsSelf: false,
+                IsParty: false);
+            return true;
+        }
+
+        item = default;
+        return false;
     }
 
     /// <summary>生成按剩余结算时间升序排列的击退/吸引引导项集合（零堆分配）。</summary>

@@ -84,7 +84,8 @@ public sealed partial class DutyFlowEngine
             _node.BossGoneSinceSec = float.NegativeInfinity;
             _node.EngageWaitStartSec = float.NegativeInfinity;
 
-            if (inArena)
+            var bossBattleStarted = _node.BossEngaged || bossInCombat || ctx.EncounterInBossBattle;
+            if (inArena || !bossBattleStarted)
                 return HoldForCombat(in ctx);
 
             ApplyCombatState(active: true, suspendAutoTarget: false);
@@ -114,10 +115,16 @@ public sealed partial class DutyFlowEngine
 
                 AbortActiveSetPosPullNpcIfNeeded();
                 _node.NpcTankWaitStartSec = float.NegativeInfinity;
-                if (inArena || (isUnboundedArena && _node.ArrivedAtStaging))
+                var bossBattleStarted = _node.BossEngaged || bossInCombat || ctx.EncounterInBossBattle;
+                var arrivedForBoss = inArena || (isUnboundedArena && _node.ArrivedAtStaging);
+                if (arrivedForBoss || !bossBattleStarted)
                 {
-                    _node.ArrivedAtNode = true;
-                    _lastReachedAnchorPos = ctx.PlayerPosition;
+                    if (arrivedForBoss)
+                    {
+                        _node.ArrivedAtNode = true;
+                        _lastReachedAnchorPos = ctx.PlayerPosition;
+                    }
+
                     return HoldForCombat(in ctx);
                 }
 

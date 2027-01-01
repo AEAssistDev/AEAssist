@@ -9,7 +9,8 @@ namespace AEAssist4.ContentPacks;
 public sealed record ContentPackRoots(string BundleRoot)
 {
     /// <summary>允许出现在包条目中的根别名集合（仅 bundle）。</summary>
-    public static IReadOnlyList<string> AllowedAliases { get; } = ["bundle"];
+    public const string BundleRootAlias = "bundle";
+    public static IReadOnlyList<string> AllowedAliases { get; } = [BundleRootAlias];
 
     /// <summary>包内索引树物理目录（<c>&lt;BundleRoot&gt;/index</c>）。</summary>
     public string IndexRoot => Path.Combine(BundleRoot, "index");
@@ -31,12 +32,12 @@ public sealed record ContentPackRoots(string BundleRoot)
     }
 
     /// <summary>判断根别名是否在允许集合内（仅 <c>bundle</c>，大小写敏感）。</summary>
-    public static bool IsAllowedAlias(string? alias) => alias == "bundle";
+    public static bool IsAllowedAlias(string? alias) => alias == BundleRootAlias;
 
     /// <summary>按受限根别名取得根目录（仅 <c>bundle</c> 命中；旧 duties/timeline 别名不再接受）。</summary>
     public bool TryGetRoot(string? alias, out string rootDirectory)
     {
-        if (alias == "bundle" && !string.IsNullOrWhiteSpace(BundleRoot))
+        if (alias == BundleRootAlias && !string.IsNullOrWhiteSpace(BundleRoot))
         {
             rootDirectory = BundleRoot;
             return true;
