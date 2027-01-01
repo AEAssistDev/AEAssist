@@ -120,6 +120,10 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     private string? _previewLoadedUserDir;
     private long _previewLoadedRepoRevision = -1;
     private long _previewLoadedPackGeneration = -1;
+    private bool _hasSetPosPullCeilingCache;
+    private uint _setPosPullCeilingCacheTerritoryId;
+    private Vector3 _setPosPullCeilingCacheTarget;
+    private float? _setPosPullCeilingCacheY;
 
     /// <summary>构造副本流程宿主服务。</summary>
     public DutyFlowService(
@@ -1878,13 +1882,17 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         var playerRole = useCached ? world.PlayerRole : ResolveLivePlayerRole(livePlayer);
 
         var macroFeedback = ReadMacroFeedback();
+        var inCombat = useCached ? world.InCombat : _auras.IsInCombat();
+        var enableSetPosPullNpc = _configuration.DutyFlow.MovementMode == DutyFlowMovementMode.SetPos
+            && _configuration.DutyFlow.SetPosPullNpc
+            && inDuty;
 
         return new DutyFlowContext
         {
             NowSec = nowSec,
             TerritoryId = territoryId,
             InDuty = inDuty,
-            InCombat = useCached ? world.InCombat : _auras.IsInCombat(),
+            InCombat = inCombat,
             IsDead = useCached ? world.IsDead : (livePlayer?.IsDead == true),
             IsBetweenAreas = _auras.IsBetweenAreas(),
             SawBetweenAreas = _sawBetweenAreasSinceLastTick || _auras.IsBetweenAreas(),
@@ -1905,12 +1913,40 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             MacroNavConsecutiveFailures = macroFeedback.ConsecutiveFailures,
             WasMacroMovingLastFrame = macroFeedback.WasMovingLastFrame,
             WasMacroTeleportedLastFrame = macroFeedback.WasTeleportedLastFrame || _sawMacroTeleportSinceLastTick,
-            EnableSetPosPullNpc = _configuration.DutyFlow.MovementMode == DutyFlowMovementMode.SetPos
-                && _configuration.DutyFlow.SetPosPullNpc
-                && inDuty,
+            EnableSetPosPullNpc = enableSetPosPullNpc,
+            SetPosPullNpcCeilingY = ProbeSetPosPullNpcCeilingY(territoryId, enableSetPosPullNpc, inCombat),
             PartyActors = includeActors ? _world.Party : ReadOnlyMemory<DutyFlowActor>.Empty,
             NearbyActors = includeActors ? _nearbyBuffer.AsMemory(0, CollectNearbyActors()) : ReadOnlyMemory<DutyFlowActor>.Empty
         };
+    }
+
+    private float? ProbeSetPosPullNpcCeilingY(uint territoryId, bool enableSetPosPullNpc, bool inCombat)
+    {
+        if (!enableSetPosPullNpc
+            || inCombat
+            || _flowEngine.IsSetPosPullNpcBypassedByDocument
+            || _editorCollision is not { IsAvailable: true }
+            || !_flowEngine.TryGetCurrentSetPosPullTarget(out var target))
+        {
+            return null;
+        }
+
+        if (_hasSetPosPullCeilingCache
+            && _setPosPullCeilingCacheTerritoryId == territoryId
+            && Vector3.DistanceSquared(_setPosPullCeilingCacheTarget, target) <= 0.25f)
+        {
+            return _setPosPullCeilingCacheY;
+        }
+
+        var origin = new Vector3(target.X, target.Y + 1.5f, target.Z);
+        float? ceilingY = _editorCollision.TryRaycast(origin, Vector3.UnitY, 65f, out var hit)
+            ? hit.Point.Y
+            : null;
+        _hasSetPosPullCeilingCache = true;
+        _setPosPullCeilingCacheTerritoryId = territoryId;
+        _setPosPullCeilingCacheTarget = target;
+        _setPosPullCeilingCacheY = ceilingY;
+        return ceilingY;
     }
 
     private (MacroNavigationBlockKind BlockKind, bool IsArrivedShort, int ConsecutiveFailures, bool WasMovingLastFrame, bool WasTeleportedLastFrame) ReadMacroFeedback()
