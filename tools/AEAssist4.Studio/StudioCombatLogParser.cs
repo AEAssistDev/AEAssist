@@ -68,6 +68,10 @@ public static partial class StudioCombatLogParser
         var pendingFrameNum = 0L;
         string? pendingFramePhase = null;
 
+        bool CanShowCast(long actor) =>
+            !actorMeta.TryGetValue(actor, out var meta)
+            || ReplayInputLoader.TryParseEntityKind(meta.Kind) is ReplayEntityKind.Boss or ReplayEntityKind.Helper;
+
         void FlushPendingFrame()
         {
             if (!pendingFrameDirty)
@@ -210,14 +214,16 @@ public static partial class StudioCombatLogParser
                     case "enc.target_seen":
                         if (hasD)
                         {
-                            var actorId = GetInt64(d, "actorId", GetInt64(d, "objectId", 0L));
+                            var actorId = ReplayInputLoader.GetActorId(d, "actorId", ReplayInputLoader.GetActorId(d, "objectId", 0L));
                             if (actorId == 0L)
                                 actorId = nextSyntheticActorId--;
                             var kind = GetString(d, "entityKind") ?? "Boss";
-                            var pos = GetString(d, "partyPos");
+                            var pos = GetString(d, "partyPos") ?? GetString(d, "partyPosition");
                             var name = GetString(d, "name") ?? $"Entity_{actorId}";
                             actorMeta[actorId] = new ActorMeta(actorId, kind, pos, name);
 
+                            var isSelf = string.Equals(kind, "Player", StringComparison.OrdinalIgnoreCase)
+                                && IsSelfPlayerMatch(actorId, pos, partyPosition, ref selfActorId);
                             var ax = GetNullableFloat(d, "x");
                             var az = GetNullableFloat(d, "z");
                             if (ax.HasValue && az.HasValue)
@@ -226,8 +232,7 @@ public static partial class StudioCombatLogParser
                                 var pose = new ReplayActorFramePose(actorId, kind, pos, ax.Value, az.Value, facing, true);
                                 currentActors[actorId] = pose;
 
-                                if (string.Equals(kind, "Player", StringComparison.OrdinalIgnoreCase)
-                                    && IsSelfPlayerMatch(actorId, pos, partyPosition, ref selfActorId))
+                                if (isSelf)
                                 {
                                     playerX = ax.Value;
                                     playerZ = az.Value;
@@ -267,24 +272,29 @@ public static partial class StudioCombatLogParser
                             {
                                 if (item.ValueKind != JsonValueKind.Object)
                                     continue;
-                                var aId = GetInt64(item, "id", 0L);
+                                var aId = ReplayInputLoader.GetActorId(item, "id", 0L);
                                 if (aId == 0L)
                                     continue;
+
+                                actorMeta.TryGetValue(aId, out var meta);
+                                var pos = GetString(item, "pos") ?? meta?.PartyPosition;
+                                var recordedKind = GetString(item, "kind") ?? meta?.Kind;
+                                var kind = recordedKind ?? "Player";
+                                var isSelf = string.Equals(kind, "Player", StringComparison.OrdinalIgnoreCase)
+                                    && IsSelfPlayerMatch(aId, pos, partyPosition, ref selfActorId);
+                                if ((recordedKind is not null || pos is not null) && (meta is null || meta.Kind != kind || meta.PartyPosition != pos))
+                                    actorMeta[aId] = new ActorMeta(aId, kind, pos, meta?.Name ?? $"Entity_{aId}");
 
                                 var ax = GetNullableFloat(item, "x");
                                 var az = GetNullableFloat(item, "z");
                                 if (!ax.HasValue || !az.HasValue)
                                     continue;
 
-                                actorMeta.TryGetValue(aId, out var meta);
-                                var kind = GetString(item, "kind") ?? meta?.Kind ?? "Player";
-                                var pos = GetString(item, "pos") ?? meta?.PartyPosition;
                                 var facing = GetFloat(item, "f", GetFloat(item, "facing", 0f));
                                 var alive = GetBool(item, "alive", GetInt64(item, "hp", 1L) > 0);
 
                                 currentActors[aId] = new ReplayActorFramePose(aId, kind, pos, ax.Value, az.Value, facing, alive);
-                                if (string.Equals(kind, "Player", StringComparison.OrdinalIgnoreCase)
-                                    && IsSelfPlayerMatch(aId, pos, partyPosition, ref selfActorId))
+                                if (isSelf)
                                 {
                                     playerX = ax.Value;
                                     playerZ = az.Value;
@@ -298,15 +308,16 @@ public static partial class StudioCombatLogParser
                     case "enc.event" when hasD:
                         var eventKind = GetString(d, "kind");
                         var castActionId = GetUInt32(d, "actionId", 0u);
-                        var casterId = GetInt64(d, "actorId", 0L);
-                        if (eventKind is "CastFinished" or "CastCancelled" or "ActionEffect")
+                        var casterId = ReadCasterId(d);
+                        if (eventKind is "CastStarted" or "CastFinished" or "CastCancelled" or "ActionEffect")
                         {
                             emitFrame = activeCasts.RemoveAll(c => c.SourceActorId == casterId && c.ActionId == castActionId) != 0;
-                        }
-                        else if (eventKind == "CastStarted" && ReplayInputLoader.ReadCastGeometry(d, casterId, castActionId, atMs) is { } hazard)
-                        {
-                            activeCasts.Add(hazard);
-                            emitFrame = true;
+                            if (eventKind == "CastStarted" && CanShowCast(casterId)
+                                && ReplayInputLoader.ReadCastGeometry(d, casterId, castActionId, atMs) is { } hazard)
+                            {
+                                activeCasts.Add(hazard);
+                                emitFrame = true;
+                            }
                         }
                         break;
 
@@ -314,12 +325,14 @@ public static partial class StudioCombatLogParser
                         if (hasD)
                         {
                             var actionId = GetUInt32(d, "actionId", 0u);
+                            var srcId = ReadCasterId(d);
+                            if (!CanShowCast(srcId))
+                                break;
                             var dur = Math.Clamp(GetInt64(d, "durationMs", 3000L), 500L, 120_000L);
                             var cx = GetNullableFloat(d, "x");
                             var cz = GetNullableFloat(d, "z");
                             if (!cx.HasValue || !cz.HasValue)
                             {
-                                var srcId = GetInt64(d, "sourceActorId", 0L);
                                 if (srcId != 0L && currentActors.TryGetValue(srcId, out var srcPose))
                                 {
                                     cx ??= srcPose.X;
@@ -339,7 +352,7 @@ public static partial class StudioCombatLogParser
                                     radius,
                                     GetFloat(d, "param2", 0f),
                                     GetFloat(d, "facing", 0f),
-                                    atMs + dur, GetInt64(d, "sourceActorId", 0L)));
+                                    atMs + dur, srcId));
                                 emitFrame = true;
                             }
                         }
@@ -578,6 +591,9 @@ public static partial class StudioCombatLogParser
             selfActorId = actorId;
         return selfActorId.Value == actorId;
     }
+
+    private static long ReadCasterId(JsonElement data) =>
+        ReplayInputLoader.GetActorId(data, data.TryGetProperty("actorId", out _) ? "actorId" : "sourceActorId", 0L);
 
     private static string? GetString(JsonElement obj, string name)
     {

@@ -71,9 +71,36 @@ public sealed partial class CombatReplayAndStudioTests
     }
 
     [Fact]
-    public void FixtureRestoresOnlyActiveLinksStatusesAndCastsAndReportsOnlyLocalInterruptions()
+    public void FixturePreservesLostRecordsWithoutExposingTheirDetailsOrReportingFalseGaps()
     {
-        const string log = """
+        const string drop = """
+            {"t":3000,"ev":"log.dropped","d":{"dropped":3,"reason":"private-reason"}}
+            """;
+        var log = ReviewSource.Replace("{\"seq\":9,", drop + "\n{\"seq\":9,", StringComparison.Ordinal);
+        Assert.DoesNotContain(StudioCombatLogParser.ParseJsonl(log).Review, row => row.Kind == "gcd-gap");
+        var slice = ExportReviewSlice(log, 500, 7000);
+        Assert.DoesNotContain(StudioCombatLogParser.ParseJsonl(slice).Review, row => row.Kind == "gcd-gap");
+        var row = Assert.Single(slice.Split('\n'), line => line.Contains("log.dropped", StringComparison.Ordinal));
+        using var record = JsonDocument.Parse(row);
+        Assert.Equal(2500L, record.RootElement.GetProperty("t").GetInt64());
+        Assert.Equal("combat", record.RootElement.GetProperty("cat").GetString());
+        Assert.Equal(3, record.RootElement.GetProperty("d").GetProperty("dropped").GetInt32());
+        Assert.DoesNotContain("private-", slice);
+    }
+
+    private static string ExportReviewSlice(string log, long from, long to)
+    {
+        using var zip = new ZipArchive(new MemoryStream(CombatLogFixture.CreateArchive(log, from, to)));
+        using var input = new StreamReader(zip.GetEntry("slice.jsonl")!.Open());
+        return input.ReadToEnd();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FixtureRestoresOnlyActiveLinksStatusesAndCastsAndReportsOnlyLocalInterruptions(bool withLocation)
+    {
+        var log = """
             {"t":0,"ev":"combat.start","d":{"schemaVersion":1,"partyPosition":"D1","jobId":"Dragoon"}}
             {"t":0,"ev":"enc.target_seen","d":{"actorId":11,"entityKind":"Player","partyPos":"D1","x":1,"z":1}}
             {"t":0,"ev":"enc.target_seen","d":{"actorId":12,"entityKind":"Player","partyPos":"D2","x":1,"z":1}}
@@ -98,6 +125,8 @@ public sealed partial class CombatReplayAndStudioTests
             {"t":4600,"phase":"private-fourth","pt":600,"ev":"log.dropped","d":{}}
             {"t":5000,"ev":"combat.end","d":{"durationMs":5000}}
             """;
+        if (!withLocation)
+            log = log.Replace(",\"x\":1,\"z\":1", string.Empty, StringComparison.Ordinal);
         var review = Assert.Single(StudioCombatLogParser.ParseJsonl(log).Review);
         Assert.Equal(5u, review.ActionId);
         using var zip = new ZipArchive(new MemoryStream(CombatLogFixture.CreateArchive(log, 2000, 4800)));

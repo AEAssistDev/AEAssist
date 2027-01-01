@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
+using AEAssist4.Framework.Services;
 
 namespace AEAssist4.Studio;
 
@@ -87,7 +88,11 @@ internal sealed class StudioTimelineTools
         if (!File.Exists(path))
             throw new InvalidOperationException($"No validation report was produced. {output}");
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, token).ConfigureAwait(false));
-        var report = doc.RootElement;
+        return ReadValidationReport(doc.RootElement, code);
+    }
+
+    internal static JsonElement ReadValidationReport(JsonElement report, int code)
+    {
         var levels = report.GetProperty("levels");
         var complete = levels.EnumerateArray().Select(l => l.GetProperty("level").GetString()).Order()
             .SequenceEqual(["L1", "L2", "L3", "L4", "L5"]);
@@ -96,7 +101,8 @@ internal sealed class StudioTimelineTools
         return JsonSerializer.SerializeToElement(new
         {
             passed, complete, levels, summary = report.GetProperty("summary"),
-            findings = report.GetProperty("findings"), metrics = report.GetProperty("metrics"),
+            findings = report.GetProperty("findings"),
+            metrics = report.TryGetProperty("metrics", out var metrics) ? (JsonElement?)metrics : null,
         });
     }
 
@@ -104,13 +110,14 @@ internal sealed class StudioTimelineTools
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));
-        var start = new ProcessStartInfo("dotnet")
-        {
-            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-        };
-        start.ArgumentList.Add(_validator!);
+        var command = DotnetHostResolver.ResolveLaunchCommand(_validator!);
+        var start = DotnetHostResolver.CreateProcessStartInfo(command, root);
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.StandardOutputEncoding = Encoding.UTF8;
+        start.StandardErrorEncoding = Encoding.UTF8;
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new InvalidOperationException("Failed to start Timeline.Validator.");

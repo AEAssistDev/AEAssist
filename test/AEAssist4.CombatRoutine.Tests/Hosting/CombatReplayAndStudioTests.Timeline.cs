@@ -263,17 +263,39 @@ public sealed partial class CombatReplayAndStudioTests
     public void RecordedDamagePrefersHitMaximumThenActorMaximumThenObservedPeak(
         int hitMax, int actorMax, string severity, string evidence)
     {
-        var tape = ReplayInputLoader.LoadFromCombatLogJsonl($$$"""
+        var log = $$$"""
             {"t":0,"ev":"combat.start","d":{"territoryId":733,"durationMs":5000}}
             {"t":0,"ev":"enc.target_seen","d":{"actorId":7,"entityKind":"Boss","dataId":8159,"x":0,"z":0}}
             {"t":0,"ev":"enc.target_seen","d":{"actorId":1,"entityKind":"Player","jobId":"Warrior","partyPos":"MT","x":7,"z":2}}
             {"t":1000,"ev":"frame.actors","d":{"actors":[{"id":1,"kind":"player","x":7,"z":2,"maxHp":{{{actorMax}}},"hp":32000}]}}
             {"t":1200,"ev":"enc.event","d":{"actorId":7,"kind":"ActionEffect","actionId":709,"targetId":1,"targetMaxHp":{{{hitMax}}},"amount":30000}}
             {"t":5000,"ev":"combat.end","d":{"durationMs":5000}}
-            """);
+            """;
+        var tape = ReplayInputLoader.LoadFromCombatLogJsonl(log);
         var hit = Assert.Single(StudioTimelineAnalyzer.Analyze(tape).Events);
         Assert.Equal(30000L, hit.PeakDamage);
         Assert.Equal(severity, hit.Severity);
         Assert.Equal(evidence, hit.Evidence);
+        var alias = log.Replace("targetMaxHp", "targetMaxHitPoints", StringComparison.Ordinal);
+        var slice = ExportReviewSlice(alias, 0, 5000);
+        var fromSlice = Assert.Single(StudioTimelineAnalyzer.Analyze(ReplayInputLoader.LoadFromCombatLogJsonl(slice)).Events);
+        Assert.Equal((severity, evidence), (fromSlice.Severity, fromSlice.Evidence));
+    }
+
+    [Fact]
+    public void FailedEarlyValidationPreservesFindingsWithoutMetrics()
+    {
+        using var report = JsonDocument.Parse("""
+            {
+                "passed": false, "summary": "L1 failed", "levels": [{"level":"L1","passed":false}],
+                "findings": [{"level":"L1","message":"Invalid phase"}]
+            }
+            """);
+        var validation = StudioTimelineTools.ReadValidationReport(report.RootElement, 1);
+        Assert.False(validation.GetProperty("passed").GetBoolean());
+        Assert.False(validation.GetProperty("complete").GetBoolean());
+        Assert.Equal("L1 failed", validation.GetProperty("summary").GetString());
+        Assert.Equal("Invalid phase", validation.GetProperty("findings")[0].GetProperty("message").GetString());
+        Assert.Equal(JsonValueKind.Null, validation.GetProperty("metrics").ValueKind);
     }
 }

@@ -101,7 +101,7 @@ public static class CombatLogFixture
             if (time > toMs || name is not ("enc.target_seen" or "enc.event" or "enc.hit_rule" or "enc.weather"
                 or "frame.actors" or "trust.move.plan" or "trust.guard.fallback" or "trust.slot.assign"
                 or "trust.slot.rebind" or "trust.hit.unplanned" or "sched.cast.cancel" or "cast_interrupted"
-                or "sched.submit.ok" or "sched.no_decision" or "combat.heartbeat" or "combat.toggle"))
+                or "sched.submit.ok" or "sched.no_decision" or "combat.heartbeat" or "combat.toggle" or "log.dropped"))
                 return;
 
             var row = new Row(time, name, Keep(data), _selfActorId);
@@ -137,7 +137,7 @@ public static class CombatLogFixture
         {
             if (id == 0 || (actor.GetValueOrDefault("entityKind") ?? actor.GetValueOrDefault("kind")) is not "Player")
                 return;
-            var position = actor.GetValueOrDefault("partyPos") ?? actor.GetValueOrDefault("pos");
+            var position = actor.GetValueOrDefault("partyPos") ?? actor.GetValueOrDefault("partyPosition") ?? actor.GetValueOrDefault("pos");
             if (_header.TryGetValue("partyPosition", out var self) ? Equals(position, self) : _selfActorId is null)
                 _selfActorId = id;
         }
@@ -215,7 +215,12 @@ public static class CombatLogFixture
             var sequence = 0;
             void Write(long time, string name, Dictionary<string, object> fields)
             {
-                var category = name == "cast_interrupted" ? "sched" : name[..name.IndexOf('.')];
+                var category = name switch
+                {
+                    "cast_interrupted" => "sched",
+                    "log.dropped" => "combat",
+                    _ => name[..name.IndexOf('.')],
+                };
                 var seq = ++sequence;
                 result.Append(fields.TryGetValue("toPhase", out var label)
                     ? JsonSerializer.Serialize(new { seq, t = time, lvl = "inf", cat = category, ev = name, phase = label, pt = 0, d = fields })
@@ -320,6 +325,7 @@ public static class CombatLogFixture
             or "actorX" or "actorY" or "actorZ" or "actorRot" or "castX" or "castY" or "castZ" or "castRot"
             or "effectX" or "effectY" or "effectZ" or "targetX" or "targetY" or "targetZ" or "targetRot"
             or "maxHp" or "hp" or "sourceHp" or "sourceMaxHp" or "targetHp" or "targetMaxHp" or "damage"
+            or "sourceHitPoints" or "sourceMaxHitPoints" or "targetHitPoints" or "targetMaxHitPoints" or "dropped"
             or "rf" or "renderFlags" or "index" or "state" or "mapEffectIndex" or "mapEffectState"
             or "outerRadius" or "innerRadiusOrHalfWidth" or "centerX" or "centerZ" or "gcdDurMs"
             or "slot" or "oldSlot" or "newSlot" or "dist" or "hazards" or "elapsedMs" or "budgetMs" or "urgency"
@@ -330,8 +336,7 @@ public static class CombatLogFixture
             "jobId" when ReplayInputLoader.ParseJobId(raw) is { } job && job != default && Enum.IsDefined(job) => job.ToString(),
             "partyPosition" or "partyPos" or "pos" when ReplayInputLoader.ParsePartyPosition(raw) is { } position
                 && position != PartyPosition.None && Enum.IsDefined(position) => position.ToString(),
-            "kind" or "entityKind" when raw is "mechanic" or "battlenpc" or "npc" => "helper",
-            "kind" or "entityKind" when Enum.TryParse<ReplayEntityKind>(raw, true, out var entity) && Enum.IsDefined(entity) => entity.ToString(),
+            "kind" or "entityKind" when ReplayInputLoader.TryParseEntityKind(raw) is { } entity => entity.ToString(),
             "kind" when Enum.TryParse<ReplayTimelineEventKind>(raw, true, out var kind) && Enum.IsDefined(kind) => kind.ToString(),
             "kind" when Enum.TryParse<SolveTier>(raw, true, out var tier) && Enum.IsDefined(tier) => tier.ToString(),
             "kind" when Enum.TryParse<ReplayHitRuleKind>(raw, true, out var rule) && Enum.IsDefined(rule) => rule.ToString(),

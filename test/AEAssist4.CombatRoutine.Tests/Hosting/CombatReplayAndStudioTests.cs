@@ -526,10 +526,12 @@ public sealed partial class CombatReplayAndStudioTests
         }
     }
 
-    [Fact]
-    public void LogPreviewRetainsOverlappingActorsAndClosesOnlyTheMatchingCast()
+    [Theory]
+    [InlineData("actorId")]
+    [InlineData("sourceActorId")]
+    public void LogPreviewRetainsOverlappingActorsAndClosesOnlyTheMatchingCast(string field)
     {
-        const string source = """
+        var source = """
             {"t":0,"ev":"combat.start","d":{"partyPosition":"MT"}}
             {"t":0,"ev":"frame.actors","d":{"actors":[{"id":2,"kind":"Player","pos":"H1","x":5,"z":4,"f":2},{"id":1,"kind":"Player","pos":"MT","x":5,"z":4,"f":1},{"id":3,"kind":"Boss","x":5,"z":4,"f":3}]}}
             {"t":100,"ev":"enc.event","d":{"kind":"CastStarted","actorId":3,"actionId":707,"castType":2,"effectRange":8,"actorX":5,"actorZ":4,"castTotalMs":4000}}
@@ -537,6 +539,7 @@ public sealed partial class CombatReplayAndStudioTests
             {"t":500,"ev":"enc.event","d":{"kind":"ActionEffect","actorId":3,"actionId":707}}
             {"t":700,"ev":"combat.end","d":{"durationMs":700}}
             """;
+        source = source.Replace("actorId", field, StringComparison.Ordinal);
         var frames = StudioCombatLogParser.ParseJsonl(source).Frames;
         Assert.Single(frames.Last(f => f.AtMs < 500).Hazards);
         Assert.Empty(frames.Last(f => f.AtMs <= 700).Hazards);
@@ -545,6 +548,28 @@ public sealed partial class CombatReplayAndStudioTests
         Assert.Equal(1f, frames[0].ClientFacingRad);
         var trace = StudioReplayTape.Build(ReplayInputLoader.LoadFromCombatLogJsonl(source), "MT");
         Assert.Equal(500, Assert.Single(trace.CastTrack).EndMs);
+    }
+
+    [Theory]
+    [InlineData("Boss")]
+    [InlineData("BattleNpc")]
+    [InlineData("mechanic")]
+    public void RepeatedCastsReplaceGeometryAndPlayerCastsAreIgnored(string casterKind)
+    {
+        const string source = """
+            {"t":0,"ev":"combat.start","d":{"partyPosition":"MT"}}
+            {"t":0,"ev":"frame.actors","d":{"actors":[{"id":1,"kind":"Player","pos":"MT","x":5,"z":4},{"id":3,"kind":"Boss","x":5,"z":4}]}}
+            {"t":100,"ev":"enc.event","d":{"kind":"CastStarted","actorId":3,"actionId":707,"castType":2,"effectRange":8,"actorX":5,"actorZ":4,"castTotalMs":4000}}
+            {"t":150,"ev":"enc.event","d":{"kind":"CastStarted","actorId":3,"actionId":707,"castType":2,"effectRange":8,"actorX":9,"actorZ":4,"castTotalMs":4000}}
+            {"t":200,"ev":"enc.event","d":{"kind":"CastStarted","actorId":1,"actionId":708,"castType":2,"effectRange":8,"actorX":2,"actorZ":4,"castTotalMs":4000}}
+            {"t":500,"ev":"enc.event","d":{"kind":"CastCancelled","actorId":3,"actionId":707}}
+            {"t":700,"ev":"combat.end","d":{"durationMs":700}}
+            """;
+        var frames = StudioCombatLogParser.ParseJsonl(source.Replace("Boss", casterKind, StringComparison.Ordinal)).Frames;
+        var active = Assert.Single(frames.Last(f => f.AtMs < 500).Hazards);
+        Assert.Equal(707u, active.Id);
+        Assert.Equal(9f, active.X);
+        Assert.Empty(frames[^1].Hazards);
     }
 
     [Fact]

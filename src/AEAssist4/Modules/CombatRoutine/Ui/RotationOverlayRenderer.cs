@@ -52,6 +52,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly RotationManager? _rotationManager;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly DutyFlowStudioLauncher? _studioLauncher;
+    private readonly ILocalization? _localization;
     private bool _recordedCombat;
     private bool _lastFightAvailable;
     private bool _launchReplay;
@@ -123,6 +124,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
         _studioLauncher = studioLauncher;
+        _localization = localization;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _hostWindows = hostWindows;
@@ -340,7 +342,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var result = _studioLauncher.Launch(
             _pathLayout.PacksDirectory, _pathLayout.BundledPacksDirectory,
             _pathLayout.LogDirectory, _pathLayout.BundledAcrRootDirectory ?? _pathLayout.AcrRootDirectory,
-            _configuration?.UiLanguage, null, _pathLayout.AcrRootDirectory, openLatestReplay: true);
+            _localization?.CurrentLanguage ?? _configuration?.UiLanguage, null, _pathLayout.AcrRootDirectory, openLatestReplay: true);
         _replayLaunchFailed = !result.Succeeded;
     }
 

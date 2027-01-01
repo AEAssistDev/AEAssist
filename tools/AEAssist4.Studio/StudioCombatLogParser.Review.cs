@@ -62,7 +62,7 @@ public static partial class StudioCombatLogParser
                 case "sched.cast.cancel":
                     var action = GetUInt32(data, "actionId", 0u);
                     if (_interruptions.TryRecord(name, time, action, GetString(data, "kind"),
-                        GetInt64(data, "actorId", GetInt64(data, "sourceActorId", 0L)), selfActorId))
+                        ReadCasterId(data), selfActorId))
                         Add(time, "interruption", action, GetString(data, "cause") ?? GetString(data, "reason"));
                     break;
                 case "trust.hit.unplanned":

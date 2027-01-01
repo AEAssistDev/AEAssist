@@ -116,7 +116,14 @@ public sealed partial class StudioServer
             }
             finally
             {
+            try
+            {
                 temp.Delete(recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not clean up the timeline workspace ({0}).", ex.GetType().Name);
+            }
             }
             await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, response).ConfigureAwait(false);
         }
