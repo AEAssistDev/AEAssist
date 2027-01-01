@@ -559,14 +559,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d08strayboroughdeadwalk/scripts",
-      "sha256": "e7ac21b9484a587124fc7f2d35db64548ab57357d8e2a13c9075a1a296e8ac3d",
+      "sha256": "d124ddc6579a8f3c83c673787bc0d1f198c6b35f2356d43b98900f15573d01f6",
       "sourceId": "_official",
       "territoryId": 1204,
       "scriptDirectory": "duties/d08strayboroughdeadwalk/scripts",
       "files": [
         {
           "path": "duties/d08strayboroughdeadwalk/scripts/D08strayboroughdeadwalkEncounterScript.cs",
-          "sha256": "93e0a62470893a21840ba2a7cdc07cfa8ebfc4d8224b605e017ef345f009303a"
+          "sha256": "13e29a6ce3bfb1b7a9de5fe2910e7712885cfbc6b3de860f63825fe6c40e0068"
         }
       ]
     },
@@ -576,11 +576,11 @@
       "variant": "ecs-d08strayboroughdeadwalk",
       "root": "bundle",
       "path": "duties/d08strayboroughdeadwalk/timeline/forecast.json",
-      "sha256": "42bc7e62395b294e701bde789030809ebef06e65a0162201f87d162cea768fa8",
+      "sha256": "524b6b4ad7ca08c67e5266eb95f774a0cb0a410f840e8ab1d27ec7cebf2bff29",
       "sourceId": "_official",
       "territoryId": 1204,
       "encounterId": "ecs-d08strayboroughdeadwalk",
-      "encounterHash": "e7ac21b9484a5871"
+      "encounterHash": "d124ddc6579a8f3c"
     },
     {
       "dutyKey": "d09yuweyawata_field_station",

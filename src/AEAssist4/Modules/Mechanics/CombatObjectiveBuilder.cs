@@ -435,6 +435,7 @@ public sealed partial class CombatObjectiveBuilder
         _lastManualOverrideMs = long.MinValue;
         _meleeApproachTuckLatched = false;
         _meleeApproachTuckTargetId = 0UL;
+        ClearKnockbackHoldState();
     }
 
     /// <summary>在跳帧或不可执行帧快速清空瞬态计数与目标状态。</summary>
@@ -464,6 +465,7 @@ public sealed partial class CombatObjectiveBuilder
         _hasRecentChannelAction = false;
         LastHasOutlookCastPreview = false;
         LastOutlookCastPreview = default;
+        ClearKnockbackHoldState();
     }
 
     /// <summary>同步当帧战斗调度器的原生排队读条、近期位移与引导定身提交快照（零堆分配，严格按帧时间戳生效）。</summary>
@@ -620,6 +622,7 @@ public sealed partial class CombatObjectiveBuilder
         KnockbackArbitrationPlan primaryKbPlan = default;
         var hasPrimaryKbPlan = false;
         var pendingAntiKnockbacks = 0u;
+        var currentLiveKbCount = 0;
 
         if (sink.Knockbacks.Length > 0)
         {
@@ -697,7 +700,11 @@ public sealed partial class CombatObjectiveBuilder
                 }
 
                 if (kbPlan.Mode == KnockbackArbitrationMode.AlreadyImmuneStay)
+                {
+                    if (currentLiveKbCount < _currentLiveKnockbacks.Length)
+                        _currentLiveKnockbacks[currentLiveKbCount++] = new TrackedLiveKnockback { Spec = kbs[i], WasExempt = true };
                     continue;
+                }
 
                 // 若玩家已通过疾跑或离散位移到达击退安全起跳位（Plan B 当前无需额外移动且落点安全），
                 // 则直接按 Plan B 主动走位处理，避免再浪费 120s 防击退冷却形成三花资源。
@@ -713,10 +720,14 @@ public sealed partial class CombatObjectiveBuilder
                     anyPlanASuppressed = true;
                     if (!arena.IsUnbounded)
                         pendingAntiKnockbacks |= 1u << i;
+                    if (currentLiveKbCount < _currentLiveKnockbacks.Length)
+                        _currentLiveKnockbacks[currentLiveKbCount++] = new TrackedLiveKnockback { Spec = kbs[i], WasExempt = true };
                     continue;
                 }
 
                 hasActiveUnexemptLocalKb = true;
+                if (currentLiveKbCount < _currentLiveKnockbacks.Length)
+                    _currentLiveKnockbacks[currentLiveKbCount++] = new TrackedLiveKnockback { Spec = kbs[i], WasExempt = false };
                 if (!kbs[i].ImmuneCanNegate || alreadySafeViaMoveResource || kbPlan.Mode == KnockbackArbitrationMode.PlanB_RideKnockback)
                     anyPlanBIntentional = true;
                 else
@@ -731,6 +742,9 @@ public sealed partial class CombatObjectiveBuilder
                 }
             }
         }
+
+        // 在读条结束至服务器实际位移生效的延迟窗内保活未豁免击退逆像，避免角色提前向外跑。
+        UpdatePostCastKnockbackHold(in frame, in perception, currentLiveKbCount, ref mergedCount, ref hasActiveUnexemptLocalKb);
 
         // 当全部本地击退已被 Plan A 防击退或免疫 Buff 豁免时，剔除脚本标记为 KnockbackDependent 的击退辅助危险；
         // 一旦进入 <= 1.2s 回退窗或 Plan B 走位，hasActiveUnexemptLocalKb 变为 true，辅助危险自动保留生效。
