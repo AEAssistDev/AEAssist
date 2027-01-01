@@ -1411,6 +1411,8 @@
   "dutyflow.debug.trace_header": "State Trace ({0}/{1})",
   "dutyflow.debug.clear_trace": "Clear Trace",
   "dutyflow.debug.copy_summary": "Copy Summary",
+  "combat.replay.last_fight": "Review last fight",
+  "combat.replay.launch_failed": "Could not open the replay. Check that Studio Tools is installed.",
   "dutyflow.recorder.header": "Recorder: {0} | Draft Nodes: {1}",
   "dutyflow.recorder.recording": "Recording",
   "dutyflow.recorder.idle": "Idle",

@@ -1411,6 +1411,8 @@
   "dutyflow.debug.trace_header": "状态变迁记录（{0}/{1}）",
   "dutyflow.debug.clear_trace": "清空记录",
   "dutyflow.debug.copy_summary": "复制诊断摘要",
+  "combat.replay.last_fight": "复盘上一把",
+  "combat.replay.launch_failed": "无法打开复盘，请检查工作台工具是否已安装。",
   "dutyflow.recorder.header": "实采录制器：{0} | 草稿节点：{1}",
   "dutyflow.recorder.recording": "录制中",
   "dutyflow.recorder.idle": "空闲",
