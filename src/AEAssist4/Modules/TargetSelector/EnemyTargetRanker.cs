@@ -5,7 +5,7 @@ using AEAssist4.Framework.Modules;
 namespace AEAssist4.TargetSelector;
 
 // 在已有帧快照上做线性匹配和选优，工作表复用且只在框架线程使用。
-internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, Func<ulong, uint, bool>? canAttackUnflaggedBattleNpc = null)
+internal sealed partial class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, Func<ulong, uint, bool>? canAttackUnflaggedBattleNpc = null)
 {
     private const float SelectionRangeYalms = 30f;
     internal const float NearestHysteresisYalms = 1.5f;
@@ -48,7 +48,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         ulong? automaticTargetId = null, IReadOnlyList<TimelineTarget>? timelineTargets = null,
         TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null,
         IReadOnlySet<ulong>? parriedTargets = null, IReadOnlySet<ulong>? preferredTargets = null,
-        bool suppressTimelineFocusOverride = false, IDutyTargetRule? lockedTargetReplacementRule = null)
+        bool suppressTimelineFocusOverride = false, IDutyTargetRule? lockedTargetReplacementRule = null,
+        bool scriptedTargetsOnly = false, bool allowBossAcquisition = false)
     {
         aoeDecision = default;
         triggeredDutyRule = null;
@@ -64,7 +65,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             return null;
 
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
-        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
+        TryGetRules(frame.Header.TerritoryId, out var rules);
         var exclusiveTarget = GetExclusiveTarget(rules, frame, out var exclusiveRule);
         IDutyTargetRule? anyExcludingRule = null;
 
@@ -135,7 +136,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 && IsMechanicTarget(rules, frame, entity);
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
             var onEnemyList = _listed.Contains(id);
-            var attackableNpc = other && inDutyCombat && !fieldTreasureHuntArea && (!hostile || !onEnemyList) && !mechanicTarget && alive
+            var attackableNpc = !scriptedTargetsOnly && other && inDutyCombat && !fieldTreasureHuntArea && (!hostile || !onEnemyList) && !mechanicTarget && alive
                 && entity is { Category: CombatEntityCategory.Friendly or CombatEntityCategory.Hostile, BattleNpcNameId: not null, CurrentHp: > 1 }
                 && canAttackUnflaggedBattleNpc?.Invoke(id, entity.DataId) == true;
             var unlistedAttackableNpc = attackableNpc && !onEnemyList;
@@ -197,10 +198,18 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     canUseAoe = false;
                 continue;
             }
-            if (preferredTargets is { Count: > 0 } && preferredTargets.Contains(id))
-                dutyPriority += StatusMatchedPriorityBoost;
             if (_activeTimelineFocusTargets.Count > 0 && !(suppressTimelineFocusOverride && current != 0))
                 dutyPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
+            if (scriptedTargetsOnly && _scriptBlueprint is not null && _scriptTerritoryId == frame.Header.TerritoryId
+                && _scriptBlueprint.TryFindOid(entity.DataId, out var fact))
+            {
+                if (fact.PriorityHint > 0)
+                    dutyPriority += fact.PriorityHint;
+                else if (fact.IsBoss && allowBossAcquisition && inCombat && timelineTargets is not { Count: > 0 })
+                    dutyPriority++;
+            }
+            if (!scriptedTargetsOnly && preferredTargets is { Count: > 0 } && preferredTargets.Contains(id))
+                dutyPriority += StatusMatchedPriorityBoost;
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -218,11 +227,11 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 || !float.IsFinite(distance) || distance > SelectionRangeYalms)
                 continue;
 
-            var score = Score(priority, entity, distance);
-            var attackMarkerPriority = settings.PrioritizeAttackMarkers && entity.AttackMarkerNumber is >= 1 and <= 8 and { } marker
+            var score = scriptedTargetsOnly && priorityOverride is null ? 0d : Score(priority, entity, distance);
+            var attackMarkerPriority = !scriptedTargetsOnly && settings.PrioritizeAttackMarkers && entity.AttackMarkerNumber is >= 1 and <= 8 and { } marker
                 ? 9 - marker : 0;
-            var activityPriority = context.PriorityOf(frame, entity, onEnemyList);
-            if (!inCombat && inActiveFixedDuty)
+            var activityPriority = scriptedTargetsOnly ? 0 : context.PriorityOf(frame, entity, onEnemyList);
+            if (!scriptedTargetsOnly && !inCombat && inActiveFixedDuty)
             {
                 if (partyCombatTarget || onEnemyList)
                     activityPriority += 2;
@@ -251,6 +260,10 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 }
             }
             // Restrict only the hard target after normal admission and AoE scoring.
+            // AoE advice is independent of hard target selection.
+            if (scriptedTargetsOnly && dutyPriority <= 0 && exclusiveTarget != id
+                && (priorityOverride is null || timelineTargets is { Count: > 0 }))
+                continue;
             if (keepCurrent && (!mechanicTarget || isParried || lockedTargetReplacementRule is null
                 || !lockedTargetReplacementRule.IsMechanicTarget(in frame, in entity)))
                 continue;
@@ -299,7 +312,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
 
         // 最近优先策略加入距离滞回，防止两个移动中的小怪距离微弱交错时高频来回切目标；
         // 若当前目标超出职业有效射程而新候选处于射程内，则立即切换。
-        if (priority == TargetSelectorPriority.Nearest
+        if ((!scriptedTargetsOnly || priorityOverride.HasValue) && priority == TargetSelectorPriority.Nearest
             && hasCurrentCandidate
             && bestRank.Parry == currentRank.Parry
             && bestRank.Duty == currentRank.Duty
@@ -344,17 +357,17 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         && target is { IsPlayerCharacter: true, Category: CombatEntityCategory.Friendly };
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
-        !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
+        !TryGetRules(frame.Header.TerritoryId, out var rules)
         || ((GetExclusiveTarget(rules, frame, out _) is not { } required || required == objectId)
             && TargetSelection.TryFindEntity(frame, objectId, out var entity)
             && TryGetDutyPriority(rules, frame, entity, out _, out _, out _));
 
     public ulong? GetExclusiveTarget(in CombatFrame frame) =>
-        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame, out _) : null;
+        TryGetRules(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame, out _) : null;
 
     public IDutyTargetRule? GetLockedTargetReplacementRule(in CombatFrame frame)
     {
-        if (_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules))
+        if (TryGetRules(frame.Header.TerritoryId, out var rules))
             foreach (var rule in rules)
                 if (rule.CanReplaceLockedTarget(in frame))
                     return rule;
@@ -363,7 +376,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
 
     internal bool ShouldBypassStatusDamageGate(in CombatFrame frame, in EntitySnapshot candidate)
     {
-        if (!_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules))
+        if (!TryGetRules(frame.Header.TerritoryId, out var rules))
             return false;
         for (var i = 0; i < rules.Length; i++)
         {
@@ -377,7 +390,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         IsTimelineTargetActive(target, combatElapsedMs);
 
     internal bool IsMechanicTargetEntity(in CombatFrame frame, in EntitySnapshot entity) =>
-        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) && IsMechanicTarget(rules, frame, entity);
+        TryGetRules(frame.Header.TerritoryId, out var rules) && IsMechanicTarget(rules, frame, entity);
 
     private static ulong? GetExclusiveTarget(IDutyTargetRule[]? rules, in CombatFrame frame, out IDutyTargetRule? matchedRule)
     {

@@ -47,6 +47,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
     private readonly KinematicsSpec[] _sortedKnockbacks = new KinematicsSpec[EncounterMechanicSink.MaxKnockbacks];
     private readonly BranchSafeRegion[] _choreographyBranchScratch = new BranchSafeRegion[8];
     private readonly RadarRenderSnapshot[] _radarBuffers = [new(), new()];
+    private readonly RadarGuideBuilder _radarGuides = new();
 
     private int _futureHazardCount;
     private int _readRadarIndex;
@@ -510,6 +511,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
     public void ClearVisualSnapshot()
     {
         _hasRadarSnapshot = false;
+        _radarGuides.Clear();
         for (var i = 0; i < _radarBuffers.Length; i++)
             _radarBuffers[i].Clear();
     }
@@ -687,29 +689,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             snap.SippCorridorCount = cc;
         }
 
-        var ec = 0;
-        // 0 弧度表示正南，朝向缺失时只让雷达图标省略箭头，保留快照原有的默认值。
-        snap.Entities[ec++] = new RadarEntityItem(playerXZ, frame.Player.FacingRadians ?? float.NaN, 0.5f, false, true, true);
-        var entities = frame.Entities.Span;
-        for (var i = 0; i < entities.Length && ec < RadarRenderSnapshot.MaxEntities; i++)
-        {
-            ref readonly var e = ref entities[i];
-            if (e.ObjectId == frame.Player.ObjectId || e.PositionYalms is not { } ep)
-                continue;
-
-            if (e.Category == CombatEntityCategory.Hostile || e.Category == CombatEntityCategory.Friendly)
-            {
-                snap.Entities[ec++] = new RadarEntityItem(
-                    new Vector2(ep.X, ep.Z),
-                    e.FacingRadians ?? 0f,
-                    e.HitboxRadiusYalms ?? 1.0f,
-                    e.IsBoss == true,
-                    false,
-                    e.Category == CombatEntityCategory.Friendly);
-            }
-        }
-
-        snap.EntityCount = ec;
+        _radarGuides.Populate(in frame, sink, snap);
         if (!populateBlockedTiles || floorGrid is not { HasData: true })
         {
             snap.DynamicBlockedCellCount = 0;

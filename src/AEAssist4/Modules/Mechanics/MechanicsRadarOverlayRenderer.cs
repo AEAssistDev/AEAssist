@@ -509,7 +509,10 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
 
         // Layer 2: Stage-0 path (prefer TrajectorySegments, fallback Waypoints), traversal guides, future preview, knockbacks, and slot anchors.
         channels.SetCurrentChannel(2);
-        DrawRadarKnockbacks(drawList, in transform, snapshot);
+        var showArrows = radarSettings?.ShowMechanicArrows ?? true;
+        if (showArrows)
+            DrawStackAndTetherGuides(drawList, in transform, snapshot);
+        DrawRadarKnockbacks(drawList, in transform, snapshot, showArrows);
         DrawRadarFutureSegments(drawList, in transform, snapshot, showTraversalGuides);
 
         var showActiveTransition = showTraversalGuides && snapshot.HasActiveTransitionAction;
@@ -677,6 +680,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         channels.SetCurrentChannel(3);
         var contrastBgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.03f, 0.04f, 0.07f, 0.88f));
         var selfIndex = -1;
+        Span<Vector2> labels = stackalloc Vector2[8];
+        var labelCount = 0;
         for (var i = 0; i < snapshot.EntityCount; i++)
         {
             ref readonly var ent = ref snapshot.Entities[i];
@@ -690,6 +695,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
             var p = transform.WorldToScreen(ent.PositionXZ);
             if (ent.IsBoss)
             {
+                if (radarSettings?.ShowBossPositionals == true)
+                    DrawBossPositionals(drawList, in transform, in ent);
                 if (showBossHitboxRings)
                 {
                     var bossCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
@@ -702,6 +709,13 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
                 var allyCol = ImGui.ColorConvertFloat4ToU32(UiColors.Info);
                 drawList.AddCircleFilled(p, 4.2f * scale, contrastBgCol, 10);
                 drawList.AddCircleFilled(p, 3.2f * scale, allyCol, 10);
+                if (radarSettings?.ShowPartyRoles != false && labelCount < labels.Length
+                    && PartyLabel(in ent) is { } label)
+                {
+                    var center = PlaceRoleLabel(p, scale, labels[..labelCount]);
+                    labels[labelCount++] = center;
+                    DrawRadarLabel(drawList, center, label, allyCol, scale);
+                }
             }
         }
 

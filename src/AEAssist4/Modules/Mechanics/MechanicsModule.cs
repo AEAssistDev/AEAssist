@@ -390,6 +390,11 @@ internal sealed class MechanicsModule : IModule
                 SettingSearch.MarkLastItem("mechanics.radar_show_boss_hitbox_rings");
                 UiTooltip.ForLast(_localization.Translate("mechanics.radar_show_boss_hitbox_rings_hint")); // 在 2D 战术雷达上显示首领与精英目标的判定范围圈。
 
+                var radar = settings.Radar;
+                radar.ShowBossPositionals = RadarOption("mechanics.radar_positionals", "mechanics.radar_positionals_hint", radar.ShowBossPositionals);
+                radar.ShowPartyRoles = RadarOption("mechanics.radar_roles", "mechanics.radar_roles_hint", radar.ShowPartyRoles, true);
+                radar.ShowMechanicArrows = RadarOption("mechanics.radar_arrows", "mechanics.radar_arrows_hint", radar.ShowMechanicArrows, true);
+
                 var showRangeRings = settings.Radar.ShowRangeRings;
                 var rangeRingsLabel = _localization.Translate("mechanics.radar_show_range_rings"); // 显示距离参考环
                 if (ConfigCheckbox.Draw(rangeRingsLabel, ref showRangeRings))
@@ -737,5 +742,17 @@ internal sealed class MechanicsModule : IModule
         // 绘制后光标已回到下一行起点，须从上一项右缘量剩余宽度，避免长标签被卡片裁掉。
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         return ImGui.GetItemRectMax().X + needed <= right;
+    }
+
+    private bool RadarOption(string key, string hint, bool value, bool sameLine = false)
+    {
+        var label = _localization.Translate(key);
+        if (sameLine && CanPlaceNextCheckboxOnSameLine(label))
+            UiLayout.SameLine();
+        if (ConfigCheckbox.Draw(label, ref value))
+            _changed = true;
+        SettingSearch.MarkLastItem(key);
+        UiTooltip.ForLast(_localization.Translate(hint));
+        return value;
     }
 }

@@ -184,6 +184,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             X = layout.CapsuleX, Y = layout.CapsuleY,
             Visible = layout.CapsuleVisible, Compact = layout.CapsuleCompact,
             CompactItems = layout.CapsuleCompactItems,
+            CompactFields = _configuration.StatusCapsule?.CompactFields ?? CompactCapsuleSettings.Default,
             CompactHidesOverlays = layout.CapsuleCompactHidesOverlays,
             ActivityCapsuleVisible = layout.CapsuleActivityVisible,
             Scale = layout.CapsuleScale,

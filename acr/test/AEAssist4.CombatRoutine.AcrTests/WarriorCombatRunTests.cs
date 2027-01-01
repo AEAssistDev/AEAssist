@@ -2900,7 +2900,7 @@ public sealed class WarriorCombatRunTests
     private static SimulatedCombatWorld AutoPullWorld(byte level = 100, float distance = 12f)
     {
         var world = World(level);
-        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, IsDutyStarted = true, IsDungeon = true });
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, IsDutyStarted = true, IsDungeon = true, IsHighEndDuty = false });
         world.SetEntities([
             Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
             IdlePullTarget(distance)

@@ -101,7 +101,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         HudEditModeService? hudEditMode = null,
         IMemApiAura? aura = null,
         IMemApiDuty? duty = null,
-        IDalamudPluginInterface? pluginInterface = null)
+        IDalamudPluginInterface? pluginInterface = null,
+        CompactCapsuleFrameState? compactState = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -136,7 +137,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 ? ApplyThrottledLayout(session, mutated)
                 : ApplyImmediateLayout(session, mutated));
         _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
-        _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout, localization, hostWindows, hudEditMode);
+        _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout, localization, hostWindows, hudEditMode, compactState);
         if (_hudEditMode is not null)
             _hudEditMode.ResetAllRequested += OnHudEditResetAll;
     }

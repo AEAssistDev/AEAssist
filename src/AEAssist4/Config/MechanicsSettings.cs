@@ -29,6 +29,10 @@ public sealed class RadarUiSettings
     /// <summary>是否在 2D 战术雷达上绘制首领与精英目标的判定范围圈。</summary>
     public bool ShowBossHitboxRings { get; set; } = true;
 
+    public bool ShowPartyRoles { get; set; } = true;
+    public bool ShowMechanicArrows { get; set; } = true;
+    public bool ShowBossPositionals { get; set; }
+
     /// <summary>是否在 2D 战术雷达中心（无场地边界时为主角周围）绘制 5 yalms / 10 yalms 同心距离参考环与十字准线（默认隐藏）。</summary>
     public bool ShowRangeRings { get; set; }
 

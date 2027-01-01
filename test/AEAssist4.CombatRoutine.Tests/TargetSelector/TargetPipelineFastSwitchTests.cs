@@ -1170,7 +1170,13 @@ public sealed class TargetPipelineFastSwitchTests
                 Priority = TargetSelectorPriority.Nearest,
             },
         };
-        return new TargetSelectorService(config, targets, dutyRules: [], priorityTargetSource: sink);
+        var selector = new TargetSelectorService(config, targets, dutyRules: [], priorityTargetSource: sink);
+        selector.SetTimelineSchedule(new TimelineSchedule(60_000, [], [],
+        [
+            new TimelineTarget("boss", BossDataId, TimelineTargetRole.Focus, 0, null, []),
+            new TimelineTarget("add", AddDataId, TimelineTargetRole.Focus, 0, null, []),
+        ], []));
+        return selector;
     }
 
     private static EntitySnapshot MakeHostile(
