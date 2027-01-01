@@ -1224,6 +1224,53 @@ public sealed class DutyActionSchedulingTests
         Assert.Equal(expected, raiseCode);
     }
 
+    [Theory]
+    [InlineData(9u, false)]      // 先锋剑：连击仍可续，插入会打断
+    [InlineData(15u, false)]     // 暴乱剑：连击仍可续，插入会打断
+    [InlineData(3539u, true)]    // 王权剑：连击收尾，可安全插入
+    [InlineData(16457u, true)]   // 日珥斩：AoE 连击收尾，可安全插入
+    [InlineData(41605u, false)]  // 幻影技本身不是主职连击收尾，不能连续抢占 GCD
+    public void PhantomGcdAttackInsertsOnlyAtComboBoundaryOrWithoutCombo(uint comboActionId, bool expected)
+    {
+        const uint iainuki = 41605;
+        var scheduler = CreateScheduler(Enabled(iainuki), [iainuki]);
+        var frame = Frame(South);
+        frame = frame with
+        {
+            Player = frame.Player with { JobId = JobId.Paladin, Combo = new ComboSnapshot(comboActionId, 20_000) }
+        };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(false, false, null, null, true)]    // 未开启对齐：无条件照用
+    [InlineData(true, true, null, null, true)]      // 战逃反应生效：直接用（窗口内优先于主职 GCD）
+    [InlineData(true, false, 15000f, null, false)]  // 增伤 15s 后回来：留到增伤里
+    [InlineData(true, false, 45000f, null, true)]   // 增伤还很远：CD 好了就用
+    [InlineData(true, false, 0f, 5000L, false)]      // 起手增伤还没开：等增伤先开
+    [InlineData(true, false, 0f, 60000L, true)]      // 起手等待超时（没按增伤）：照常使用
+    public void BurstAlignGatesPhantomGcdAttackOnJobDamageBuff(
+        bool align, bool fightOrFlight, float? cooldownMs, long? elapsedMs, bool expected)
+    {
+        const uint iainuki = 41605;
+        const uint fightOrFlightStatus = 76;
+        var config = Enabled(iainuki);
+        if (align)
+            config.DutyActions.OccultCrescentConditions[iainuki] = new() { [PhantomActionOption.OwnBuffOnly] = 1 };
+        var scheduler = CreateScheduler(config, [iainuki], burstCooldownMs: cooldownMs);
+        var frame = Frame(South);
+        frame = frame with
+        {
+            Player = frame.Player with { JobId = JobId.Paladin, Combo = new ComboSnapshot(3539, 20_000) },
+            Statuses = fightOrFlight ? new[] { new StatusSnapshot(Player, fightOrFlightStatus, Player, 10_000, null) } : System.Array.Empty<StatusSnapshot>()
+        };
+        if (elapsedMs is { } elapsed)
+            frame = frame with { Encounter = frame.Encounter with { CombatElapsedMs = elapsed } };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
     private static (PartyMemberSnapshot Member, EntitySnapshot Entity) DeadPartyMember(ulong id, byte slot, JobRole role)
     {
         var position = new Vector3(slot, 0, 0);
@@ -1321,7 +1368,7 @@ public sealed class DutyActionSchedulingTests
     private static CombatScheduler CreateScheduler(Configuration config, uint[] equipped, bool queueable = false,
         long castTimeMs = 0, uint unavailable = 0, uint? knownAoe = null, uint? knownBuster = null,
         ActionDamageType? damageType = null, DamageMarkerTracker? damageMarkers = null, IMemApiDuty? duty = null,
-        IActionEffectTargetSource? effectTargets = null)
+        IActionEffectTargetSource? effectTargets = null, float? burstCooldownMs = null)
     {
         PhantomActionSlots slots = default;
         for (var index = 0; index < equipped.Length; index++)
@@ -1334,6 +1381,7 @@ public sealed class DutyActionSchedulingTests
             nameof(IMemApiAction.IsReadyOnTarget) => (uint)args![0]! != unavailable,
             nameof(IMemApiAction.CanQueueGcd) => queueable,
             nameof(IMemApiAction.GetCastTimeMs) => castTimeMs,
+            nameof(IMemApiAction.GetCooldownMs) => burstCooldownMs ?? DispatchProxyStub.Default(method.ReturnType),
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
         var data = DispatchProxyStub.Create<IMemApiData>((method, _) => method.Name == nameof(IMemApiData.GetActionDamageType)

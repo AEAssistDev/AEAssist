@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 using static AEAssist4.Config.PhantomActionOption;
 
 namespace AEAssist4.Framework.Automation;
@@ -14,6 +15,9 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
     private const uint Dance = 46598;
     private const int StarfallMinimumHp = 99;
     private static readonly uint[] OffensivePredictions = [41637, 41638, 41640];
+    // 爆发对齐等待参数：起手最多等 30s 让增伤先开；增伤剩余 CD ≤ 20s（一个增伤窗口）时留到窗口里打。
+    private const long OpenerAlignMs = 30_000;
+    private const float BurstAlignWindowMs = 20_000f;
 
     public static bool InOccultCrescent(uint territoryId) => territoryId is 1252 or 1346;
 
@@ -81,7 +85,7 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
         if (!TargetSelection.TryFindEntity(frame, playerId, out var self))
             return null;
         var inCombat = player.InCombat == true;
-        var target = CurrentEnemy(frame);
+        var target = CurrentEnemyOrNearest(frame);
         var current = target ?? default;
         if (current.IsInvincible && RequiresDamageableEnemy(frame, rule, settings))
             return null;
@@ -98,9 +102,10 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
 
         return rule.Trigger switch
         {
-            PhantomTrigger.Attack => engaged && AttackCondition(rule.Id, current, gap, policy) ? Lock(current) : null,
+            PhantomTrigger.Attack => engaged && AttackCondition(rule.Id, current, gap, policy)
+                && BurstAlignAllows(frame, playerId, policy) ? Lock(current) : null,
             PhantomTrigger.Missile => engaged && current.IsBoss == false && FrameQuery.HpPercent(current) >= 50 ? Lock(current) : null,
-            PhantomTrigger.HpCostAttack => engaged && hp >= 35 ? Lock(current) : null,
+            PhantomTrigger.HpCostAttack => engaged && hp >= 35 && BurstAlignAllows(frame, playerId, policy) ? Lock(current) : null,
             PhantomTrigger.Vampire => engaged && hp <= 55 && IsThreatened(frame, self)
                 && !HasStatus(frame, playerId, status) ? Lock(current) : null,
             PhantomTrigger.EnemyDebuff => engaged && !HasStatus(frame, current.ObjectId, status)
@@ -165,6 +170,56 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
             PhantomTrigger.Vampire => false,
             _ => false
         };
+    }
+
+    // 「爆发对齐」：①本职增伤生效期间直接用（此窗口内优先于主职 GCD）；②起手增伤尚未开启时等增伤先开（打进增伤+爆发药）；
+    // ③增伤即将开启（剩余 CD ≤ 一个增伤窗口）时留到增伤里打；④其余情况 CD 好了就用。
+    internal bool BurstAlignAllows(in CombatFrame frame, ulong playerId, PhantomActionPolicy policy)
+    {
+        if (policy[OwnBuffOnly] == 0)
+            return true;
+        if (OwnDamageBuffActive(frame, playerId))
+            return true;
+        if (!TryGetBurstActionId(frame.Player.JobId, out var burstActionId))
+            return true;
+        var cooldownMs = actions.GetCooldownMs(burstActionId);
+        if (cooldownMs <= 0f)
+            return (frame.Encounter.CombatElapsedMs ?? long.MaxValue) > OpenerAlignMs;
+        return cooldownMs > BurstAlignWindowMs;
+    }
+
+    // 本职业动作表声明的玩家侧增伤状态（不含爆发药）任一处于生效期；骑士对应战逃反应。
+    private static bool OwnDamageBuffActive(in CombatFrame frame, ulong playerId)
+    {
+        if (frame.Player.JobId is not { } job || frame.Player.Level is not { } level
+            || JobCatalog.For(job)?.World is not { } world)
+            return false;
+        var modifiers = world.DamageModifiers;
+        var statuses = frame.Statuses.Span;
+        for (var index = 0; index < statuses.Length; index++)
+        {
+            ref readonly var status = ref statuses[index];
+            if (status.TargetObjectId != playerId || status.StatusId == 0 || status.StatusId == SimulatedPotions.MedicatedStatusId)
+                continue;
+            for (var modifierIndex = 0; modifierIndex < modifiers.Count; modifierIndex++)
+            {
+                var modifier = modifiers[modifierIndex];
+                if (modifier.StatusId == status.StatusId && modifier.Side == SimulatedDamageSide.Player && modifier.Condition is null)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // 爆发起手技（动作目录标 StartsBurst）：用来把辅助技对齐到本职增伤窗口；未收录的职业不做起手/对齐等待。
+    private static bool TryGetBurstActionId(JobId? job, out uint actionId)
+    {
+        actionId = job switch
+        {
+            JobId.Paladin => AEAssist4.Jobs.Paladin.PaladinActions.FightOrFlight.CanonicalId, // 战逃反应
+            _ => 0
+        };
+        return actionId != 0;
     }
 
     private static bool AttackCondition(uint id, in EntitySnapshot target, float gap, PhantomActionPolicy policy)
@@ -292,6 +347,33 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
     private static EntitySnapshot? CurrentEnemy(in CombatFrame frame) =>
         frame.CurrentTarget.ObjectId is { } id && TargetSelection.TryFindEntity(frame, id, out var target)
             && target is { IsHostile: true, IsTargetable: true, IsDead: false, IsDummy: not true } ? target : null;
+
+    // 玩家未锁定目标（FATE 群怪、自动选敌关闭）时，回退取最近的交战敌人；最终仍由射程与无敌校验把关。
+    private static EntitySnapshot? CurrentEnemyOrNearest(in CombatFrame frame)
+    {
+        var current = CurrentEnemy(frame);
+        if (current.HasValue)
+            return current;
+        if (frame.Player.PositionYalms is not { } playerPosition)
+            return null;
+        EntitySnapshot? best = null;
+        var bestDistanceSq = float.MaxValue;
+        var entities = frame.Entities.Span;
+        for (var index = 0; index < entities.Length; index++)
+        {
+            ref readonly var entity = ref entities[index];
+            if (entity.IsHostile != true || entity.IsTargetable != true || entity.IsDead == true || entity.InCombat != true)
+                continue;
+            if (entity.PositionYalms is not { } position)
+                continue;
+            var distanceSq = Vector3.DistanceSquared(playerPosition, position);
+            if (distanceSq >= bestDistanceSq)
+                continue;
+            bestDistanceSq = distanceSq;
+            best = entity;
+        }
+        return best;
+    }
 
     private static bool IsThreatened(in CombatFrame frame, in EntitySnapshot ally)
     {

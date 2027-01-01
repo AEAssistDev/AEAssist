@@ -783,6 +783,7 @@ internal sealed class AutomationModule : IModule
         SelfOnly => "automation.phantom_options.self_only", // 只对自己施放
         OnlyInstant => "automation.phantom_options.only_instant", // 仅在瞬发时使用
         OnlyBoss => "automation.phantom_options.only_boss", // 只对首领使用
+        OwnBuffOnly => "automation.phantom_options.own_buff_only", // 仅在自身增伤增益期间使用
         _ => throw new ArgumentOutOfRangeException(nameof(option))
     };
 

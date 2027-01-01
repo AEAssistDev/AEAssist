@@ -25,6 +25,7 @@
   "automation.phantom_options.self_only": "Cast on self only",
   "automation.phantom_options.only_instant": "Only when instant",
   "automation.phantom_options.only_boss": "Only against bosses",
+  "automation.phantom_options.own_buff_only": "Burst align: prefer inside your own damage buff",
   "automation.phantom_job.0": "Phantom Freelancer",
   "automation.phantom_job.1": "Phantom Knight",
   "automation.phantom_job.2": "Phantom Berserker",
