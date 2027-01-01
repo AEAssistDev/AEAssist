@@ -37,19 +37,53 @@ public static class BardDefensiveRules
     /// <summary>为光阴神的礼赞凯歌选择可达的带可驱散减益队友，无命中时回退自身。</summary>
     public static ActionTarget SelectWardensPaeanTarget(ICombatFrame frame)
     {
+        return TrySelectAutomaticWardensPaeanTarget(frame, out var target) ? target : ActionTarget.Self;
+    }
+
+    /// <summary>自动模式仅在自身或可达队友确实存在可驱散减益时使用光阴神，避免手动模式的自身回退导致空放。</summary>
+    public static ResolverResult SelectAutoWardensPaean(in BardContext ctx)
+    {
+        if (ctx.Forecast
+            || !ctx.AutoCleanseEnabled
+            || ctx.Frame.Encounter.InCombat != true
+            || ctx.Frame.Encounter.IsPvp == true
+            || ctx.Timeline.IsActionLockedAt(ctx.TimelineNowMs)
+            || !TrySelectAutomaticWardensPaeanTarget(ctx.Frame, out var target))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        ref readonly var action = ref BardActions.EntryOf(BardAction.WardensPaean);
+        var targetObjectId = target.Kind == ActionTargetKind.Self ? ctx.Frame.Player.ObjectId : target.Value;
+        if (!ctx.IsReady(BardAction.WardensPaean, targetObjectId)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, action.Key, 1_500))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return ctx.Ogcd(BardAction.WardensPaean, target);
+    }
+
+    private static bool TrySelectAutomaticWardensPaeanTarget(ICombatFrame frame, out ActionTarget target)
+    {
         if (FrameQuery.HasDispellableDebuff(frame, frame.Player.ObjectId))
-            return ActionTarget.Self;
+        {
+            target = ActionTarget.Self;
+            return true;
+        }
 
         foreach (ref readonly var member in frame.Party.Span)
         {
             if (PartyQuery.IsAllyReachable(frame, member, 30f)
                 && FrameQuery.HasDispellableDebuff(frame, member.ObjectId))
             {
-                return ActionTarget.ForObjectId(member.ObjectId);
+                target = ActionTarget.ForObjectId(member.ObjectId);
+                return true;
             }
         }
 
-        return ActionTarget.Self;
+        target = default;
+        return false;
     }
 
     /// <summary>按指定目标模式为光阴神的礼赞凯歌解析友方目标（支持 auto/self/target_of_target/mt/st/slot）。</summary>
