@@ -130,6 +130,40 @@ public sealed class CombatRoutineServiceWindowTests
     }
 
     [Fact]
+    public void AllowsIdleOgcdInGcdTailQueueWindowWhenNoReservationsOrServerAckPending()
+    {
+        var baseIntent = CombatRoutineServiceFixture.OgcdAt(CombatRoutineServiceFixture.Slot);
+        var idleIntent = baseIntent with { AllowIdleOgcd = true };
+
+        var tailWindow = new ExecutionWindow(
+            GcdCycle: 1,
+            GcdDurationMs: 2_380,
+            GcdRemainingMs: 350,
+            GcdQueueOpenMs: 500,
+            AnimationLockRemainingMs: 0,
+            EstimatedLatencyMs: 50,
+            SafetyMarginMs: 100,
+            WeaveLockBudgetMs: 600,
+            WeavesThatFit: 0,
+            AllowedWeaves: 0,
+            ConfirmedWeaveCount: 0,
+            SubmittedWeaveReservations: 0,
+            SubmittedReservations: 0,
+            RemainingWeaveCapacity: 0,
+            CanSubmitGcd: true,
+            OgcdQueueOpen: true,
+            CanSubmitOgcd: false,
+            SecondHalfOpen: true,
+            ClosedForCycle: false);
+
+        Assert.True(ExecutionWindowGates.Allows(idleIntent, tailWindow));
+        Assert.False(ExecutionWindowGates.Allows(baseIntent, tailWindow));
+        Assert.False(ExecutionWindowGates.Allows(idleIntent, tailWindow with { ServerAckPending = true }));
+        Assert.False(ExecutionWindowGates.Allows(idleIntent, tailWindow with { SubmittedReservations = 1 }));
+        Assert.False(ExecutionWindowGates.Allows(idleIntent, tailWindow with { GcdRemainingMs = 700 }));
+    }
+
+    [Fact]
     public void ForceCancelCastCancelsActiveCastWithCooldownAndSkipsWhenIdlePausedOrOutsideDuty()
     {
         var world = new SimulatedCombatWorld();
