@@ -81,8 +81,8 @@ public sealed class Deepdungeon604EncounterScript : EncounterModule, IEncounterS
                 if (actor.DataId != VoidzoneDataId || actor.EventState == DespawnState)
                     continue;
                 sink.SubmitHazard(HazardSpec.Circle(
-                    actor.PosXZ, effRadius, world.NowSec, world.NowSec + 1f,
-                    certainty: HazardCertainty.DeterministicStatic, id: 7158100u ^ unchecked((uint)i),
+                    actor.PosXZ, effRadius, world.NowSec, world.NowSec + 3600f,
+                    certainty: HazardCertainty.DeterministicStatic, id: HazardSpec.InstanceId(7158100u, actor.EntityId),
                     dangerWeight: 0.8f, targetPartyMask: targetMask));
                 sink.SubmitGoal(new GoalHintSpec
                 {

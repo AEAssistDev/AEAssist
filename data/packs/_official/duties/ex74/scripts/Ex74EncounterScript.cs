@@ -68,6 +68,8 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
 
     public override string DutyKey => Key;
     public override uint TerritoryId => MapTerritoryId;
+    // Players remain on Car 4/5/6 after clearing Doomtrain; reset to Car 1 only when returning to Car 1 out of combat.
+    protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
     public Ex74EncounterScript()
         : base(BuildCar1Bounds())
@@ -186,6 +188,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
         private float _launchpadStartSec;
         private float _launchpadEndSec;
         private Vector2 _carCenter = new(100f, 100f);
+        private bool _observedInCombat;
 
         public uint Car { get; private set; } = 1u;
         public bool InIntermission => _inIntermission;
@@ -217,6 +220,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
             _launchpadStartSec = 0f;
             _launchpadEndSec = 0f;
             _carCenter = new Vector2(100f, 100f);
+            _observedInCombat = false;
             PortalCount = 0;
             _script.ClearArenaModifierSynced(ModIdIntermission);
             _script.ClearArenaModifierSynced(ModIdCarLayout);
@@ -438,6 +442,25 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
 
         public override void Update(in EncounterWorldView world)
         {
+            if (world.Player.InCombat)
+                _observedInCombat = true;
+
+            var shouldCheckReset = (!world.Player.InCombat && (_observedInCombat || world.Player.IsDead))
+                || (world.HasPrimaryBoss && world.PrimaryBoss.IsDead);
+
+            if (shouldCheckReset)
+            {
+                _launchpadActive = false;
+                if (world.Player.PosXZ.X > 0f && world.Player.PosXZ.Y < 125f)
+                {
+                    if (Car != 1u || _inIntermission)
+                        Reset();
+                    else
+                        _observedInCombat = false;
+                }
+                return;
+            }
+
             if (_launchpadActive && world.NowSec > _launchpadEndSec + 1.0f)
                 _launchpadActive = false;
         }
@@ -977,7 +1000,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                     2.5f,
                     DelayedStart(world.NowSec, b.EndSec),
                     b.EndSec,
-                    id: AidPlasmaBeam1 + (uint)i,
+                    id: HazardSpec.InstanceId(AidPlasmaBeam1, b.ActorId != 0UL ? b.ActorId : (ulong)i),
                     dangerWeight: 2.0f,
                     actionId: AidPlasmaBeam1));
             }
@@ -1013,7 +1036,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                             _overdraughtEndSec,
                             certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                             ownerEntityId: m.EntityId,
-                            id: AidPlasmaSpread + (uint)i,
+                            id: HazardSpec.InstanceId(AidPlasmaSpread, m.EntityId),
                             actionId: AidPlasmaSpread));
                     }
                 }
@@ -1466,7 +1489,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                         _rayEndSec,
                         certainty: targetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: targetId,
-                        id: AidAetherialRay + (uint)i,
+                        id: HazardSpec.InstanceId(AidAetherialRay, targetId),
                         dangerWeight: 2.5f,
                         actionId: AidAetherialRay));
                     sink.SubmitCombatHint(new CombatHintSpec
@@ -1534,7 +1557,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                                 _ssEndSec,
                                 HazardCertainty.DeterministicStatic,
                                 carrierIds[c],
-                                AidAetherosote ^ (uint)(c + 1),
+                                HazardSpec.InstanceId(AidAetherosote, carrierIds[c]),
                                 dangerWeight: 2f,
                                 actionId: AidAetherosote));
                         }
@@ -1606,7 +1629,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                                     _ssEndSec,
                                     HazardCertainty.DeterministicStatic,
                                     carrierIds[c],
-                                    AidAetherosote ^ (uint)(c + 1),
+                                    HazardSpec.InstanceId(AidAetherosote, carrierIds[c]),
                                     dangerWeight: 2f,
                                     actionId: AidAetherosote));
                             }
@@ -1642,7 +1665,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                         _ssEndSec,
                         certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: m.EntityId,
-                        id: AidAetherochar + (uint)i,
+                        id: HazardSpec.InstanceId(AidAetherochar, m.EntityId),
                         actionId: AidAetherochar));
                 }
             }
@@ -1690,6 +1713,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
             public bool IsHigh;
             public float StartSec;
             public float EndSec;
+            public uint Seq;
         }
 
         private struct PlummetEntry
@@ -1704,6 +1728,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
         private readonly Ex74ArenaChangesComponent _arena;
         private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
         private readonly PuddleEntry[] _puddles = new PuddleEntry[MaxPuddles];
+        private uint _nextPuddleSeq;
         private readonly PlummetEntry[] _plummets = new PlummetEntry[MaxPlummets];
 
         private bool _shockwaveActive;
@@ -2054,7 +2079,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                     4f,
                     DelayedStart(world.NowSec, p.EndSec),
                     p.EndSec,
-                    id: AidThirdRail + (uint)i,
+                    id: HazardSpec.InstanceId(AidThirdRail, p.Seq),
                     dangerWeight: 2.0f,
                     actionId: AidThirdRail));
             }
@@ -2202,7 +2227,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                     pl.EndSec,
                     certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: pl.TargetId,
-                    id: AidPlummet + (uint)i,
+                    id: HazardSpec.InstanceId(AidPlummet, pl.TargetId),
                     actionId: AidPlummet));
             }
             if (selfHasPlummet && slotCount == 0 && world.Player.PartyPosition != PartyPosition.None)
@@ -2311,7 +2336,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
             {
                 if (!_puddles[i].Active)
                 {
-                    _puddles[i] = new PuddleEntry { Active = true, CasterId = casterId, PosXZ = pos, IsHigh = isHigh, StartSec = startSec, EndSec = endSec };
+                    _puddles[i] = new PuddleEntry { Active = true, CasterId = casterId, PosXZ = pos, IsHigh = isHigh, StartSec = startSec, EndSec = endSec, Seq = ++_nextPuddleSeq };
                     return;
                 }
             }
@@ -2717,10 +2742,12 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
             public float Length;
             public float StartSec;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly Ex74EncounterScript _script;
         private readonly Entry[] _entries = new Entry[MaxCasts];
+        private uint _nextSeq;
 
         public Ex74ElectrayComponent(Ex74EncounterScript module) : base(module)
         {
@@ -2763,7 +2790,8 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                         FacingRad = cast.RotationRad,
                         Length = len,
                         StartSec = nowSec,
-                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f
+                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f,
+                        Seq = ++_nextSeq
                     };
                     return;
                 }
@@ -2811,7 +2839,7 @@ public sealed class Ex74EncounterScript : EcsEncounterModule
                     2.5f,
                     DelayedStart(world.NowSec, e.EndSec),
                     e.EndSec,
-                    id: e.ActionId + (uint)i,
+                    id: HazardSpec.InstanceId(e.ActionId, e.Seq),
                     dangerWeight: 2.0f,
                     actionId: e.ActionId));
             }

@@ -271,7 +271,7 @@ public sealed class TX6fa1200EncounterScript : MultiBossEncounterScript
                         var center = ArenaCenterXZ + normal * 25f;
                         sink.SubmitHazard(HazardSpec.Rect(
                             center, rotRad, 15f, 40f, warnStart, warnEnd, backLengthYalms: 15f,
-                            id: 0x120100u + (uint)i, dangerWeight: 2f, actionId: AidDawnOfAnAge));
+                            id: HazardSpec.InstanceId(AidDawnOfAnAge, (ulong)i), dangerWeight: 2f, actionId: AidDawnOfAnAge));
                     }
 
                     // Pull any player outside the 10x10 inner safe diamond (e.g. out-of-bounds P2 spawn) back inside before floor drop.

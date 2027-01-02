@@ -148,6 +148,18 @@
         "z": -314.406
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -8.121,
+          "y": 10.122,
+          "z": -353.846
+        },
+        {
+          "x": -0.121,
+          "y": 2.37,
+          "z": -327.846
+        }
+      ],
       "clearRadiusYalms": 16,
       "pullPolicy": "NpcTankLead"
     },

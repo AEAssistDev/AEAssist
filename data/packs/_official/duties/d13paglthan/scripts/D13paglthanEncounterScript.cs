@@ -35,6 +35,9 @@ public sealed class D13paglthanEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
+        // Preserve TopBounds after clearing the Magitek Core on the upper platform; PlatformBoundsComponent resets on return to BottomBounds.
+        protected override bool AutoResetArenaBoundsOutOfCombat => false;
+
         protected override void OnInitializeComponents() => RegisterComponents();
 
         private void RegisterComponents()
@@ -936,7 +939,7 @@ public sealed class D13paglthanEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var aoe = ref _aoes[i];
-                    var spec = HazardSpec.Rect(aoe.OriginXZ, aoe.FacingRad, RectLengthYalms, RectHalfWidthYalms, world.NowSec, world.NowSec + 1f, id: aoe.HazardId, dangerWeight: 2.5f, actionId: AidKanRhai);
+                    var spec = HazardSpec.Rect(aoe.OriginXZ, aoe.FacingRad, RectLengthYalms, RectHalfWidthYalms, world.NowSec, world.NowSec + 3600f, id: aoe.HazardId, dangerWeight: 2.5f, actionId: AidKanRhai);
                     sink.SubmitHazard(in spec);
                 }
             }

@@ -1321,7 +1321,7 @@ public sealed class Ex70bEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Circle(
                         carrierPos[c], 4f, startSec, endSec,
                         HazardCertainty.DeterministicStatic, carrierIds[c],
-                        id: 72480u + (uint)c, dangerWeight: 2.5f, actionId: 37775u));
+                        id: HazardSpec.InstanceId(37775u, carrierIds[c]), dangerWeight: 2.5f, actionId: 37775u));
                 }
                 return;
             }
@@ -1419,7 +1419,7 @@ public sealed class Ex70bEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Circle(
                         carrierPos[c], 4f, startSec, endSec,
                         HazardCertainty.DeterministicStatic, carrierIds[c],
-                        id: 72480u + (uint)c, dangerWeight: 2.5f, actionId: 37775u));
+                        id: HazardSpec.InstanceId(37775u, carrierIds[c]), dangerWeight: 2.5f, actionId: 37775u));
                 }
 
                 sink.SubmitGoal(new GoalHintSpec
@@ -1449,7 +1449,7 @@ public sealed class Ex70bEncounterScript : EcsEncounterModule
                         sink.SubmitHazard(HazardSpec.Circle(
                             carrierPos[c], 4f, startSec, endSec,
                             HazardCertainty.DeterministicStatic, carrierIds[c],
-                            id: 72480u + (uint)c, dangerWeight: 2.5f, actionId: 37775u));
+                            id: HazardSpec.InstanceId(37775u, carrierIds[c]), dangerWeight: 2.5f, actionId: 37775u));
                     }
                 }
 

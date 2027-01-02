@@ -53,9 +53,15 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
             private const uint BrightFlareActionId = 4132u;
             private readonly Vector2[] _positions = new Vector2[8];
             private readonly float[] _ends = new float[8];
+            private readonly uint[] _seqs = new uint[8];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(BrightFlareActionId);
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -64,6 +70,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                     return;
                 _positions[_count] = actor.PosXZ;
                 _ends[_count] = nowSec + 4.6f;
+                _seqs[_count] = ++_nextSeq;
                 _count++;
             }
 
@@ -76,6 +83,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                 {
                     _positions[i] = _positions[i + 1];
                     _ends[i] = _ends[i + 1];
+                    _seqs[i] = _seqs[i + 1];
                 }
             }
 
@@ -90,6 +98,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                         {
                             _positions[j] = _positions[j + 1];
                             _ends[j] = _ends[j + 1];
+                            _seqs[j] = _seqs[j + 1];
                         }
                     }
                 }
@@ -103,7 +112,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                     if (endSec <= world.NowSec)
                         continue;
                     var weight = i == 0 && _count > 1 ? 2.0f : 1.0f;
-                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 6f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: BrightFlareActionId + (uint)i, actionId: BrightFlareActionId, dangerWeight: weight));
+                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 6f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: HazardSpec.InstanceId(BrightFlareActionId, _seqs[i]), actionId: BrightFlareActionId, dangerWeight: weight));
                 }
             }
         }
@@ -120,6 +129,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
 
             private struct ChargeRect
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float Length;
@@ -128,12 +138,14 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
 
             private readonly ChargeRect[] _rects = new ChargeRect[4];
             private int _count;
+            private uint _nextSeq;
             private bool _pendingYell;
             private float _yellSec;
 
             public override void Reset()
             {
                 _count = 0;
+                _nextSeq = 0u;
                 _pendingYell = false;
             }
 
@@ -191,7 +203,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var r = ref _rects[i];
                     var weight = i == 0 && _count > 1 ? 2.0f : 1.0f;
-                    sink.SubmitHazard(HazardSpec.Rect(r.OriginXZ, r.FacingRad, r.Length, 3f, MathF.Max(world.NowSec, r.EndSec - 0.35f), r.EndSec, id: ShiningBladeActionId + (uint)i, actionId: ShiningBladeActionId, dangerWeight: weight));
+                    sink.SubmitHazard(HazardSpec.Rect(r.OriginXZ, r.FacingRad, r.Length, 3f, MathF.Max(world.NowSec, r.EndSec - 0.35f), r.EndSec, id: HazardSpec.InstanceId(ShiningBladeActionId, r.Seq), actionId: ShiningBladeActionId, dangerWeight: weight));
                 }
             }
 
@@ -204,11 +216,12 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
                 _count = 4;
             }
 
-            private static ChargeRect MakeRect(Vector2 from, Vector2 to, float endSec)
+            private ChargeRect MakeRect(Vector2 from, Vector2 to, float endSec)
             {
                 var delta = to - from;
                 return new ChargeRect
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = from,
                     FacingRad = MechanicsMath.FacingFromDirection(delta),
                     Length = delta.Length(),

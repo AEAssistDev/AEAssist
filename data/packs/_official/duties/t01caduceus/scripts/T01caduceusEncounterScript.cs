@@ -302,7 +302,7 @@ public sealed class T01caduceusEncounterScript : MultiBossEncounterScript
                             verts.Slice(0, vc),
                             world.NowSec,
                             MathF.Max(world.NowSec + 0.5f, _explosionAtSec),
-                            id: PlatformDataId ^ ((uint)i + 1u),
+                            id: HazardSpec.InstanceId(PlatformDataId, (ulong)i),
                             dangerWeight: 2.5f));
                     }
                 }

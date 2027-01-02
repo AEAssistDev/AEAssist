@@ -477,7 +477,7 @@ public sealed class M04nwickedthunderEncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Cone(
                     c.OriginXZ, c.FacingRad, 60f, HalfPi, startSec, endSec,
                     ownerEntityId: c.CasterId,
-                    id: c.ActionId ^ unchecked((uint)(activeEnd + 1)),
+                    id: HazardSpec.InstanceId(c.ActionId, c.CasterId),
                     dangerWeight: 3f,
                     actionId: c.ActionId));
                 activeEnd++;
@@ -494,7 +494,7 @@ public sealed class M04nwickedthunderEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Cone(
                         c.OriginXZ, c.FacingRad, 60f, HalfPi, startSec, endSec,
                         ownerEntityId: c.CasterId,
-                        id: c.ActionId ^ unchecked((uint)(i + 1)),
+                        id: HazardSpec.InstanceId(c.ActionId, c.CasterId),
                         dangerWeight: 2.5f,
                         actionId: c.ActionId));
                 }

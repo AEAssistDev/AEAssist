@@ -212,25 +212,6 @@
       "transitionTimeoutSec": 13
     },
     {
-      "id": "trans_6",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": -138.88,
-        "y": 2.72,
-        "z": 72.98
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": -0.99,
-        "y": -300,
-        "z": 0.03
-      },
-      "transitionMinDisplacementYalms": 25,
-      "transitionTimeoutSec": 18
-    },
-    {
       "id": "lift_7",
       "kind": "Interactable",
       "label": "Control Panel",
@@ -330,13 +311,12 @@
       "partyGatherDistanceYalms": 25
     },
     {
-      "id": "trans_automove_9",
-      "kind": "Transition",
-      "label": "auto_move_for",
+      "id": "wp_9_approach",
+      "kind": "PullAnchor",
       "position": {
-        "x": 172.29,
-        "y": -299.48,
-        "z": -0.02
+        "x": 158.78,
+        "y": -300,
+        "z": -0.07
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -346,6 +326,19 @@
           "z": -0.07
         }
       ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_automove_9",
+      "kind": "Transition",
+      "label": "auto_move_for",
+      "position": {
+        "x": 172.29,
+        "y": -299.48,
+        "z": -0.02
+      },
+      "toleranceYalms": 2.5,
       "bypassNavmesh": true,
       "directMoveDurationSec": 5,
       "expectedDestination": {
@@ -355,25 +348,6 @@
       },
       "transitionMinDisplacementYalms": 20,
       "transitionTimeoutSec": 11
-    },
-    {
-      "id": "trans_10",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": 172.29,
-        "y": -299.48,
-        "z": -0.02
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": 323.48,
-        "y": 168.84,
-        "z": 230.45
-      },
-      "transitionMinDisplacementYalms": 25,
-      "transitionTimeoutSec": 18
     },
     {
       "id": "generic_11",
@@ -436,6 +410,21 @@
       "toleranceYalms": 2.5,
       "waypoints": [
         {
+          "x": 324.922,
+          "y": 169.224,
+          "z": 259.977
+        },
+        {
+          "x": 324.922,
+          "y": 175.161,
+          "z": 287.977
+        },
+        {
+          "x": 324.922,
+          "y": 182.976,
+          "z": 315.977
+        },
+        {
           "x": 325.77,
           "y": 185.97,
           "z": 333.07
@@ -455,6 +444,16 @@
       },
       "toleranceYalms": 2.5,
       "waypoints": [
+        {
+          "x": 342.84,
+          "y": 192.091,
+          "z": 305.11
+        },
+        {
+          "x": 342.84,
+          "y": 199.939,
+          "z": 277.11
+        },
         {
           "x": 347.8,
           "y": 203.07,

@@ -200,7 +200,7 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
                 if (bestTier > 0)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
-                        bestPos, bestRadius, world.NowSec, world.NowSec + 1.0f,
+                        bestPos, bestRadius, world.NowSec, world.NowSec + 3600f,
                         HazardCertainty.DeterministicStatic, bestId, OidSmall + (uint)bestTier, dangerWeight: 2f));
                 }
             }

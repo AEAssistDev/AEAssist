@@ -110,6 +110,74 @@
       "scriptTimeoutSec": 15
     },
     {
+      "id": "wp_cave_3a",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 225.2,
+        "y": 39.584,
+        "z": -176.408
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 317.2,
+          "y": 46.754,
+          "z": -154.408
+        },
+        {
+          "x": 299.2,
+          "y": 46.705,
+          "z": -174.408
+        },
+        {
+          "x": 279.2,
+          "y": 47.325,
+          "z": -190.408
+        },
+        {
+          "x": 261.2,
+          "y": 47.562,
+          "z": -192.408
+        },
+        {
+          "x": 235.2,
+          "y": 46.716,
+          "z": -192.408
+        }
+      ],
+      "clearRadiusYalms": 16,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_cave_3b",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 213.2,
+        "y": 26.517,
+        "z": -92.408
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 225.2,
+          "y": 40.528,
+          "z": -150.408
+        },
+        {
+          "x": 215.2,
+          "y": 36.831,
+          "z": -126.408
+        },
+        {
+          "x": 207.2,
+          "y": 29.353,
+          "z": -102.408
+        }
+      ],
+      "clearRadiusYalms": 16,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "lgb_cave_3",
       "kind": "PullAnchor",
       "position": {
@@ -118,6 +186,18 @@
         "z": -125
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 225.2,
+          "y": 30.535,
+          "z": -110.408
+        },
+        {
+          "x": 231.2,
+          "y": 30.191,
+          "z": -122.408
+        }
+      ],
       "clearRadiusYalms": 16,
       "pullPolicy": "NpcTankLead"
     },

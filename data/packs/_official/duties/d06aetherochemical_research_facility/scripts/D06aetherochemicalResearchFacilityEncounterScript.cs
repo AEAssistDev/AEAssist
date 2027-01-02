@@ -98,7 +98,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                     return;
 
                 var startSec = world.NowSec;
-                var endSec = startSec + 1.5f;
+                var endSec = startSec + 3600f;
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
                     ref readonly var actor = ref world.Actors[i];
@@ -114,7 +114,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                         continue;
 
                     var id = aid ^ unchecked((uint)actor.EntityId);
-                    sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, RadiusYalms, startSec, endSec, ownerEntityId: actor.EntityId, id: id));
+                    sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, RadiusYalms, startSec, endSec, ownerEntityId: actor.EntityId, id: id) with { IsContinuousAvoidance = true });
                 }
             }
         }
@@ -593,7 +593,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                 {
                     sink.SubmitHazard(HazardSpec.Cone(
                         boss.PosXZ, facing, RangeYalms, HalfAngleRad,
-                        world.NowSec, endSec, ownerEntityId: boss.EntityId, id: AidChthonicHush, actionId: AidChthonicHush));
+                        world.NowSec, world.NowSec + 3600f, ownerEntityId: boss.EntityId, id: AidChthonicHush, actionId: AidChthonicHush) with { IsContinuousAvoidance = true });
                 }
                 else
                 {
@@ -680,7 +680,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                     var id = AidCircleOfFlames ^ unchecked((uint)member.EntityId);
                     sink.SubmitHazard(HazardSpec.Circle(
                         member.PosXZ, SpreadRadiusYalms, _startSec, _endSec,
-                        HazardCertainty.AllyOwnedDynamic, member.EntityId, id, dangerWeight: 2f));
+                        HazardCertainty.AllyOwnedDynamic, member.EntityId, id, dangerWeight: 2f, actionId: AidCircleOfFlames));
                 }
             }
         }

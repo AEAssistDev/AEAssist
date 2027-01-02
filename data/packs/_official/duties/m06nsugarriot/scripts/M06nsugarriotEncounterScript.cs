@@ -260,7 +260,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
         {
             var start = MathF.Max(now, end - 0.35f);
             for (var i = 0; i < zones.Length; i++)
-                sink.SubmitHazard(HazardSpec.Polygon(zones[i], start, end, id: ((action + 1u) << 8) + (uint)i, actionId: action));
+                sink.SubmitHazard(HazardSpec.Polygon(zones[i], start, end, id: HazardSpec.InstanceId(action + 1u, (ulong)i), actionId: action));
         }
     }
 }

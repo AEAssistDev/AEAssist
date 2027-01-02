@@ -108,9 +108,9 @@
       "kind": "Interactable",
       "label": "Damaged Winch",
       "position": {
-        "x": -3.958,
-        "y": 1.907,
-        "z": 32.35
+        "x": -3.034,
+        "y": 0.964,
+        "z": 31.967
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -296,11 +296,31 @@
       "position": {
         "x": 192.015,
         "y": -8.05,
-        "z": -212.561
+        "z": -205
       },
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 18,
       "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_7a",
+      "kind": "Transition",
+      "label": "area_transition",
+      "position": {
+        "x": 192.05,
+        "y": -8.05,
+        "z": -210.5
+      },
+      "toleranceYalms": 2.5,
+      "bypassNavmesh": true,
+      "directMoveDurationSec": 3,
+      "expectedDestination": {
+        "x": 192.14,
+        "y": 16,
+        "z": -225.46
+      },
+      "transitionMinDisplacementYalms": 15,
+      "transitionTimeoutSec": 18
     },
     {
       "id": "wp_7b",

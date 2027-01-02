@@ -202,6 +202,7 @@ public sealed class D01towerOfZotEncounterScript : MultiBossEncounterScript
     {
         private struct SphereEntry
         {
+            public ulong EntityId;
             public Vector2 OriginXZ;
             public float EndSec;
         }
@@ -224,6 +225,7 @@ public sealed class D01towerOfZotEncounterScript : MultiBossEncounterScript
             {
                 _spheres[_count++] = new SphereEntry
                 {
+                    EntityId = actor.EntityId,
                     OriginXZ = actor.PosXZ,
                     EndSec = nowSec + (_numCasts == 0 ? firstDelaySec : repeatDelaySec)
                 };
@@ -247,7 +249,7 @@ public sealed class D01towerOfZotEncounterScript : MultiBossEncounterScript
                 if (riskyLeadSec > 0f && s.EndSec - riskyLeadSec >= world.NowSec)
                     continue;
                 var start = MathF.Max(world.NowSec, s.EndSec - 0.35f);
-                var spec = HazardSpec.Circle(s.OriginXZ, 15f, start, s.EndSec, id: actionId + (uint)i, actionId: actionId);
+                var spec = HazardSpec.Circle(s.OriginXZ, 15f, start, s.EndSec, id: HazardSpec.InstanceId(actionId, s.EntityId), actionId: actionId);
                 sink.SubmitHazard(in spec);
             }
         }

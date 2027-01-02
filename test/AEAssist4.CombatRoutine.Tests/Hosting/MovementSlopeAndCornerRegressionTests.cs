@@ -251,7 +251,7 @@ public sealed class MovementSlopeAndCornerRegressionTests
         Assert.NotNull(trans5.ExpectedDestination);
         Assert.InRange(trans5.ExpectedDestination!.Value.Y, -112f, -108f);
 
-        // 模拟实机 trans_5：先直走经过斜坡底部有效网格点 (110.6,42.6,265.5)，再跨副地图落至下层 (101.7,-110.4,-1.1) 并触发 SawBetweenAreas，
+        // 模拟实机 trans_5：先直走经过斜坡底部贴地有效点 (106.82,34.067,265.506)，再跨副地图落至下层 (101.7,-110.4,-1.1) 并触发 SawBetweenAreas，
         // 必须立刻识别转场完成并推进至 pull_6，绝不再卡在 RunningNode 反向寻路。
         var engine = new DutyFlowEngine(new TestDutyFlowPort());
         Assert.True(engine.Start(doc, DutyFlowRoleCategory.Caster, approach.Position.ToVector3(), nowSec: 0f).IsValid);
@@ -261,9 +261,9 @@ public sealed class MovementSlopeAndCornerRegressionTests
         Assert.Equal("trans_5", rampStep.NodeId);
         Assert.True(rampStep.MoveRequest.IsActive);
         Assert.Equal(DutyFlowTravelMode.OffMeshTransitionDirect, rampStep.MoveRequest.TravelMode);
-        Assert.Equal(new Vector3(110.6f, 42.6f, 265.5f), rampStep.MoveRequest.TargetPosition);
+        Assert.Equal(new Vector3(106.82f, 34.067f, 265.506f), rampStep.MoveRequest.TargetPosition);
 
-        var triggerStep = engine.Tick(MakeFlowContext(new Vector3(110.6f, 42.6f, 265.5f), nowSec: 4.5f));
+        var triggerStep = engine.Tick(MakeFlowContext(new Vector3(106.82f, 34.067f, 265.506f), nowSec: 4.5f));
         Assert.Equal("trans_5", triggerStep.NodeId);
         Assert.True(triggerStep.MoveRequest.IsActive);
         Assert.Equal(DutyFlowTravelMode.OffMeshTransitionDirect, triggerStep.MoveRequest.TravelMode);

@@ -172,7 +172,7 @@ public sealed class T03thordanEncounterScript : EcsEncounterModule
                 var aim = Aim(_heading + (step - _step) * Turn);
                 var end = MathF.Max(world.NowSec + 0.1f, _hitAt + (step - _step) * Interval);
                 var line = HazardSpec.Rect(from, MechanicsMath.FacingBetween(from, aim), Vector2.Distance(from, aim),
-                    3f, MathF.Max(world.NowSec, end - 0.35f), end, id: (uint)_knight ^ ((uint)step << 24), actionId: 4210u);
+                    3f, MathF.Max(world.NowSec, end - 0.35f), end, id: HazardSpec.InstanceId(HazardSpec.InstanceId(4210u, _knight), (ulong)step), actionId: 4210u);
                 if (step == _step) sink.SubmitHazard(in line);
                 else sink.SubmitFutureHazard(in line);
                 from = Landing(from, aim);

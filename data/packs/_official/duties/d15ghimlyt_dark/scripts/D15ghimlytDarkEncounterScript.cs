@@ -186,14 +186,18 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
             private const int MaxCones = 8;
 
             private readonly float[] _rotations = new float[MaxCones];
+            private readonly uint[] _seqs = new uint[MaxCones];
             private int _count;
+            private uint _nextSeq;
             private float _openingFireRad;
             private float _openingFireEndSec;
 
             public override void Reset()
             {
                 Array.Clear(_rotations, 0, _count);
+                Array.Clear(_seqs, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _openingFireRad = 0f;
                 _openingFireEndSec = 0f;
             }
@@ -219,13 +223,20 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
                 if (state == 0x001)
                 {
                     if (index < 0 && _count < MaxCones)
-                        _rotations[_count++] = rot;
+                    {
+                        _rotations[_count] = rot;
+                        _seqs[_count] = ++_nextSeq;
+                        _count++;
+                    }
                 }
                 else if (index >= 0)
                 {
                     _count--;
                     if (index < _count)
+                    {
                         Array.Copy(_rotations, index + 1, _rotations, index, _count - index);
+                        Array.Copy(_seqs, index + 1, _seqs, index, _count - index);
+                    }
                 }
             }
 
@@ -253,7 +264,7 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
                     var spec = HazardSpec.Cone(
                         ArenaCenter, _rotations[i], ConeRadius, ConeHalfAngleRad,
                         world.NowSec, world.NowSec + 10f,
-                        id: FireVoidzoneDataId ^ (uint)(i + 1), dangerWeight: 2.5f, actionId: 0u);
+                        id: HazardSpec.InstanceId(FireVoidzoneDataId, _seqs[i]), dangerWeight: 2.5f, actionId: 0u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -902,7 +913,7 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
                     var current = wave == firstWave || tank.CasterId != 0;
                     var spec = HazardSpec.Circle(
                         tank.Origin, BurstRadius, MathF.Max(now, tank.EndSec - SnapshotLeadSec), MathF.Max(tank.EndSec, now + 0.1f),
-                        id: (BurstActionId << 8) | (uint)i, dangerWeight: current ? 3f : 1.5f, actionId: BurstActionId);
+                        id: HazardSpec.InstanceId(BurstActionId, (ulong)i), dangerWeight: current ? 3f : 1.5f, actionId: BurstActionId);
                     // The crossing line and the side bursts must constrain the same path.
                     if (current || spec.StartSec <= now + SolverConfig.Default.L0HorizonSafeSec)
                         sink.SubmitHazard(in spec);

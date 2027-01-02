@@ -235,7 +235,7 @@ public sealed class D18copperbellMinesHardEncounterScript : MultiBossEncounterSc
                         c.LastTimeSec,
                         c.LastTimeSec + 0.6f,
                         ownerEntityId: c.CasterId,
-                        id: SandPillarActionId ^ ((uint)i + 1u) * 2654435761u,
+                        id: HazardSpec.InstanceId(SandPillarActionId, c.CasterId),
                         dangerWeight: 2.5f, actionId: SandPillarActionId));
                 }
             }

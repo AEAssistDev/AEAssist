@@ -204,6 +204,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
             private struct CastEntry
             {
                 public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float StartSec;
                 public float EndSec;
@@ -211,11 +212,13 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
 
             private readonly CastEntry[] _casts = new CastEntry[MaxCasts];
             private int _count;
+            private uint _nextSeq;
 
             public override void Reset()
             {
                 Array.Clear(_casts, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidPainMire);
@@ -228,6 +231,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 _casts[_count++] = new CastEntry
                 {
                     CasterId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     StartSec = nowSec,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.5f
@@ -263,7 +267,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var c = ref _casts[i];
-                    var spec = HazardSpec.Circle(c.OriginXZ, RadiusYalms, MathF.Max(world.NowSec, c.EndSec - 0.5f), c.EndSec, ownerEntityId: c.CasterId, id: AidPainMire ^ (uint)i, dangerWeight: 1.5f, actionId: AidPainMire);
+                    var spec = HazardSpec.Circle(c.OriginXZ, RadiusYalms, MathF.Max(world.NowSec, c.EndSec - 0.5f), c.EndSec, ownerEntityId: c.CasterId, id: HazardSpec.InstanceId(AidPainMire, c.Seq), dangerWeight: 1.5f, actionId: AidPainMire);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -572,7 +576,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < DropRects.Length; i++)
                 {
                     var r = DropRects[i];
-                    var spec = HazardSpec.Rect(r.Center, 0f, r.HalfL, r.HalfW, startSec, _endSec, backLengthYalms: r.HalfL, id: 0x113A00u + (uint)i, dangerWeight: 3f, actionId: AidBeastlyFury);
+                    var spec = HazardSpec.Rect(r.Center, 0f, r.HalfL, r.HalfW, startSec, _endSec, backLengthYalms: r.HalfL, id: HazardSpec.InstanceId(AidBeastlyFury, (ulong)i), dangerWeight: 3f, actionId: AidBeastlyFury);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -932,7 +936,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
 
                 for (var i = 0; i < CraterCenters.Length; i++)
                 {
-                    var spec = HazardSpec.Circle(CraterCenters[i], 7.5f, _startSec, _endSec, id: 0x113B00u + (uint)i, dangerWeight: 2.5f, actionId: AidWildRageKnockback) with { KnockbackDependent = true };
+                    var spec = HazardSpec.Circle(CraterCenters[i], 7.5f, _startSec, _endSec, id: HazardSpec.InstanceId(AidWildRageKnockback, (ulong)i), dangerWeight: 2.5f, actionId: AidWildRageKnockback) with { KnockbackDependent = true };
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -1001,7 +1005,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 {
                     for (var i = 0; i < _count; i++)
                     {
-                        var spec = HazardSpec.Circle(_craters[i], CraterRadiusYalms, world.NowSec, world.NowSec + 1f, id: 0x113C00u + (uint)i, dangerWeight: 5f);
+                        var spec = HazardSpec.Circle(_craters[i], CraterRadiusYalms, world.NowSec, world.NowSec + 3600f, id: HazardSpec.InstanceId(0x113C00u, (ulong)i), dangerWeight: 5f);
                         sink.SubmitHazard(in spec);
                     }
                     return;

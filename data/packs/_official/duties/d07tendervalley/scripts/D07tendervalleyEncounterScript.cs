@@ -265,13 +265,12 @@ public sealed class D07tendervalleyEncounterScript : MultiBossEncounterScript
 
                 var startSec = MathF.Max(world.NowSec, _slots[i].SpawnAtSec);
                 var endSec = _slots[i].SpawnAtSec + PreviewDurationSec;
-                var id = 0xD074_0000u ^ (_slots[i].ActionId * 16777619u) ^ (uint)i;
                 sink.SubmitHazard(HazardSpec.Circle(
                     _slots[i].OriginXZ,
                     _slots[i].Radius,
                     startSec,
                     endSec,
-                    id: id,
+                    id: HazardSpec.InstanceId(_slots[i].ActionId, (ulong)i),
                     dangerWeight: 5.0f,
                     actionId: _slots[i].ActionId) with
                 {
@@ -489,7 +488,6 @@ public sealed class D07tendervalleyEncounterScript : MultiBossEncounterScript
 
                 var startSec = MathF.Max(world.NowSec, _slots[i].EndSec - HazardWarnWindowSec);
                 var endSec = MathF.Max(_slots[i].EndSec, world.NowSec + 0.1f);
-                var id = (uint)(_slots[i].EntityId & 0xFFFF_FFFFUL) ^ (_slots[i].ActionId * 16777619u);
                 sink.SubmitHazard(HazardSpec.Rect(
                     _slots[i].OriginXZ,
                     _slots[i].FacingRad,
@@ -497,7 +495,7 @@ public sealed class D07tendervalleyEncounterScript : MultiBossEncounterScript
                     HalfWidthYalms,
                     startSec,
                     endSec,
-                    id: id,
+                    id: HazardSpec.InstanceId(_slots[i].ActionId, _slots[i].EntityId),
                     dangerWeight: 6.0f,
                     actionId: _slots[i].ActionId) with
                 {

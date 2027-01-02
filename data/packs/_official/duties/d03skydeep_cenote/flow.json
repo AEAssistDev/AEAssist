@@ -461,6 +461,35 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "wp_17_stairs",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 104.272,
+        "y": -190,
+        "z": -203.146
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 68.272,
+          "y": -207.166,
+          "z": -161.146
+        },
+        {
+          "x": 90.272,
+          "y": -201.331,
+          "z": -175.146
+        },
+        {
+          "x": 100.272,
+          "y": -197.761,
+          "z": -185.146
+        }
+      ],
+      "clearRadiusYalms": 16,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "chest_18",
       "kind": "Interactable",
       "position": {

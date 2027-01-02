@@ -92,6 +92,7 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
 
             private struct AoeEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float RadiusYalms;
                 public float EndSec;
@@ -99,11 +100,13 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
 
             private readonly AoeEntry[] _aoes = new AoeEntry[MaxAoes];
             private int _count;
+            private uint _nextSeq;
 
             public override void Reset()
             {
                 Array.Clear(_aoes, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -131,6 +134,7 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
                                     {
                                         _aoes[_count++] = new AoeEntry
                                         {
+                                            Seq = ++_nextSeq,
                                             OriginXZ = initial + step * j,
                                             RadiusYalms = j != 7 ? 4f : 10f,
                                             EndSec = nowSec + 0.9f * j
@@ -157,6 +161,7 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
                         {
                             _aoes[_count++] = new AoeEntry
                             {
+                                Seq = ++_nextSeq,
                                 OriginXZ = caster.PosXZ,
                                 RadiusYalms = 10f,
                                 EndSec = nowSec + 3.1f
@@ -188,7 +193,7 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
                     ref readonly var aoe = ref _aoes[i];
                     var endSec = MathF.Max(aoe.EndSec, world.NowSec + 0.2f);
                     var weight = i == 0 ? 1.5f : 1f;
-                    var hazard = HazardSpec.Circle(aoe.OriginXZ, aoe.RadiusYalms, world.NowSec, endSec, id: SandPillarId + (uint)i, dangerWeight: weight, actionId: SandPillarId);
+                    var hazard = HazardSpec.Circle(aoe.OriginXZ, aoe.RadiusYalms, world.NowSec, endSec, id: HazardSpec.InstanceId(SandPillarId, aoe.Seq), dangerWeight: weight, actionId: SandPillarId);
                     sink.SubmitHazard(in hazard);
                 }
             }

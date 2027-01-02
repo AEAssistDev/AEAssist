@@ -87,7 +87,7 @@ public sealed class Pilgrimstraverse1286EncounterScript : EncounterModule, IEnco
                 return;
 
             sink.SubmitHazard(HazardSpec.Cone(_originXZ, _facingRad, 60f, ConeHalfAngleRad, _startSec, _endSec, id: AidSpineshot, actionId: AidSpineshot));
-            sink.SubmitHazard(HazardSpec.Cone(_originXZ, _facingRad + MathF.PI, 60f, ConeHalfAngleRad, _startSec, _endSec, id: AidSpineshot ^ 1u));
+            sink.SubmitHazard(HazardSpec.Cone(_originXZ, _facingRad + MathF.PI, 60f, ConeHalfAngleRad, _startSec, _endSec, id: AidSpineshot ^ 1u, actionId: AidSpineshot));
         }
     }
 
@@ -213,11 +213,47 @@ public sealed class Pilgrimstraverse1286EncounterScript : EncounterModule, IEnco
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == AidBig2)
+            if (cast.ActionId is AidSmall2 or AidBig2)
+                RemoveAoe(caster.EntityId, cast.ActionId == AidSmall2);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is AidSmall2 or AidBig2)
+                RemoveAoe(caster.EntityId, cast.ActionId == AidSmall2);
+        }
+
+        private void RemoveAoe(ulong casterId, bool isSmall)
+        {
+            if (casterId != 0UL)
             {
-                Array.Clear(_aoes, 0, _aoeCount);
-                _aoeCount = 0;
+                for (var i = _aoeCount - 1; i >= 0; i--)
+                {
+                    if (_aoes[i].CasterId == casterId)
+                    {
+                        RemoveAoeAt(i);
+                        return;
+                    }
+                }
+                return;
             }
+
+            for (var i = _aoeCount - 1; i >= 0; i--)
+            {
+                if (_aoes[i].IsSmall == isSmall)
+                {
+                    RemoveAoeAt(i);
+                    return;
+                }
+            }
+        }
+
+        private void RemoveAoeAt(int index)
+        {
+            var remaining = _aoeCount - index - 1;
+            if (remaining > 0)
+                Array.Copy(_aoes, index + 1, _aoes, index, remaining);
+            _aoes[--_aoeCount] = default;
         }
 
         public override void Update(in EncounterWorldView world)
@@ -236,8 +272,9 @@ public sealed class Pilgrimstraverse1286EncounterScript : EncounterModule, IEnco
                 ref readonly var e = ref _aoes[i];
                 var len = e.IsSmall ? 10f : 30f;
                 var hw = e.IsSmall ? 5f : 15f;
-                var id = (e.IsSmall ? AidSmall2 : AidBig2) ^ unchecked((uint)e.CasterId);
-                sink.SubmitHazard(HazardSpec.Rect(e.OriginXZ, e.FacingRad, len, hw, e.StartSec, e.EndSec, id: id));
+                var actionId = e.IsSmall ? AidSmall2 : AidBig2;
+                var id = actionId ^ unchecked((uint)e.CasterId);
+                sink.SubmitHazard(HazardSpec.Rect(e.OriginXZ, e.FacingRad, len, hw, e.StartSec, e.EndSec, id: id, actionId: actionId));
             }
         }
 
@@ -443,7 +480,7 @@ public sealed class Pilgrimstraverse1286EncounterScript : EncounterModule, IEnco
                 var angVel = _seqs[i].IncrementRad / IntervalSec;
                 sink.SubmitHazard(HazardSpec.Cone(
                     _seqs[i].OriginXZ, _seqs[i].FacingRad, 60f, ConeHalfAngleRad,
-                    world.NowSec, _seqs[i].NextHitSec, id: AidSpinningNeedles ^ (uint)i,
+                    world.NowSec, _seqs[i].NextHitSec, id: HazardSpec.InstanceId(AidSpinningNeedles, (ulong)i),
                     actionId: AidSpinningNeedles,
                     dangerWeight: 2f, isRotating: true, angularVelocityRadPerSec: angVel, motionRefSec: world.NowSec));
             }

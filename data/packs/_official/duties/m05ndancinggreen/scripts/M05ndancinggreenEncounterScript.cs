@@ -152,6 +152,7 @@ public sealed class M05ndancinggreenEncounterScript : EcsEncounterModule
 
         private struct Entry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -215,6 +216,7 @@ public sealed class M05ndancinggreenEncounterScript : EcsEncounterModule
 
             _entries[_count++] = new Entry
             {
+                Seq = _nextSeq++,
                 CasterId = caster.EntityId,
                 ActionId = cast.ActionId,
                 OriginXZ = origin,
@@ -257,7 +259,7 @@ public sealed class M05ndancinggreenEncounterScript : EcsEncounterModule
             {
                 ref readonly var e = ref _entries[i];
                 var startSec = MathF.Max(world.NowSec, e.EndSec - SnapshotWindowSec);
-                var hazardId = e.ActionId ^ (_nextSeq * 0x101u + (uint)i);
+                var hazardId = HazardSpec.InstanceId(e.ActionId, (ulong)e.Seq << 1);
                 sink.SubmitHazard(HazardSpec.Rect(
                     e.OriginXZ, e.FacingRad, e.LengthYalms, e.HalfWidthYalms,
                     startSec, e.EndSec, backLengthYalms: 0f,
@@ -271,7 +273,7 @@ public sealed class M05ndancinggreenEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Rect(
                         flipOrigin, flipFacing, 20f, 20f,
                         e.EndSec, e.EndSec + 3.5f, backLengthYalms: 0f,
-                        ownerEntityId: e.CasterId, id: hazardId ^ 0x80000000u, dangerWeight: 2.0f, actionId: e.ActionId));
+                        ownerEntityId: e.CasterId, id: HazardSpec.InstanceId(e.ActionId, ((ulong)e.Seq << 1) | 1UL), dangerWeight: 2.0f, actionId: e.ActionId));
                 }
             }
         }

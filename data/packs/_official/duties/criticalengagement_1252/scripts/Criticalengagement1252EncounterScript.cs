@@ -110,6 +110,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
     {
         private struct RectEntry
         {
+            public uint Seq;
             public Vector2 Origin;
             public float FacingRad;
             public float HalfWidth;
@@ -119,6 +120,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
         private readonly ConcentricAoeComponent _encroaching;
         private readonly RectEntry[] _aoes = new RectEntry[9];
         private int _count;
+        private uint _nextSeq;
 
         public RoughWatersTidelineComponent(EncounterModule module, ConcentricAoeComponent encroaching)
             : base(module)
@@ -126,7 +128,11 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
             _encroaching = encroaching;
         }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            _count = 0;
+            _nextSeq = 0u;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
@@ -144,7 +150,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
             var pos = caster.PosXZ;
             var act = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
             var loc = cast.HasLocation ? cast.LocationXZ : pos;
-            _aoes[_count++] = new RectEntry { Origin = loc, FacingRad = rot, HalfWidth = 5f, ActivationSec = act };
+            _aoes[_count++] = new RectEntry { Seq = ++_nextSeq, Origin = loc, FacingRad = rot, HalfWidth = 5f, ActivationSec = act };
 
             var dir1 = OcDir(OcRoundRad(rot + MathF.PI, 1f));
             var dir2 = OcDir(OcRoundRad(rot, 1f));
@@ -156,6 +162,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
                 var adj = (7.5f + 5f * i) * dirOrtho;
                 _aoes[_count++] = new RectEntry
                 {
+                    Seq = ++_nextSeq,
                     Origin = pos - 25f * dir1 + adj,
                     FacingRad = rot + MathF.PI,
                     HalfWidth = 2.5f,
@@ -163,6 +170,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
                 };
                 _aoes[_count++] = new RectEntry
                 {
+                    Seq = ++_nextSeq,
                     Origin = pos - 25f * dir2 - adj,
                     FacingRad = rot,
                     HalfWidth = 2.5f,
@@ -195,7 +203,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
                 var isRisky = (max == 4 && i < 2) || (max == 3 && i == 0) || (max == 2 && i < 2);
                 if (!isRisky)
                     continue;
-                sink.SubmitHazard(HazardSpec.Rect(a.Origin, a.FacingRad, 50f, a.HalfWidth, world.NowSec, a.ActivationSec, id: 417710u + (uint)i, actionId: 41771u));
+                sink.SubmitHazard(HazardSpec.Rect(a.Origin, a.FacingRad, 50f, a.HalfWidth, world.NowSec, a.ActivationSec, id: HazardSpec.InstanceId(41771u, a.Seq), actionId: 41771u));
             }
         }
     }
@@ -461,7 +469,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
             for (var i = 0; i < _count; i++)
             {
                 var s = _spheres[i];
-                sink.SubmitHazard(HazardSpec.Circle(s.Origin, 11f, s.StartSec, s.EndSec, ownerEntityId: s.EntityId, id: 413860u + (uint)i, actionId: 41386u));
+                sink.SubmitHazard(HazardSpec.Circle(s.Origin, 11f, s.StartSec, s.EndSec, ownerEntityId: s.EntityId, id: HazardSpec.InstanceId(41386u, s.EntityId), actionId: 41386u));
             }
         }
     }
@@ -774,7 +782,7 @@ public sealed partial class Criticalengagement1252EncounterScript : MultiBossEnc
             for (var i = 0; i < _count; i++)
             {
                 var m = _muds[i];
-                sink.SubmitHazard(HazardSpec.Circle(m.Origin, 16f, m.StartSec, m.EndSec, ownerEntityId: m.EntityId, id: 298080u + (uint)i, actionId: 29808u));
+                sink.SubmitHazard(HazardSpec.Circle(m.Origin, 16f, m.StartSec, m.EndSec, ownerEntityId: m.EntityId, id: HazardSpec.InstanceId(29808u, m.EntityId), actionId: 29808u));
             }
         }
     }

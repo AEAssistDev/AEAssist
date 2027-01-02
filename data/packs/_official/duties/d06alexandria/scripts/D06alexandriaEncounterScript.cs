@@ -982,6 +982,7 @@ public sealed class D06alexandriaEncounterScript : MultiBossEncounterScript
 
             private struct Sequence
             {
+                public uint Seq;
                 public Vector2 CenterXZ;
                 public int Step; // 0 = circle 10, 1 = donut 10-20, 2 = donut 20-30
                 public float NextHitSec;
@@ -989,6 +990,7 @@ public sealed class D06alexandriaEncounterScript : MultiBossEncounterScript
 
             private readonly Sequence[] _sequences = new Sequence[4];
             private int _count;
+            private uint _nextSeq;
 
             public TernaryChargeComponent(EncounterModule module) : base(module) { }
 
@@ -996,6 +998,7 @@ public sealed class D06alexandriaEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_sequences, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1012,6 +1015,7 @@ public sealed class D06alexandriaEncounterScript : MultiBossEncounterScript
                 var center = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                 _sequences[_count++] = new Sequence
                 {
+                    Seq = ++_nextSeq,
                     CenterXZ = center,
                     Step = 0,
                     NextHitSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f
@@ -1063,12 +1067,11 @@ public sealed class D06alexandriaEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var seq = ref _sequences[i];
-                    var id = 0xD0620200u + (uint)(i * 4 + seq.Step);
                     var spec = seq.Step switch
                     {
-                        0 => HazardSpec.Circle(seq.CenterXZ, 10f, world.NowSec, seq.NextHitSec, id: id, actionId: AidCharge1),
-                        1 => HazardSpec.Donut(seq.CenterXZ, 10f, 20f, world.NowSec, seq.NextHitSec, id: id, actionId: AidCharge2),
-                        _ => HazardSpec.Donut(seq.CenterXZ, 20f, 30f, world.NowSec, seq.NextHitSec, id: id, actionId: AidCharge3)
+                        0 => HazardSpec.Circle(seq.CenterXZ, 10f, world.NowSec, seq.NextHitSec, id: HazardSpec.InstanceId(AidCharge1, seq.Seq), actionId: AidCharge1),
+                        1 => HazardSpec.Donut(seq.CenterXZ, 10f, 20f, world.NowSec, seq.NextHitSec, id: HazardSpec.InstanceId(AidCharge2, seq.Seq), actionId: AidCharge2),
+                        _ => HazardSpec.Donut(seq.CenterXZ, 20f, 30f, world.NowSec, seq.NextHitSec, id: HazardSpec.InstanceId(AidCharge3, seq.Seq), actionId: AidCharge3)
                     };
                     sink.SubmitHazard(in spec);
                 }

@@ -403,9 +403,15 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
             private const uint VoidSparkActionId = 3780u;
             private readonly Vector2[] _positions = new Vector2[8];
             private readonly float[] _ends = new float[8];
+            private readonly uint[] _seqs = new uint[8];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(VoidSparkActionId);
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -414,6 +420,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
                     return;
                 _positions[_count] = actor.PosXZ;
                 _ends[_count] = nowSec + 9.8f;
+                _seqs[_count] = ++_nextSeq;
                 _count++;
             }
 
@@ -426,6 +433,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
                 {
                     _positions[i] = _positions[i + 1];
                     _ends[i] = _ends[i + 1];
+                    _seqs[i] = _seqs[i + 1];
                 }
             }
 
@@ -440,6 +448,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
                         {
                             _positions[j] = _positions[j + 1];
                             _ends[j] = _ends[j + 1];
+                            _seqs[j] = _seqs[j + 1];
                         }
                     }
                 }
@@ -452,7 +461,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
                     var endSec = _ends[i];
                     if (endSec <= world.NowSec)
                         continue;
-                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 8f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: VoidSparkActionId + (uint)i, actionId: VoidSparkActionId));
+                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 8f, MathF.Max(world.NowSec, endSec - 0.35f), endSec, id: HazardSpec.InstanceId(VoidSparkActionId, _seqs[i]), actionId: VoidSparkActionId));
                 }
             }
         }

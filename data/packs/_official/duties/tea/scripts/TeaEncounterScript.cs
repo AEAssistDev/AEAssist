@@ -287,6 +287,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             public float HalfWidth;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly byte[] _orderBySlot = new byte[8];
@@ -294,6 +295,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
         private readonly byte[] _pendingOrders = new byte[8];
         private int _pendingOrderCount;
         private readonly ActiveRect[] _chakrams = new ActiveRect[4];
+        private uint _nextSeq;
         private float _endSec;
         private int _hitsDone;
         private bool _wormholeMode;
@@ -416,7 +418,8 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                             Length = 73f,
                             HalfWidth = 3f,
                             EndSec = nowSec + (cast.DurationSec > 0f ? cast.DurationSec : 6f),
-                            ActionId = AidEyeOfTheChakram
+                            ActionId = AidEyeOfTheChakram,
+                            Seq = ++_nextSeq
                         };
                         break;
                     }
@@ -464,7 +467,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Rect(_chakrams[i].OriginXZ, _chakrams[i].FacingRad,
                         _chakrams[i].Length, _chakrams[i].HalfWidth, now, _chakrams[i].EndSec,
-                        id: AidEyeOfTheChakram + (uint)i, dangerWeight: 8f, actionId: AidEyeOfTheChakram));
+                        id: HazardSpec.InstanceId(AidEyeOfTheChakram, _chakrams[i].Seq), dangerWeight: 8f, actionId: AidEyeOfTheChakram));
                 }
             }
 
@@ -580,6 +583,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             public float HalfAngle;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private struct ActiveCircle
@@ -589,10 +593,12 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             public float Radius;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly ActiveCone[] _cones = new ActiveCone[12];
         private readonly ActiveCircle[] _circles = new ActiveCircle[8];
+        private uint _nextSeq;
         private bool _cascadeActive;
         private float _cascadeEndSec;
         private bool _handPainActive;
@@ -728,7 +734,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             {
                 if (!_cones[i].Active)
                 {
-                    _cones[i] = new ActiveCone { Active = true, OriginXZ = origin, FacingRad = facing, Range = range, HalfAngle = halfAngle, EndSec = endSec, ActionId = aid };
+                    _cones[i] = new ActiveCone { Active = true, OriginXZ = origin, FacingRad = facing, Range = range, HalfAngle = halfAngle, EndSec = endSec, ActionId = aid, Seq = ++_nextSeq };
                     return;
                 }
             }
@@ -740,7 +746,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             {
                 if (!_circles[i].Active)
                 {
-                    _circles[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid };
+                    _circles[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid, Seq = ++_nextSeq };
                     return;
                 }
             }
@@ -769,7 +775,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Cone(_cones[i].OriginXZ, _cones[i].FacingRad,
                         _cones[i].Range, _cones[i].HalfAngle, now, _cones[i].EndSec,
-                        id: _cones[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _cones[i].ActionId));
+                        id: HazardSpec.InstanceId(_cones[i].ActionId, _cones[i].Seq), dangerWeight: 6f, actionId: _cones[i].ActionId));
                 }
             }
             for (var i = 0; i < _circles.Length; i++)
@@ -777,7 +783,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                 if (_circles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_circles[i].PosXZ, _circles[i].Radius,
-                        now, _circles[i].EndSec, id: _circles[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _circles[i].ActionId));
+                        now, _circles[i].EndSec, id: HazardSpec.InstanceId(_circles[i].ActionId, _circles[i].Seq), dangerWeight: 6f, actionId: _circles[i].ActionId));
                 }
             }
             if (_cascadeActive)
@@ -877,9 +883,11 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             public float Radius;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly ActiveCircle[] _circles = new ActiveCircle[12];
+        private uint _nextSeq;
         private bool _jKickActive;
         private float _jKickEndSec;
         private bool _whirlwindActive;
@@ -1128,7 +1136,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             {
                 if (!_circles[i].Active)
                 {
-                    _circles[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid };
+                    _circles[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid, Seq = ++_nextSeq };
                     return;
                 }
             }
@@ -1162,7 +1170,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                 if (_circles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_circles[i].PosXZ, _circles[i].Radius,
-                        now, _circles[i].EndSec, id: _circles[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _circles[i].ActionId));
+                        now, _circles[i].EndSec, id: HazardSpec.InstanceId(_circles[i].ActionId, _circles[i].Seq), dangerWeight: 6f, actionId: _circles[i].ActionId));
                 }
             }
             if (_spinCrusherActive)
@@ -2340,13 +2348,18 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             {
                 var r = _repentanceSoaks == 0 ? 8f : _repentanceSoaks == 1 ? 6f : 3f;
                 Span<Vector2> puddles = stackalloc Vector2[2];
+                Span<ulong> puddleIds = stackalloc ulong[2];
                 var puddleCount = 0;
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
                     if (world.Actors[i].DataId == OidWormhole1)
                     {
                         if (puddleCount < 2)
-                            puddles[puddleCount++] = world.Actors[i].PosXZ;
+                        {
+                            puddles[puddleCount] = world.Actors[i].PosXZ;
+                            puddleIds[puddleCount] = world.Actors[i].EntityId;
+                            puddleCount++;
+                        }
                         sink.SubmitRadarMarker(new RadarMarkerSpec
                         {
                             Id = 0x887350u + (uint)(i & 0xF),
@@ -2368,7 +2381,10 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                     var oddWest = !string.Equals(whPrio, "jp_game8", StringComparison.OrdinalIgnoreCase);
 
                     if (puddleCount == 2 && (oddWest ? puddles[1].X < puddles[0].X : puddles[1].X > puddles[0].X))
+                    {
                         (puddles[0], puddles[1]) = (puddles[1], puddles[0]);
+                        (puddleIds[0], puddleIds[1]) = (puddleIds[1], puddleIds[0]);
+                    }
 
                     var soakerMask = PartyBitMask.Empty;
                     var oddPref = PartyPosition.None;
@@ -2402,10 +2418,11 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                     var selfIsSoaker = soakerMask.Bits == 0UL || ((uint)selfSlot < 8u && soakerMask.Has(selfSlot));
                     if (!selfIsSoaker)
                     {
+                        var repAid = AidRepentance1 + (uint)_repentanceSoaks;
                         for (var p = 0; p < puddleCount; p++)
                         {
-                            sink.SubmitHazard(HazardSpec.Circle(puddles[p], r, now, now + 2.5f,
-                                id: AidRepentance1 + (uint)(_repentanceSoaks * 4 + p), dangerWeight: 6f, actionId: AidRepentance1 + (uint)_repentanceSoaks));
+                            sink.SubmitHazard(HazardSpec.Circle(puddles[p], r, now, now + 3600f,
+                                id: HazardSpec.InstanceId(repAid, puddleIds[p]), dangerWeight: 6f, actionId: repAid));
                         }
                     }
                     else
@@ -3021,9 +3038,11 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             public float Radius;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly ActiveCircle[] _almighty = new ActiveCircle[24];
+        private uint _nextSeq;
         private readonly ulong[] _cloneBySlot = new ulong[8];
         private int _alphaFirst; // 1=move, 2=stay
         private int _alphaSecond;
@@ -3213,7 +3232,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             {
                 if (!_almighty[i].Active)
                 {
-                    _almighty[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid };
+                    _almighty[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = r, EndSec = endSec, ActionId = aid, Seq = ++_nextSeq };
                     return;
                 }
             }
@@ -3256,7 +3275,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                 if (_almighty[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_almighty[i].PosXZ, _almighty[i].Radius,
-                        now, _almighty[i].EndSec, id: _almighty[i].ActionId + (uint)i, dangerWeight: 8f, actionId: _almighty[i].ActionId));
+                        now, _almighty[i].EndSec, id: HazardSpec.InstanceId(_almighty[i].ActionId, _almighty[i].Seq), dangerWeight: 8f, actionId: _almighty[i].ActionId));
                 }
             }
             if (_sacramentActive)

@@ -50,12 +50,17 @@ public sealed class P6shegemoneEncounterScript : EcsEncounterModule
 
     private sealed class SpreadStackExclusionComponent : EncounterComponent
     {
+        private struct SpreadEntry
+        {
+            public ulong CasterId;
+            public ulong TargetId;
+            public float EndSec;
+        }
+
         private readonly StackWithCastComponent _stackA;
         private readonly StackWithCastComponent _stackB;
-        private readonly ulong[] _pendingSpreadIds = new ulong[8];
-        private int _pendingSpreadCount;
-        private PartyBitMask _spreadMask;
-        private float _endSec;
+        private readonly SpreadEntry[] _spreads = new SpreadEntry[8];
+        private int _spreadCount;
 
         public SpreadStackExclusionComponent(EncounterModule module, StackWithCastComponent stackA, StackWithCastComponent stackB)
             : base(module)
@@ -66,9 +71,8 @@ public sealed class P6shegemoneEncounterScript : EcsEncounterModule
 
         public override void Reset()
         {
-            _pendingSpreadCount = 0;
-            _spreadMask = PartyBitMask.Empty;
-            _endSec = 0f;
+            Array.Clear(_spreads, 0, _spreadCount);
+            _spreadCount = 0;
             _stackA.ClearDynamicForbiddenPlayers();
             _stackB.ClearDynamicForbiddenPlayers();
         }
@@ -78,47 +82,104 @@ public sealed class P6shegemoneEncounterScript : EcsEncounterModule
             if (cast.ActionId is not (30862u or 30864u or 30848u))
                 return;
             var targetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId;
-            if (targetId != 0UL && _pendingSpreadCount < _pendingSpreadIds.Length)
-                _pendingSpreadIds[_pendingSpreadCount++] = targetId;
+            if (targetId == 0UL)
+                return;
             var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.5f;
-            if (end > _endSec) _endSec = end;
+            for (var i = 0; i < _spreadCount; i++)
+            {
+                if ((caster.EntityId != 0UL && _spreads[i].CasterId == caster.EntityId) || _spreads[i].TargetId == targetId)
+                {
+                    _spreads[i].CasterId = caster.EntityId;
+                    _spreads[i].TargetId = targetId;
+                    _spreads[i].EndSec = end;
+                    return;
+                }
+            }
+            if (_spreadCount < _spreads.Length)
+            {
+                _spreads[_spreadCount++] = new SpreadEntry
+                {
+                    CasterId = caster.EntityId,
+                    TargetId = targetId,
+                    EndSec = end
+                };
+            }
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId is 30862u or 30864u or 30848u)
+                RemoveSpread(caster.EntityId, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is 30862u or 30864u or 30848u)
+                RemoveSpread(caster.EntityId, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _spreadCount - 1; i >= 0; i--)
             {
-                _spreadMask = PartyBitMask.Empty;
-                _pendingSpreadCount = 0;
+                if (world.NowSec > _spreads[i].EndSec + 0.3f)
+                    RemoveAt(i);
+            }
+
+            if (_spreadCount == 0)
+            {
+                _stackA.ClearDynamicForbiddenPlayers();
+                _stackB.ClearDynamicForbiddenPlayers();
+                return;
+            }
+
+            var mask = PartyBitMask.Empty;
+            for (var i = 0; i < _spreadCount; i++)
+            {
+                if (world.TryFindPartySlot(_spreads[i].TargetId, out var slot) && (uint)slot < 8u)
+                    mask = mask.With(slot);
+            }
+            if (mask.Bits != 0UL)
+            {
+                _stackA.SetForbiddenPlayers(mask);
+                _stackB.SetForbiddenPlayers(mask);
+            }
+            else
+            {
                 _stackA.ClearDynamicForbiddenPlayers();
                 _stackB.ClearDynamicForbiddenPlayers();
             }
         }
 
-        public override void Update(in EncounterWorldView world)
+        private void RemoveSpread(ulong casterId, ulong targetId)
         {
-            if (_endSec > 0f && world.NowSec > _endSec + 0.3f)
+            var removed = false;
+            for (var i = _spreadCount - 1; i >= 0; i--)
             {
-                _spreadMask = PartyBitMask.Empty;
-                _pendingSpreadCount = 0;
-                _endSec = 0f;
-                _stackA.ClearDynamicForbiddenPlayers();
-                _stackB.ClearDynamicForbiddenPlayers();
-                return;
-            }
-            for (var i = _pendingSpreadCount - 1; i >= 0; i--)
-            {
-                if (world.TryFindPartySlot(_pendingSpreadIds[i], out var slot) && (uint)slot < 8u)
+                var matchCaster = casterId != 0UL && _spreads[i].CasterId == casterId;
+                var matchTarget = targetId != 0UL && _spreads[i].TargetId == targetId;
+                if (matchCaster || matchTarget)
                 {
-                    _spreadMask = _spreadMask.With(slot);
-                    _pendingSpreadIds[i] = _pendingSpreadIds[--_pendingSpreadCount];
+                    RemoveAt(i);
+                    removed = true;
+                    break;
                 }
             }
-            if (_spreadMask.Bits != 0UL)
+            if (!removed && casterId == 0UL && targetId == 0UL && _spreadCount > 0)
+                RemoveAt(0);
+            if (_spreadCount == 0)
             {
-                _stackA.SetForbiddenPlayers(_spreadMask);
-                _stackB.SetForbiddenPlayers(_spreadMask);
+                _stackA.ClearDynamicForbiddenPlayers();
+                _stackB.ClearDynamicForbiddenPlayers();
             }
+        }
+
+        private void RemoveAt(int index)
+        {
+            var remaining = _spreadCount - index - 1;
+            if (remaining > 0)
+                Array.Copy(_spreads, index + 1, _spreads, index, remaining);
+            _spreads[--_spreadCount] = default;
         }
     }
 }

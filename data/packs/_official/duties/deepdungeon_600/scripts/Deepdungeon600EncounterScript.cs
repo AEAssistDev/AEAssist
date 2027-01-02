@@ -118,7 +118,7 @@ public sealed class Deepdungeon600EncounterScript : EncounterModule, IEncounterS
                 var qx = unchecked((uint)(int)MathF.Round(actor.PosXZ.X * 100f));
                 var qz = unchecked((uint)(int)MathF.Round(actor.PosXZ.Y * 100f));
                 var id = entityDataId ^ (qx * 2654435761u) ^ (qz * 2246822519u);
-                sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, radiusYalms, world.NowSec, world.NowSec + 1.5f, ownerEntityId: actor.EntityId, id: id != 0u ? id : 1u, dangerWeight: 1.5f, actionId: dropActionId));
+                sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, radiusYalms, world.NowSec, world.NowSec + 3600f, ownerEntityId: actor.EntityId, id: id != 0u ? id : 1u, dangerWeight: 1.5f, actionId: dropActionId));
             }
         }
 
@@ -163,13 +163,13 @@ public sealed class Deepdungeon600EncounterScript : EncounterModule, IEncounterS
             {
                 sink.SubmitHazard(HazardSpec.Circle(
                     FearCastSource, 11f, world.NowSec, world.NowSec + 10f,
-                    id: 7141001u, dangerWeight: 0.5f));
+                    id: 7141001u, dangerWeight: 0.5f, actionId: 7141u));
             }
             else
             {
                 sink.SubmitHazard(HazardSpec.Donut(
                     FearCastSource, 5f, 60f, world.NowSec, world.NowSec + 10f,
-                    id: 7141002u, dangerWeight: 0.5f));
+                    id: 7141002u, dangerWeight: 0.5f, actionId: 7141u));
                 sink.SubmitGoal(new GoalHintSpec
                 {
                     Kind = GoalHintKind.PointAnchor,

@@ -288,6 +288,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
 
         private struct TileCast
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public bool IsHot;
@@ -300,6 +301,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
         private readonly byte[] _grid = new byte[12]; // quad * 3 + wave; 0=None, 1=Hot, 2=Cold
         private readonly float[] _waveEndSec = new float[WaveCount];
         private int _count;
+        private uint _nextSeq;
         private bool _planActive;
         private int _currentWave;
         private float _postResolveStatusDelayUntilSec;
@@ -314,6 +316,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
             Array.Clear(_grid, 0, _grid.Length);
             Array.Clear(_waveEndSec, 0, _waveEndSec.Length);
             _count = 0;
+            _nextSeq = 0u;
             _planActive = false;
             _currentWave = 0;
             _postResolveStatusDelayUntilSec = 0f;
@@ -393,6 +396,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
 
             var tile = new TileCast
             {
+                Seq = ++_nextSeq,
                 CasterId = caster.EntityId,
                 ActionId = cast.ActionId,
                 IsHot = isHot,
@@ -510,7 +514,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
                         backLengthYalms: 0f,
                         certainty: HazardCertainty.DeterministicStatic,
                         ownerEntityId: t.CasterId,
-                        id: t.ActionId ^ (uint)(i * 2654435761u),
+                        id: HazardSpec.InstanceId(t.ActionId, t.Seq),
                         dangerWeight: 6f,
                         actionId: t.ActionId);
                     sink.SubmitHazard(in spec);
@@ -546,7 +550,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
                         endSec: endSec,
                         backLengthYalms: 0f,
                         certainty: HazardCertainty.DeterministicStatic,
-                        id: AidPainfulFlux ^ (uint)(50 + quad),
+                        id: HazardSpec.InstanceId(AidPainfulFlux, (uint)(50 + quad)),
                         dangerWeight: 6f,
                         actionId: actionId);
                     sink.SubmitHazard(in spec);
@@ -599,7 +603,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
                             endSec: futEnd,
                             backLengthYalms: 0f,
                             certainty: HazardCertainty.DeterministicStatic,
-                            id: AidPainfulFlux ^ (uint)(100 + quad),
+                            id: HazardSpec.InstanceId(AidPainfulFlux, (uint)(100 + quad)),
                             dangerWeight: 4f,
                             actionId: isHot ? AidHotSpell : AidColdSpell);
                         sink.SubmitFutureHazard(in futSpec);
@@ -842,7 +846,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
                     startSec,
                     endSec,
                     ownerEntityId: _casterId,
-                    id: actionId ^ (uint)(k + 1),
+                    id: HazardSpec.InstanceId(actionId, (uint)(k + 1)),
                     dangerWeight: 5f,
                     actionId: actionId);
                 sink.SubmitHazard(in innerSpec);
@@ -850,7 +854,7 @@ public sealed class P1nerichthoniosEncounterScript : EcsEncounterModule
                 var outerFacing = MechanicsMath.NormalizeSignedAngle(outerBase + (k * QuarterTurn));
                 var outerSpec = new HazardSpec
                 {
-                    Id = actionId ^ (uint)(k + 5),
+                    Id = HazardSpec.InstanceId(actionId, (uint)(k + 5)),
                     ActionId = actionId,
                     Shape = HazardShape.DonutSector,
                     Certainty = HazardCertainty.DeterministicStatic,

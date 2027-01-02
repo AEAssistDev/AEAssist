@@ -137,6 +137,7 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
 
         private struct TowerEntry
         {
+            public uint Seq;
             public ulong SourceEntityId;
             public Vector2 CenterXZ;
             public float ResolveAtSec;
@@ -144,6 +145,7 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
 
         private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
         private int _towerCount;
+        private uint _nextSeq;
 
         public M2nFractureTowersComponent(EncounterModule module) : base(module) { }
 
@@ -153,6 +155,7 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
         {
             Array.Clear(_towers, 0, _towerCount);
             _towerCount = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -185,6 +188,7 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
 
             _towers[_towerCount++] = new TowerEntry
             {
+                Seq = ++_nextSeq,
                 SourceEntityId = caster.EntityId,
                 CenterXZ = pos,
                 ResolveAtSec = resolveAtSec
@@ -331,8 +335,8 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
                     if (selfForbidden)
                     {
                         var hazId = tower.SourceEntityId != 0UL
-                            ? 7000u ^ unchecked((uint)tower.SourceEntityId)
-                            : (uint)(7000 + cursor + w);
+                            ? HazardSpec.InstanceId(AidFractureTower, tower.SourceEntityId)
+                            : HazardSpec.InstanceId(AidFractureTower, tower.Seq);
                         var startSec = MathF.Max(world.NowSec, tower.ResolveAtSec - 0.35f);
                         sink.SubmitHazard(HazardSpec.Circle(
                             tower.CenterXZ,

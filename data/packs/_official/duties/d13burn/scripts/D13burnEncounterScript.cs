@@ -291,7 +291,7 @@ public sealed class D13burnEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _lineCount; i++)
                 {
                     ref readonly var l = ref _lines[i];
-                    var spec = HazardSpec.Rect(l.OriginXZ, l.FacingRad, 50f, l.HalfWidth, _startSec, _endSec, id: AidThrottle ^ (uint)i, actionId: AidThrottle);
+                    var spec = HazardSpec.Rect(l.OriginXZ, l.FacingRad, 50f, l.HalfWidth, _startSec, _endSec, id: HazardSpec.InstanceId(AidThrottle, (ulong)i), actionId: AidThrottle);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -338,6 +338,8 @@ public sealed class D13burnEncounterScript : MultiBossEncounterScript
 
             private struct CrossEntry
             {
+                public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -345,10 +347,16 @@ public sealed class D13burnEncounterScript : MultiBossEncounterScript
 
             private readonly CrossEntry[] _crosses = new CrossEntry[MaxCrosses];
             private int _count;
+            private uint _nextSeq;
 
             public FogPlumeCrossComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                Array.Clear(_crosses, 0, _count);
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidFogPlumeCross);
 
@@ -360,21 +368,67 @@ public sealed class D13burnEncounterScript : MultiBossEncounterScript
                 var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f) + 3.6f;
                 if (_count + 2 <= MaxCrosses)
                 {
-                    _crosses[_count++] = new CrossEntry { OriginXZ = pos, FacingRad = MathF.PI * 0.5f, EndSec = endSec };
-                    _crosses[_count++] = new CrossEntry { OriginXZ = pos, FacingRad = MathF.PI * 0.25f, EndSec = endSec };
+                    _crosses[_count++] = new CrossEntry { CasterId = caster.EntityId, Seq = ++_nextSeq, OriginXZ = pos, FacingRad = MathF.PI * 0.5f, EndSec = endSec };
+                    _crosses[_count++] = new CrossEntry { CasterId = caster.EntityId, Seq = ++_nextSeq, OriginXZ = pos, FacingRad = MathF.PI * 0.25f, EndSec = endSec };
                 }
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId == AidFogPlumeCross)
-                    _count = 0;
+                    RemoveMatchingCrosses(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == AidFogPlumeCross)
+                    RemoveMatchingCrosses(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
             }
 
             public override void Update(in EncounterWorldView world)
             {
-                if (_count > 0 && world.NowSec > _crosses[0].EndSec + 1.0f)
-                    _count = 0;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _crosses[i].EndSec + 1.0f)
+                        RemoveAt(i);
+                }
+            }
+
+            private void RemoveMatchingCrosses(ulong casterId, Vector2 posXZ)
+            {
+                var removed = false;
+                if (casterId != 0UL)
+                {
+                    for (var i = _count - 1; i >= 0; i--)
+                    {
+                        if (_crosses[i].CasterId == casterId)
+                        {
+                            RemoveAt(i);
+                            removed = true;
+                        }
+                    }
+                    if (removed)
+                        return;
+                }
+
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (Vector2.DistanceSquared(_crosses[i].OriginXZ, posXZ) <= 1.0f)
+                    {
+                        RemoveAt(i);
+                        removed = true;
+                    }
+                }
+                if (!removed && casterId == 0UL && _count > 0)
+                    RemoveAt(0);
+            }
+
+            private void RemoveAt(int index)
+            {
+                var remaining = _count - index - 1;
+                if (remaining > 0)
+                    Array.Copy(_crosses, index + 1, _crosses, index, remaining);
+                _crosses[--_count] = default;
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -382,7 +436,7 @@ public sealed class D13burnEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var c = ref _crosses[i];
-                    var spec = HazardSpec.Cross(c.OriginXZ, c.FacingRad, 40f, 2.5f, MathF.Max(world.NowSec, c.EndSec - 0.8f), c.EndSec, id: AidFogPlumeCross ^ (uint)i, actionId: AidFogPlumeCross);
+                    var spec = HazardSpec.Cross(c.OriginXZ, c.FacingRad, 40f, 2.5f, MathF.Max(world.NowSec, c.EndSec - 0.8f), c.EndSec, id: HazardSpec.InstanceId(AidFogPlumeCross, c.Seq), actionId: AidFogPlumeCross);
                     sink.SubmitHazard(in spec);
                 }
             }

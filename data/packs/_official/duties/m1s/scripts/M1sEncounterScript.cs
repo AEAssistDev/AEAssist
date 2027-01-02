@@ -1559,7 +1559,7 @@ public sealed class M1sEncounterScript : EcsEncounterModule
                                 backLengthYalms: 5f,
                                 certainty: HazardCertainty.DeterministicStatic,
                                 ownerEntityId: 0UL,
-                                id: AidElevateAndEviscerateImpactKnockback ^ unchecked((uint)(i + 1)),
+                                id: HazardSpec.InstanceId(AidElevateAndEviscerateImpactKnockback, (ulong)i),
                                 dangerWeight: 3.0f, actionId: AidElevateAndEviscerateImpactKnockback));
                         }
                     }

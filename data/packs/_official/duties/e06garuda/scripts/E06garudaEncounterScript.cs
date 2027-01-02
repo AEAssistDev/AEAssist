@@ -601,7 +601,7 @@ public sealed class E06garudaEncounterScript : EcsEncounterModule
                 else
                 {
                     startSec = world.NowSec;
-                    endSec = world.NowSec + 1.5f;
+                    endSec = world.NowSec + 3600f;
                 }
 
                 var wallSpec = HazardSpec.Rect(

@@ -221,7 +221,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                         _slots[i].EndSec,
                         certainty: selfOwned ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: _slots[i].TargetEntityId,
-                        id: 25900u + (uint)i,
+                        id: HazardSpec.InstanceId(25900u, _slots[i].CasterId != 0UL ? _slots[i].CasterId : _slots[i].TargetEntityId),
                         dangerWeight: 2f,
                         actionId: 25900u);
                     sink.SubmitHazard(in spec);
@@ -879,6 +879,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
 
             private struct BreathAoe
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -889,11 +890,13 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
             private int _buffCount;
             private readonly BreathAoe[] _aoes = new BreathAoe[4];
             private int _aoeCount;
+            private uint _nextSeq;
 
             public override void Reset()
             {
                 _buffCount = 0;
                 _aoeCount = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -917,7 +920,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                 var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                 var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f;
                 if (_aoeCount < _aoes.Length)
-                    _aoes[_aoeCount++] = new BreathAoe { OriginXZ = origin, FacingRad = cast.RotationRad, EndSec = end, ActionId = cast.ActionId };
+                    _aoes[_aoeCount++] = new BreathAoe { Seq = ++_nextSeq, OriginXZ = origin, FacingRad = cast.RotationRad, EndSec = end, ActionId = cast.ActionId };
 
                 if (_buffCount >= 2 && _aoeCount < _aoes.Length)
                 {
@@ -931,6 +934,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                     };
                     _aoes[_aoeCount++] = new BreathAoe
                     {
+                        Seq = ++_nextSeq,
                         OriginXZ = origin,
                         FacingRad = MechanicsMath.NormalizeSignedAngle(cast.RotationRad + offset),
                         EndSec = end + 2.1f,
@@ -970,7 +974,7 @@ public sealed class D04ktisisHyperboreiaEncounterScript : MultiBossEncounterScri
                     ref readonly var a = ref _aoes[i];
                     var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
                     var weight = i == 0 && _aoeCount > 1 ? 3f : 1.5f;
-                    var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 40f, HalfAngle, start, a.EndSec, id: 25734u + (uint)i, dangerWeight: weight, actionId: a.ActionId);
+                    var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 40f, HalfAngle, start, a.EndSec, id: HazardSpec.InstanceId(a.ActionId, a.Seq), dangerWeight: weight, actionId: a.ActionId);
                     sink.SubmitHazard(in spec);
                 }
             }

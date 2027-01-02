@@ -340,10 +340,49 @@
       "kind": "PullAnchor",
       "position": {
         "x": 363.5,
+        "y": -38.7,
+        "z": -242
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_9b",
+      "kind": "Transition",
+      "label": "auto_transition",
+      "position": {
+        "x": 363.5,
         "y": -38.478,
         "z": -245
       },
       "toleranceYalms": 2.5,
+      "bypassNavmesh": true,
+      "directMoveDurationSec": 3,
+      "expectedDestination": {
+        "x": 399.805,
+        "y": -24.42,
+        "z": -277.821
+      },
+      "transitionMinDisplacementYalms": 20,
+      "transitionTimeoutSec": 18
+    },
+    {
+      "id": "wp_10_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 400,
+        "y": -20,
+        "z": -315
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 400,
+          "y": -22.723,
+          "z": -290
+        }
+      ],
       "clearRadiusYalms": 18,
       "pullPolicy": "NpcTankLead"
     },

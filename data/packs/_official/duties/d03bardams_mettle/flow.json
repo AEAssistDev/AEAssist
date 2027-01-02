@@ -223,25 +223,6 @@
       "transitionTimeoutSec": 11
     },
     {
-      "id": "trans_5",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": -28,
-        "y": -45.4,
-        "z": -39.69
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": -48.59,
-        "y": -163.02,
-        "z": -159.63
-      },
-      "transitionMinDisplacementYalms": 25,
-      "transitionTimeoutSec": 18
-    },
-    {
       "id": "trans_automove_6",
       "kind": "Transition",
       "label": "auto_move_for",

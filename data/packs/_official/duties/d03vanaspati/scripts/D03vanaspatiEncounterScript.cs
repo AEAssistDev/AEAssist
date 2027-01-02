@@ -307,7 +307,7 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
                     ref readonly var b = ref _bubbles[i];
                     var id = 0x032BB000u ^ unchecked((uint)b.EntityId) ^ unchecked((uint)(b.EntityId >> 32));
                     sink.SubmitHazard(HazardSpec.Circle(
-                        b.PosXZ, BubbleRadius, world.NowSec, world.NowSec + 1.0f,
+                        b.PosXZ, BubbleRadius, world.NowSec, world.NowSec + 3600f,
                         HazardCertainty.DeterministicStatic, b.EntityId, id, dangerWeight: 5f));
                 }
 
@@ -573,7 +573,7 @@ public sealed class D03vanaspatiEncounterScript : MultiBossEncounterScript
                         ref readonly var lane = ref _lanes[i];
                         sink.SubmitHazard(HazardSpec.Rect(
                             new Vector2(280f, LaneZ[lane.LaneIndex]), EastFacingRad, 40f, 5f,
-                            lane.StartSec, lane.EndSec, id: 0x033C0000u + (uint)i, dangerWeight: 2f));
+                            lane.StartSec, lane.EndSec, id: HazardSpec.InstanceId(0x033C0000u, lane.LaneIndex), dangerWeight: 2f));
                     }
                     return;
                 }

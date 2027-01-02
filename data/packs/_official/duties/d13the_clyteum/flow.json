@@ -196,6 +196,18 @@
       "partyGatherDistanceYalms": 25
     },
     {
+      "id": "wp_5_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -615.57,
+        "y": 0.333,
+        "z": 535.246
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_5",
       "kind": "Transition",
       "label": "auto_transition",
@@ -301,9 +313,9 @@
       "kind": "Interactable",
       "label": "treasure_coffer",
       "position": {
-        "x": 653.033,
-        "y": -7.567,
-        "z": 2.151
+        "x": 652.533,
+        "y": -7.57,
+        "z": 2.451
       },
       "toleranceYalms": 2.5,
       "dataId": 0,
@@ -341,22 +353,34 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "wp_12b_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 658.995,
+        "y": 8.482,
+        "z": -65.534
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 659.017,
+          "y": 3.453,
+          "z": -43.602
+        }
+      ],
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_12b",
       "kind": "Transition",
       "label": "auto_transition",
       "position": {
         "x": 659.116,
-        "y": 8.571,
+        "y": 3.963,
         "z": -76.924
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": 658.995,
-          "y": 8.482,
-          "z": -65.534
-        }
-      ],
       "bypassNavmesh": true,
       "expectedDestination": {
         "x": 659.998,
@@ -477,9 +501,9 @@
       "kind": "Transition",
       "label": "auto_transition",
       "position": {
-        "x": 525.245,
-        "y": 7.5,
-        "z": -318.164
+        "x": 525.145,
+        "y": 8.185,
+        "z": -318.264
       },
       "toleranceYalms": 2.5,
       "bypassNavmesh": true,
@@ -543,24 +567,29 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "wp_20b_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 759.968,
+        "y": 76.25,
+        "z": -726.052
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_20b",
       "kind": "Transition",
       "label": "auto_transition",
       "position": {
         "x": 759.968,
-        "y": 76.25,
-        "z": -742.052
+        "y": 76.144,
+        "z": -730
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": 759.968,
-          "y": 76.25,
-          "z": -726.052
-        }
-      ],
       "bypassNavmesh": true,
-      "directMoveDurationSec": 3,
+      "directMoveDurationSec": 4,
       "expectedDestination": {
         "x": 759.975,
         "y": 61.04,

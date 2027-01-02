@@ -209,9 +209,9 @@ public sealed class DO3d11142EncounterScript : MultiBossEncounterScript
                     return;
                 var startSec = MathF.Max(world.NowSec, _endSec - 0.35f);
                 for (var i = 0; i < _coneCount; i++)
-                    sink.SubmitHazard(HazardSpec.Cone(center, _coneAngles[i], 22f, ConeHalfAngle, startSec, _endSec, id: ShadowFlowConeActionId + (uint)i, actionId: ShadowFlowConeActionId));
+                    sink.SubmitHazard(HazardSpec.Cone(center, _coneAngles[i], 22f, ConeHalfAngle, startSec, _endSec, id: HazardSpec.InstanceId(ShadowFlowConeActionId, (ulong)i), actionId: ShadowFlowConeActionId));
                 for (var i = 0; i < _circleCount; i++)
-                    sink.SubmitHazard(HazardSpec.Circle(_circles[i], 6f, startSec, _endSec, id: ShadowFlowCircleActionId + (uint)i, actionId: ShadowFlowCircleActionId));
+                    sink.SubmitHazard(HazardSpec.Circle(_circles[i], 6f, startSec, _endSec, id: HazardSpec.InstanceId(ShadowFlowCircleActionId, (ulong)i), actionId: ShadowFlowCircleActionId));
             }
         }
     }

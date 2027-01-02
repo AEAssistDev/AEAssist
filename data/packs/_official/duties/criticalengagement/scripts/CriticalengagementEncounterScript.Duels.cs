@@ -202,6 +202,8 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct CutterCone
         {
+            public ulong CasterId;
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
@@ -210,6 +212,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly CutterCone[] _cones = new CutterCone[MaxCones];
         private int _count;
+        private uint _nextSeq;
         private bool _inSecondPhase;
         private bool _replacedByExactSecond;
 
@@ -219,6 +222,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_cones, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _inSecondPhase = false;
             _replacedByExactSecond = false;
         }
@@ -244,6 +248,8 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _cones[_count++] = new CutterCone
                 {
+                    CasterId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f,
@@ -263,6 +269,8 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _cones[_count++] = new CutterCone
                 {
+                    CasterId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1f,
@@ -286,8 +294,66 @@ public sealed partial class CriticalengagementEncounterScript
             }
             else if (cast.ActionId == AidCutterAoe2)
             {
-                Reset();
+                RemoveSecondCone(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
             }
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidCutterAoe2)
+            {
+                RemoveSecondCone(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+            else if (cast.ActionId == AidCutterAoe1 && !_inSecondPhase)
+            {
+                RemoveConeByCasterOrPos(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+        }
+
+        private void RemoveSecondCone(ulong casterId, Vector2 posXZ)
+        {
+            RemoveConeByCasterOrPos(casterId, posXZ);
+            if (_count == 0)
+                Reset();
+        }
+
+        private void RemoveConeByCasterOrPos(ulong casterId, Vector2 posXZ)
+        {
+            if (casterId != 0UL)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_cones[i].CasterId == casterId)
+                    {
+                        RemoveConeAt(i);
+                        return;
+                    }
+                }
+            }
+
+            if (_count == 0)
+                return;
+
+            var bestIdx = 0;
+            var bestDistSq = Vector2.DistanceSquared(_cones[0].OriginXZ, posXZ);
+            for (var i = 1; i < _count; i++)
+            {
+                var dSq = Vector2.DistanceSquared(_cones[i].OriginXZ, posXZ);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestIdx = i;
+                }
+            }
+            RemoveConeAt(bestIdx);
+        }
+
+        private void RemoveConeAt(int index)
+        {
+            var remaining = _count - index - 1;
+            if (remaining > 0)
+                Array.Copy(_cones, index + 1, _cones, index, remaining);
+            _cones[--_count] = default;
         }
 
         public override void Update(in EncounterWorldView world)
@@ -309,8 +375,9 @@ public sealed partial class CriticalengagementEncounterScript
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var c = ref _cones[i];
-                var id = (c.IsSecond ? AidCutterAoe2 : AidCutterAoe1) + (uint)i;
-                var spec = HazardSpec.Cone(c.OriginXZ, c.FacingRad, ConeRange, ConeHalfAngleRad, world.NowSec, c.EndSec, id: id, actionId: c.IsSecond ? AidCutterAoe2 : AidCutterAoe1);
+                var aid = c.IsSecond ? AidCutterAoe2 : AidCutterAoe1;
+                var id = HazardSpec.InstanceId(aid, c.Seq);
+                var spec = HazardSpec.Cone(c.OriginXZ, c.FacingRad, ConeRange, ConeHalfAngleRad, world.NowSec, c.EndSec, id: id, actionId: aid);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -420,6 +487,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct SphereState
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float IncrementRad;
@@ -429,6 +497,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly SphereState[] _spheres = new SphereState[MaxSpheres];
         private int _count;
+        private uint _nextSeq;
         private float _activationSec;
 
         public Duel4RightArmRayBuffedComponent(EncounterModule module) : base(module) { }
@@ -437,6 +506,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_spheres, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _activationSec = 0f;
         }
 
@@ -478,6 +548,7 @@ public sealed partial class CriticalengagementEncounterScript
             var hitAt = _activationSec > nowSec ? _activationSec : nowSec + 10f;
             _spheres[_count++] = new SphereState
             {
+                Seq = ++_nextSeq,
                 OriginXZ = actor.PosXZ,
                 FacingRad = actor.FacingRad,
                 IncrementRad = increment,
@@ -526,7 +597,7 @@ public sealed partial class CriticalengagementEncounterScript
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var s = ref _spheres[i];
-                var spec = HazardSpec.Cross(s.OriginXZ, s.FacingRad, CrossLength, CrossHalfWidth, world.NowSec, s.NextHitSec, id: AidRayFirst + (uint)i, actionId: AidRayFirst);
+                var spec = HazardSpec.Cross(s.OriginXZ, s.FacingRad, CrossLength, CrossHalfWidth, world.NowSec, s.NextHitSec, id: HazardSpec.InstanceId(AidRayFirst, s.Seq), actionId: AidRayFirst);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -596,6 +667,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct MineState
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public bool Detonating;
             public float DetonateEndSec;
@@ -603,6 +675,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly MineState[] _mines = new MineState[MaxMines];
         private int _count;
+        private uint _nextSeq;
 
         public Duel5RedHiddenMinesComponent(EncounterModule module) : base(module) { }
 
@@ -610,6 +683,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_mines, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -639,6 +713,7 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _mines[_count++] = new MineState
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     Detonating = false,
                     DetonateEndSec = 0f
@@ -675,7 +750,7 @@ public sealed partial class CriticalengagementEncounterScript
                 var radius = m.Detonating ? ExplosionRadius : TriggerRadius;
                 var endSec = m.Detonating ? m.DetonateEndSec : world.NowSec + 10f;
                 var weight = m.Detonating ? 2f : 1.5f;
-                var spec = HazardSpec.Circle(m.OriginXZ, radius, world.NowSec, endSec, id: AidActivateRedMine + (uint)i, dangerWeight: weight, actionId: m.Detonating ? AidDetonateRedMine : AidActivateRedMine);
+                var spec = HazardSpec.Circle(m.OriginXZ, radius, world.NowSec, endSec, id: HazardSpec.InstanceId(AidActivateRedMine, m.Seq), dangerWeight: weight, actionId: m.Detonating ? AidDetonateRedMine : AidActivateRedMine);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -903,6 +978,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct GigaLine
         {
+            public uint Seq;
             public Vector2 NextOriginXZ;
             public Vector2 AdvanceXZ;
             public float ShapeFacingRad;
@@ -916,6 +992,7 @@ public sealed partial class CriticalengagementEncounterScript
         private readonly float _halfWidthYalms;
         private readonly GigaLine[] _lines = new GigaLine[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public Duel5GigaTempestComponent(EncounterModule module, uint firstActionId, uint restActionId, float lengthYalms, float halfWidthYalms)
             : base(module)
@@ -930,6 +1007,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_lines, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -947,6 +1025,7 @@ public sealed partial class CriticalengagementEncounterScript
                 return;
             _lines[_count++] = new GigaLine
             {
+                Seq = ++_nextSeq,
                 NextOriginXZ = pos,
                 AdvanceXZ = advance,
                 ShapeFacingRad = cast.RotationRad,
@@ -997,7 +1076,7 @@ public sealed partial class CriticalengagementEncounterScript
                 {
                     var origin = l.NextOriginXZ + (l.AdvanceXZ * step);
                     var hitAt = l.NextHitSec + (IntervalSec * step);
-                    var id = _firstActionId + (uint)(i * 8 + step);
+                    var id = HazardSpec.InstanceId(_firstActionId, ((ulong)l.Seq << 4) | (uint)(TotalExplosions - l.ExplosionsLeft + step));
                     var spec = HazardSpec.Rect(origin, l.ShapeFacingRad, _lengthYalms, _halfWidthYalms, world.NowSec, hitAt, id: id, actionId: _firstActionId);
                     sink.SubmitHazard(in spec);
                 }
@@ -1362,6 +1441,7 @@ public sealed partial class CriticalengagementEncounterScript
         private struct TasteCast
         {
             public ulong CasterId;
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
@@ -1369,6 +1449,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly TasteCast[] _casts = new TasteCast[MaxEntries];
         private int _castCount;
+        private uint _nextSeq;
         private readonly ulong[] _duelers = new ulong[MaxEntries];
         private int _duelerCount;
 
@@ -1378,6 +1459,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_casts, 0, _castCount);
             _castCount = 0;
+            _nextSeq = 0u;
             Array.Clear(_duelers, 0, _duelerCount);
             _duelerCount = 0;
         }
@@ -1402,6 +1484,7 @@ public sealed partial class CriticalengagementEncounterScript
                 _casts[_castCount++] = new TasteCast
                 {
                     CasterId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = caster.PosXZ,
                     FacingRad = caster.FacingRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f
@@ -1462,7 +1545,7 @@ public sealed partial class CriticalengagementEncounterScript
                         TargetPartyMask = PartyBitMask.All8
                     });
                 }
-                var spec = HazardSpec.Cone(origin, facing, ConeRange, ConeHalfAngleRad, world.NowSec, c.EndSec, id: AidTasteOfBlood + (uint)i, actionId: AidTasteOfBlood);
+                var spec = HazardSpec.Cone(origin, facing, ConeRange, ConeHalfAngleRad, world.NowSec, c.EndSec, id: HazardSpec.InstanceId(AidTasteOfBlood, c.Seq), actionId: AidTasteOfBlood);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -1509,6 +1592,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct PulseSequence
         {
+            public uint Seq;
             public Vector2 CenterXZ;
             public int Step; // 0: circle 10, 1: donut 10-20, 2: donut 20-30
             public float NextHitSec;
@@ -1516,6 +1600,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly PulseSequence[] _seqs = new PulseSequence[MaxSequences];
         private int _count;
+        private uint _nextSeq;
 
         public Duel6HeartOfNatureComponent(EncounterModule module) : base(module) { }
 
@@ -1523,6 +1608,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_seqs, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1538,6 +1624,7 @@ public sealed partial class CriticalengagementEncounterScript
                 return;
             _seqs[_count++] = new PulseSequence
             {
+                Seq = ++_nextSeq,
                 CenterXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 Step = 0,
                 NextHitSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f
@@ -1570,9 +1657,9 @@ public sealed partial class CriticalengagementEncounterScript
                 ref readonly var s = ref _seqs[i];
                 HazardSpec spec = s.Step switch
                 {
-                    0 => HazardSpec.Circle(s.CenterXZ, 10f, world.NowSec, s.NextHitSec, id: AidPulse1 + (uint)i, actionId: AidPulse1),
-                    1 => HazardSpec.Donut(s.CenterXZ, 10f, 20f, world.NowSec, s.NextHitSec, id: AidPulse2 + (uint)i, actionId: AidPulse2),
-                    _ => HazardSpec.Donut(s.CenterXZ, 20f, 30f, world.NowSec, s.NextHitSec, id: AidPulse3 + (uint)i, actionId: AidPulse3)
+                    0 => HazardSpec.Circle(s.CenterXZ, 10f, world.NowSec, s.NextHitSec, id: HazardSpec.InstanceId(AidPulse1, s.Seq), actionId: AidPulse1),
+                    1 => HazardSpec.Donut(s.CenterXZ, 10f, 20f, world.NowSec, s.NextHitSec, id: HazardSpec.InstanceId(AidPulse2, s.Seq), actionId: AidPulse2),
+                    _ => HazardSpec.Donut(s.CenterXZ, 20f, 30f, world.NowSec, s.NextHitSec, id: HazardSpec.InstanceId(AidPulse3, s.Seq), actionId: AidPulse3)
                 };
                 sink.SubmitHazard(in spec);
             }
@@ -1632,6 +1719,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private struct RotatingCone
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float IncrementRad;
@@ -1641,6 +1729,7 @@ public sealed partial class CriticalengagementEncounterScript
 
         private readonly RotatingCone[] _seqs = new RotatingCone[MaxSequences];
         private int _count;
+        private uint _nextSeq;
         private float _incrementRad;
 
         public Duel6HeavenAndEarthComponent(EncounterModule module) : base(module) { }
@@ -1649,6 +1738,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             Array.Clear(_seqs, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _incrementRad = 0f;
         }
 
@@ -1674,6 +1764,7 @@ public sealed partial class CriticalengagementEncounterScript
             {
                 _seqs[_count++] = new RotatingCone
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     IncrementRad = _incrementRad,
@@ -1728,7 +1819,7 @@ public sealed partial class CriticalengagementEncounterScript
                 ref readonly var s = ref _seqs[i];
                 var angVel = s.IncrementRad / StepIntervalSec;
                 var spec = HazardSpec.Cone(s.OriginXZ, s.FacingRad, ConeRange, ConeHalfAngleRad, world.NowSec, s.NextHitSec,
-                    id: AidStart + (uint)i, isRotating: true, angularVelocityRadPerSec: angVel, motionRefSec: world.NowSec, actionId: AidStart);
+                    id: HazardSpec.InstanceId(AidStart, s.Seq), isRotating: true, angularVelocityRadPerSec: angVel, motionRefSec: world.NowSec, actionId: AidStart);
                 sink.SubmitHazard(in spec);
             }
         }

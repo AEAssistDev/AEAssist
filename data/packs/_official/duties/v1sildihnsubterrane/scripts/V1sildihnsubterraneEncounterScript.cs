@@ -246,7 +246,9 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         private const short ModPrioCutouts = 30;
         private const int MaxCutouts = 4;
         private readonly Vector2[] _pendingWarningPos = new Vector2[MaxCutouts];
+        private readonly uint[] _pendingSeq = new uint[MaxCutouts];
         private int _pendingCount;
+        private uint _nextPendingSeq;
         private readonly ArenaCutout[] _activeCutouts = new ArenaCutout[MaxCutouts];
         private int _activeCutoutCount;
         private bool _boundsInitialized;
@@ -337,7 +339,11 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             if (state == 0x00800040u && TryGetQuadrantCenter(idx, out var pos))
             {
                 if (_pendingCount < MaxCutouts)
-                    _pendingWarningPos[_pendingCount++] = pos;
+                {
+                    _pendingWarningPos[_pendingCount] = pos;
+                    _pendingSeq[_pendingCount] = ++_nextPendingSeq;
+                    _pendingCount++;
+                }
                 _warningEndSec = mapEffect.ObservedAtSec + 3f;
                 return;
             }
@@ -386,7 +392,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                     world.NowSec,
                     _warningEndSec,
                     backLengthYalms: 10f,
-                    id: 299035u + (uint)i, actionId: 29903u);
+                    id: HazardSpec.InstanceId(29903u, _pendingSeq[i]), actionId: 29903u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -409,6 +415,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         private const int MaxKegs = 8;
         private struct KegEntry
         {
+            public ulong EntityId;
             public Vector2 OriginXZ;
             public bool IsDonut;
             public float ActivationSec;
@@ -479,6 +486,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             var delay = _intake ? 11.3f : (_boulders ? 12.3f : 14.3f);
             _kegs[_count++] = new KegEntry
             {
+                EntityId = actor.EntityId,
                 OriginXZ = actor.PosXZ,
                 IsDonut = isDonut,
                 ActivationSec = nowSec + delay
@@ -540,9 +548,43 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId is 29908u or 29909u)
+            if (cast.ActionId is not (29908u or 29909u) || caster.EntityId == 0UL)
+                return;
+
+            for (var i = _count - 1; i >= 0; i--)
             {
-                _count = 0;
+                if (_kegs[i].EntityId == caster.EntityId)
+                {
+                    var rem = _count - i - 1;
+                    if (rem > 0)
+                        Array.Copy(_kegs, i + 1, _kegs, i, rem);
+                    _kegs[--_count] = default;
+                }
+            }
+
+            if (_count == 0)
+            {
+                _draw = false;
+                _intake = false;
+                _boulders = false;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _kegs[i].ActivationSec + 2f)
+                {
+                    var rem = _count - i - 1;
+                    if (rem > 0)
+                        Array.Copy(_kegs, i + 1, _kegs, i, rem);
+                    _kegs[--_count] = default;
+                }
+            }
+
+            if (_count == 0)
+            {
                 _draw = false;
                 _intake = false;
                 _boulders = false;
@@ -572,8 +614,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             {
                 ref readonly var k = ref _kegs[i];
                 var spec = k.IsDonut
-                    ? HazardSpec.Donut(k.OriginXZ, 3f, 17f, world.NowSec, k.ActivationSec, id: 29909u + (uint)i, actionId: 29909u)
-                    : HazardSpec.Circle(k.OriginXZ, 15f, world.NowSec, k.ActivationSec, id: 29908u + (uint)i, actionId: 29908u);
+                    ? HazardSpec.Donut(k.OriginXZ, 3f, 17f, world.NowSec, k.ActivationSec, id: HazardSpec.InstanceId(29909u, k.EntityId), actionId: 29909u)
+                    : HazardSpec.Circle(k.OriginXZ, 15f, world.NowSec, k.ActivationSec, id: HazardSpec.InstanceId(29908u, k.EntityId), actionId: 29908u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -702,10 +744,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         {
             public Vector2 OriginXZ;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly SewageEntry[] _aoes = new SewageEntry[MaxAoes];
         private int _count;
+        private uint _nextSeq;
         private int _castCount;
 
         public GeryonSuddenlySewageComponent(EncounterModule module) : base(module) { }
@@ -736,7 +780,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             _aoes[_count++] = new SewageEntry
             {
                 OriginXZ = new Vector2(pos.X, pos.Y - 10f),
-                EndSec = mapEffect.ObservedAtSec + 8f
+                EndSec = mapEffect.ObservedAtSec + 8f,
+                Seq = ++_nextSeq
             };
         }
 
@@ -759,7 +804,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             var shown = Math.Min(2, _count);
             for (var i = 0; i < shown; i++)
             {
-                var spec = HazardSpec.Rect(_aoes[i].OriginXZ, 0f, 20f, 10f, world.NowSec, _aoes[i].EndSec, id: 29912u + (uint)i, actionId: 29912u);
+                var spec = HazardSpec.Rect(_aoes[i].OriginXZ, 0f, 20f, 10f, world.NowSec, _aoes[i].EndSec, id: HazardSpec.InstanceId(29912u, _aoes[i].Seq), actionId: 29912u);
                 sink.SubmitHazard(in spec);
             }
 
@@ -788,10 +833,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public float StepX;
             public float NextHitSec;
             public int ExplosionsLeft;
+            public uint Seq;
         }
 
         private readonly BoulderLine[] _lines = new BoulderLine[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public GeryonRollingBoulderComponent(EncounterModule module) : base(module) { }
 
@@ -816,8 +863,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             }
 
             var act = mapEffect.ObservedAtSec + 16.2f;
-            _lines[0] = new BoulderLine { NextPosXZ = new Vector2(15f, z1 - 5f), StepX = -10f, NextHitSec = act, ExplosionsLeft = 4 };
-            _lines[1] = new BoulderLine { NextPosXZ = new Vector2(-15f, z2 - 5f), StepX = 10f, NextHitSec = act, ExplosionsLeft = 4 };
+            _lines[0] = new BoulderLine { NextPosXZ = new Vector2(15f, z1 - 5f), StepX = -10f, NextHitSec = act, ExplosionsLeft = 4, Seq = ++_nextSeq };
+            _lines[1] = new BoulderLine { NextPosXZ = new Vector2(-15f, z2 - 5f), StepX = 10f, NextHitSec = act, ExplosionsLeft = 4, Seq = ++_nextSeq };
             _count = 2;
         }
 
@@ -857,7 +904,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 {
                     var p = new Vector2(l.NextPosXZ.X + l.StepX * s, l.NextPosXZ.Y);
                     var hitAt = l.NextHitSec + s * 0.3f;
-                    var spec = HazardSpec.Rect(p, 0f, 10f, 5f, world.NowSec, hitAt, id: 29914u + (uint)(i * 8 + s), actionId: 29914u);
+                    var spec = HazardSpec.Rect(p, 0f, 10f, 5f, world.NowSec, hitAt, id: HazardSpec.InstanceId(29914u, ((ulong)l.Seq << 4) | (uint)s), actionId: 29914u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -1093,7 +1140,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             {
                 var rot = MechanicsMath.NormalizeSignedAngle(_currentFacingRad + _incrementRad * i);
                 var hitAt = _nextHitSec + IntervalSec * i;
-                var spec = HazardSpec.Cross(_originXZ, rot, 72f, 5f, world.NowSec, hitAt, id: 29897u + (uint)i, dangerWeight: i == 0 ? 1.5f : 0.7f, actionId: 29897u);
+                var spec = HazardSpec.Cross(_originXZ, rot, 72f, 5f, world.NowSec, hitAt, id: HazardSpec.InstanceId(29897u, (ulong)i), dangerWeight: i == 0 ? 1.5f : 0.7f, actionId: 29897u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -1233,10 +1280,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public Vector2 NextPosXZ;
             public float NextHitSec;
             public int ExplosionsLeft;
+            public uint Seq;
         }
 
         private readonly EwerLine[] _lines = new EwerLine[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public SilkieEasternEwersComponent(EncounterModule module) : base(module) { }
 
@@ -1256,7 +1305,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             {
                 NextPosXZ = caster.PosXZ,
                 NextHitSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f,
-                ExplosionsLeft = 14
+                ExplosionsLeft = 14,
+                Seq = ++_nextSeq
             };
         }
 
@@ -1317,7 +1367,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                         4f,
                         world.NowSec,
                         l.NextHitSec + IntervalSec * s,
-                        id: 30537u + (uint)(i * 8 + s),
+                        id: HazardSpec.InstanceId(30537u, ((ulong)l.Seq << 4) | (uint)s),
                         dangerWeight: s == 0 ? 1.5f : 0.8f,
                         isTrailingWave: true);
                     sink.SubmitHazard(in spec);
@@ -1389,10 +1439,10 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 if (!world.TryFindActor(_puffIds[i], out var puff) || puff.IsDead)
                     continue;
                 var dir = MechanicsMath.DirectionFromFacing(puff.FacingRad);
-                var imminent = HazardSpec.Circle(puff.PosXZ, 3f, world.NowSec, world.NowSec + 0.5f, id: 305380u + (uint)i, dangerWeight: 2f);
+                var imminent = HazardSpec.Circle(puff.PosXZ, 3f, world.NowSec, world.NowSec + 0.5f, id: HazardSpec.InstanceId(305380u, puff.EntityId), dangerWeight: 2f);
                 var shortCap = new HazardSpec
                 {
-                    Id = 305390u + (uint)i,
+                    Id = HazardSpec.InstanceId(305390u, puff.EntityId),
                     Shape = HazardShape.Capsule,
                     OriginXZ = puff.PosXZ,
                     SecondaryXZ = puff.PosXZ + dir * 5f,
@@ -1404,7 +1454,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 };
                 var farCap = new HazardSpec
                 {
-                    Id = 305400u + (uint)i,
+                    Id = HazardSpec.InstanceId(305400u, puff.EntityId),
                     Shape = HazardShape.Capsule,
                     OriginXZ = puff.PosXZ,
                     SecondaryXZ = puff.PosXZ + dir * 50f,
@@ -1597,15 +1647,18 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         private struct Seq
         {
             public ulong CasterId;
+            public uint FirstActionId;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float IncrementRad;
             public float NextHitSec;
             public int Remaining;
+            public uint SeqId;
         }
 
         private readonly Seq[] _seqs = new Seq[MaxSequences];
         private int _count;
+        private uint _nextSeq;
 
         public GladiatorSilverFlameComponent(EncounterModule module) : base(module) { }
 
@@ -1634,11 +1687,13 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             _seqs[_count++] = new Seq
             {
                 CasterId = caster.EntityId,
+                FirstActionId = cast.ActionId,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
                 IncrementRad = inc,
                 NextHitSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f,
-                Remaining = 5
+                Remaining = 5,
+                SeqId = ++_nextSeq
             };
         }
 
@@ -1683,8 +1738,9 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                         5f,
                         world.NowSec,
                         hitAt,
-                        id: 30291u + (uint)(i * 8 + step),
-                        dangerWeight: step == 0 ? 1.5f : 0.7f);
+                        id: HazardSpec.InstanceId(30291u, ((ulong)s.SeqId << 4) | (uint)step),
+                        dangerWeight: step == 0 ? 1.5f : 0.7f,
+                        actionId: step == 0 && s.Remaining == 5 ? s.FirstActionId : 30293u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -1790,10 +1846,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly RushEntry[] _entries = new RushEntry[2];
         private int _count;
+        private uint _nextSeq;
         private bool _rackAndRuinActive;
 
         public GladiatorRushOfMightComponent(EncounterModule module) : base(module) { }
@@ -1833,7 +1891,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             {
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
-                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 10.5f
+                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 10.5f,
+                Seq = ++_nextSeq
             };
             if (_count == 2 && _entries[0].EndSec > _entries[1].EndSec)
                 (_entries[0], _entries[1]) = (_entries[1], _entries[0]);
@@ -1860,7 +1919,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             {
                 ref readonly var e = ref _entries[i];
                 var weight = i == 0 ? (firstRisky ? 1.5f : 0.4f) : 0.8f;
-                var spec = HazardSpec.Cone(e.OriginXZ, e.FacingRad, 60f, MathF.PI * 0.5f, world.NowSec, e.EndSec, id: 30269u + (uint)i, dangerWeight: weight, actionId: 30269u);
+                var spec = HazardSpec.Cone(e.OriginXZ, e.FacingRad, 60f, MathF.PI * 0.5f, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(30269u, e.Seq), dangerWeight: weight, actionId: 30269u);
                 sink.SubmitHazard(in spec);
             }
 
@@ -2041,7 +2100,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             }
             else
             {
-                var hazard = HazardSpec.Circle(_originXZ, 6f, world.NowSec, world.NowSec + 2f, id: 302851u, dangerWeight: 5f, actionId: 30286u);
+                var hazard = HazardSpec.Circle(_originXZ, 6f, world.NowSec, world.NowSec + 3600f, id: 302851u, dangerWeight: 5f, actionId: 30286u);
                 sink.SubmitHazard(in hazard);
 
                 if (_activationSec < float.MaxValue * 0.5f)
@@ -2180,10 +2239,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         {
             public Vector2 OriginXZ;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly AoeEntry[] _aoes = new AoeEntry[MaxAoes];
         private int _aoeCount;
+        private uint _nextSeq;
         private readonly ulong[] _cachedPortals = new ulong[MaxCached];
         private int _cachedCount;
         private int _burnCasts;
@@ -2256,7 +2317,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                     _aoes[_aoeCount++] = new AoeEntry
                     {
                         OriginXZ = actor.PosXZ,
-                        EndSec = nowSec + (_hasPortal ? 15.8f : 10.2f)
+                        EndSec = nowSec + (_hasPortal ? 15.8f : 10.2f),
+                        Seq = ++_nextSeq
                     };
                 }
                 return;
@@ -2322,7 +2384,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 _aoes[_aoeCount++] = new AoeEntry
                 {
                     OriginXZ = actor.PosXZ + dir * 10f,
-                    EndSec = act
+                    EndSec = act,
+                    Seq = ++_nextSeq
                 };
             }
         }
@@ -2359,7 +2422,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
         {
             for (var i = 0; i < _aoeCount; i++)
             {
-                var spec = HazardSpec.Circle(_aoes[i].OriginXZ, 12f, world.NowSec, _aoes[i].EndSec, id: 29839u + (uint)i, actionId: 29839u);
+                var spec = HazardSpec.Circle(_aoes[i].OriginXZ, 12f, world.NowSec, _aoes[i].EndSec, id: HazardSpec.InstanceId(29839u, _aoes[i].Seq), actionId: 29839u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2391,10 +2454,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public float FacingRad;
             public float EndSec;
             public bool Teleported;
+            public uint Seq;
         }
 
         private readonly FontEntry[] _aoes = new FontEntry[MaxAoes];
         private int _aoeCount;
+        private uint _nextSeq;
         private readonly ulong[] _cachedPortals = new ulong[MaxCached];
         private int _cachedCount;
         private readonly ulong[] _fireballs = new ulong[MaxFireballs];
@@ -2480,7 +2545,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                     OriginXZ = actor.PosXZ - dir * 50f,
                     FacingRad = actor.FacingRad,
                     EndSec = nowSec + (_hasPortal ? 12.8f : 10.1f),
-                    Teleported = false
+                    Teleported = false,
+                    Seq = ++_nextSeq
                 };
                 return;
             }
@@ -2558,7 +2624,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
-                var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 100f, 5f, world.NowSec, a.EndSec, id: 29861u + (uint)i, actionId: 29861u);
+                var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 100f, 5f, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(29861u, a.Seq), actionId: 29861u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2579,10 +2645,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly LaserEntry[] _lasers = new LaserEntry[MaxLasers];
         private int _count;
+        private uint _nextSeq;
 
         public ZelessTrespassersPyreComponent(EncounterModule module) : base(module) { }
 
@@ -2596,7 +2664,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 {
                     OriginXZ = actor.PosXZ,
                     FacingRad = actor.FacingRad,
-                    EndSec = nowSec + 7.7f
+                    EndSec = nowSec + 7.7f,
+                    Seq = ++_nextSeq
                 };
             }
         }
@@ -2623,7 +2692,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 ref readonly var l = ref _lasers[i];
                 if (world.NowSec > l.EndSec + 0.25f)
                     continue;
-                var spec = HazardSpec.Rect(l.OriginXZ, l.FacingRad, 100f, 1f, world.NowSec, l.EndSec, id: 29848u + (uint)i, actionId: 29848u);
+                var spec = HazardSpec.Rect(l.OriginXZ, l.FacingRad, 100f, 1f, world.NowSec, l.EndSec, id: HazardSpec.InstanceId(29848u, l.Seq), actionId: 29848u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2808,10 +2877,12 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             public float FacingRad;
             public float EndSec;
             public byte GroupTag; // 0 = puppet MagicCannon, 1 = artillery AmaljaaArtillery
+            public uint Seq;
         }
 
         private readonly RectEntry[] _rects = new RectEntry[MaxRects];
         private int _count;
+        private uint _nextSeq;
         private int _puppetCasts;
         private int _artilleryCasts;
 
@@ -2905,7 +2976,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var r = ref _rects[i];
-                var spec = HazardSpec.Rect(r.OriginXZ, r.FacingRad, 45f, 3f, world.NowSec, r.EndSec, id: 28919u + (uint)i, actionId: 28919u);
+                var spec = HazardSpec.Rect(r.OriginXZ, r.FacingRad, 45f, 3f, world.NowSec, r.EndSec, id: HazardSpec.InstanceId(28919u, r.Seq), actionId: 28919u);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2919,7 +2990,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 OriginXZ = origin,
                 FacingRad = facingRad,
                 EndSec = endSec,
-                GroupTag = groupTag
+                GroupTag = groupTag,
+                Seq = ++_nextSeq
             };
         }
 

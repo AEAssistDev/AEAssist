@@ -268,6 +268,25 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "wp_9b",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -65,
+        "y": 66.147,
+        "z": 37.5
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -55,
+          "y": 59.592,
+          "z": 35
+        }
+      ],
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "lgb_wp_10",
       "kind": "PullAnchor",
       "position": {
@@ -279,7 +298,7 @@
       "waypoints": [
         {
           "x": -94.5,
-          "y": 72.9,
+          "y": 71.883,
           "z": 32.8
         }
       ],
@@ -330,6 +349,18 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "wp_13_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -57.5,
+        "y": 104.385,
+        "z": -18.5
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 12,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_13",
       "kind": "Transition",
       "label": "area_transition",
@@ -339,6 +370,8 @@
         "z": -21.3
       },
       "toleranceYalms": 2.5,
+      "bypassNavmesh": true,
+      "directMoveDurationSec": 3,
       "expectedDestination": {
         "x": -62.9,
         "y": 319.256,

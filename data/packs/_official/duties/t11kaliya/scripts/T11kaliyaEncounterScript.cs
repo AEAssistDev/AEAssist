@@ -193,7 +193,7 @@ public sealed class T11kaliyaEncounterScript : EncounterModule, IEncounterScript
                     endSec,
                     certainty: HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: carrier.EntityId,
-                    id: AidForkedLightningHit ^ (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidForkedLightningHit, carrier.EntityId),
                     dangerWeight: 2f,
                     actionId: AidForkedLightningHit));
             }

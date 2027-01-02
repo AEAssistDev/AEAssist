@@ -124,6 +124,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
 
             private struct Entry
             {
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float StartSec;
                 public float EndSec;
@@ -131,6 +132,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
 
             private readonly Entry[] _entries = new Entry[MaxAoes];
             private int _entryCount;
+            private uint _nextSeq;
             private int _castCount;
             private Vector2 _firstPosXZ;
             private float _bossFacingRad;
@@ -141,6 +143,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _entryCount);
                 _entryCount = 0;
+                _nextSeq = 0u;
                 _castCount = 0;
                 _firstPosXZ = Vector2.Zero;
             }
@@ -168,6 +171,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
                     {
                         _entries[_entryCount++] = new Entry
                         {
+                            Seq = ++_nextSeq,
                             PosXZ = caster.PosXZ + dir * (i * 8f),
                             StartSec = nowSec + (i - 1) * 1.6f,
                             EndSec = nowSec + i * 1.6f
@@ -185,6 +189,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
                     {
                         _entries[_entryCount++] = new Entry
                         {
+                            Seq = ++_nextSeq,
                             PosXZ = caster.PosXZ + dir * (i * 8f),
                             StartSec = nowSec + (i - 1) * 1.6f,
                             EndSec = nowSec + i * 1.6f
@@ -221,7 +226,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _entryCount; i++)
                 {
                     ref readonly var e = ref _entries[i];
-                    sink.SubmitHazard(HazardSpec.Circle(e.PosXZ, 10f, e.StartSec, e.EndSec, id: HydrobombActionId ^ ((uint)i + 1u), dangerWeight: 3f, actionId: HydrobombActionId));
+                    sink.SubmitHazard(HazardSpec.Circle(e.PosXZ, 10f, e.StartSec, e.EndSec, id: HazardSpec.InstanceId(HydrobombActionId, e.Seq), dangerWeight: 3f, actionId: HydrobombActionId));
                 }
             }
         }
@@ -500,7 +505,7 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
                         partner.PosXZ, 12f, world.NowSec, world.NowSec + 3f,
                         certainty: HazardCertainty.DeterministicStatic,
                         ownerEntityId: partnerId,
-                        id: Tether44 ^ ((uint)i + 1u),
+                        id: HazardSpec.InstanceId(Tether44, partnerId),
                         dangerWeight: 2.5f,
                         targetPartyMask: world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8));
                     sink.SubmitRadarMarker(new RadarMarkerSpec

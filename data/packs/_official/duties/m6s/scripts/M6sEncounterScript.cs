@@ -1071,7 +1071,7 @@ public sealed class M6sEncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var e = ref _entries[i];
-                var id = 0x62000000u | (uint)i;
+                var id = HazardSpec.InstanceId(e.ActionId, e.SourceEntityId);
                 if (e.Shape == HazardShape.Circle)
                     sink.SubmitHazard(HazardSpec.Circle(e.OriginXZ, e.Param1, e.StartSec, e.EndSec, id: id, dangerWeight: 2f, actionId: e.ActionId));
                 else if (e.Shape == HazardShape.Cone)
@@ -2179,7 +2179,7 @@ public sealed class M6sEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         c.CenterXZ, c.RotationRad, c.HalfLength, c.Radius,
                         start, _warningEndSec, backLengthYalms: c.HalfLength,
-                        id: 0x66000000u | (uint)i, dangerWeight: 2f, actionId: 0u));
+                        id: HazardSpec.InstanceId(0x66000000u, (ulong)i), dangerWeight: 2f, actionId: 0u));
                 }
             }
 
@@ -2192,7 +2192,7 @@ public sealed class M6sEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         c.CenterXZ, c.RotationRad, c.HalfLength, c.Radius,
                         start, _warningEndSec, backLengthYalms: c.HalfLength,
-                        id: 0x66000100u | (uint)i, dangerWeight: 2f, actionId: 0u));
+                        id: HazardSpec.InstanceId(0x66000100u, (ulong)i), dangerWeight: 2f, actionId: 0u));
                 }
             }
         }
@@ -2419,7 +2419,7 @@ public sealed class M6sEncounterScript : EcsEncounterModule
                         sink.SubmitHazard(HazardSpec.Circle(
                             mActor.PosXZ, 8f, stormStart, _stormEndSec,
                             HazardCertainty.AllyOwnedDynamic, mActor.EntityId,
-                            0x67000200u | (uint)i, dangerWeight: 2.5f, actionId: AidLightningStorm));
+                            HazardSpec.InstanceId(AidLightningStorm, mActor.EntityId), dangerWeight: 2.5f, actionId: AidLightningStorm));
                     }
                 }
                 if (!stormMask.IsEmpty)
@@ -2437,7 +2437,7 @@ public sealed class M6sEncounterScript : EcsEncounterModule
                             sink.SubmitHazard(HazardSpec.Rect(
                                 bz.CenterXZ, bz.RotationRad, bz.HalfLength + 8f, bz.Radius + 8f,
                                 bridgeStart, _stormEndSec, backLengthYalms: bz.HalfLength + 8f,
-                                id: 0x67000300u | (uint)b, dangerWeight: 3.0f, actionId: AidLightningStorm));
+                                id: HazardSpec.InstanceId(0x67000300u, (ulong)b), dangerWeight: 3.0f, actionId: AidLightningStorm));
                         }
                     }
 

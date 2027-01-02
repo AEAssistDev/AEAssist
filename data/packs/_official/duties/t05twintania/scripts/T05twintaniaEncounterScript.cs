@@ -381,7 +381,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                 });
                 if (!isTarget)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: a.EntityId, id: HazardSpec.InstanceId(ConflagDataId, a.EntityId), dangerWeight: 3f));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, world.NowSec, world.NowSec + 3600f, ownerEntityId: a.EntityId, id: HazardSpec.InstanceId(ConflagDataId, a.EntityId), dangerWeight: 3f));
                 }
             }
         }
@@ -561,7 +561,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                 }
                 if (lowHp && world.Player.Role != JobRole.Tank)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 9f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: a.EntityId, id: HygieiaDataId ^ (uint)(a.EntityId & 0xFFFFu), dangerWeight: 3.5f));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 9f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: a.EntityId, id: HygieiaDataId ^ (uint)(a.EntityId & 0xFFFFu), dangerWeight: 3.5f, actionId: AethericProfusionActionId));
                 }
             }
 
@@ -647,7 +647,9 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
         private const uint TwisterActorDataId = 0x1E8910u;
 
         private readonly Vector2[] _predicted = new Vector2[8];
+        private readonly uint[] _predictedSeq = new uint[8];
         private int _predictedCount;
+        private uint _nextPredictedSeq;
         private float _predictedEndSec;
         private bool _snapshotted;
 
@@ -695,7 +697,11 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                 {
                     ref readonly var m = ref world.Party[i];
                     if (!m.IsDead)
-                        _predicted[_predictedCount++] = m.PosXZ;
+                    {
+                        _predicted[_predictedCount] = m.PosXZ;
+                        _predictedSeq[_predictedCount] = ++_nextPredictedSeq;
+                        _predictedCount++;
+                    }
                 }
             }
 
@@ -707,7 +713,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
         {
             for (var i = 0; i < _predictedCount; i++)
             {
-                sink.SubmitHazard(HazardSpec.Circle(_predicted[i], 2f, world.NowSec, _predictedEndSec, id: TwisterCastActionId ^ ((uint)i + 1u), dangerWeight: 6f, actionId: TwisterCastActionId));
+                sink.SubmitHazard(HazardSpec.Circle(_predicted[i], 2f, world.NowSec, _predictedEndSec, id: HazardSpec.InstanceId(TwisterCastActionId, _predictedSeq[i]), dangerWeight: 6f, actionId: TwisterCastActionId));
             }
 
             for (var i = 0; i < world.Actors.Length; i++)
@@ -715,7 +721,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId != TwisterActorDataId || a.EventState == 7)
                     continue;
-                sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, a.HitboxRadius + 1f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: a.EntityId, id: TwisterActorDataId ^ (uint)(a.EntityId & 0xFFFFu), dangerWeight: 6f));
+                sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, a.HitboxRadius + 1f, world.NowSec, world.NowSec + 3600f, ownerEntityId: a.EntityId, id: TwisterActorDataId ^ (uint)(a.EntityId & 0xFFFFu), dangerWeight: 6f));
             }
         }
     }
@@ -768,7 +774,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
 
                 if (!hasTarget)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(dk.PosXZ, 15f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: dk.EntityId, id: DreadknightDataId ^ (uint)(dk.EntityId & 0xFFFFu), dangerWeight: 3f));
+                    sink.SubmitHazard(HazardSpec.Circle(dk.PosXZ, 15f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: dk.EntityId, id: DreadknightDataId ^ (uint)(dk.EntityId & 0xFFFFu), dangerWeight: 3f, actionId: UnwovenWillActionId));
                 }
                 else
                 {
@@ -927,7 +933,8 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                                 world.NowSec, world.NowSec + 2f,
                                 ownerEntityId: orb.EntityId,
                                 id: OviformDataId ^ (uint)(orb.EntityId & 0xFFFFu),
-                                dangerWeight: 4f));
+                                dangerWeight: 4f,
+                                actionId: HatchActionId));
                         }
                     }
                 }
@@ -940,7 +947,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                     ref readonly var n = ref world.Actors[i];
                     if (n.DataId != NeurolinkDataId)
                         continue;
-                    sink.SubmitHazard(HazardSpec.Circle(n.PosXZ, 5f, world.NowSec, world.NowSec + 1.5f, ownerEntityId: n.EntityId, id: NeurolinkDataId ^ (uint)(n.EntityId & 0xFFFFu), dangerWeight: 1.5f));
+                    sink.SubmitHazard(HazardSpec.Circle(n.PosXZ, 5f, world.NowSec, world.NowSec + 3600f, ownerEntityId: n.EntityId, id: NeurolinkDataId ^ (uint)(n.EntityId & 0xFFFFu), dangerWeight: 1.5f, actionId: HatchActionId));
                 }
             }
 
@@ -955,7 +962,7 @@ public sealed class T05twintaniaEncounterScript : EncounterModule, IEncounterScr
                         ally.PosXZ, 6f, world.NowSec, world.NowSec + 2f,
                         certainty: HazardCertainty.DeterministicStatic,
                         ownerEntityId: ally.EntityId,
-                        id: LiquidHellBossActionId ^ ((uint)i + 1u),
+                        id: HazardSpec.InstanceId(LiquidHellBossActionId, ally.EntityId),
                         dangerWeight: 2.5f,
                         targetPartyMask: world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8, actionId: LiquidHellBossActionId));
                 }

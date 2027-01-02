@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "t05twintania",
   "encounterId": "ecs-t05twintania",
-  "encounterHash": "9a6f188a7049c014",
-  "liveCasts": {"contentHash":"9a6f188a7049c014cf860132f64cb2fb706d602d3df385854724706fbdb63453","cast":[1246,1248,1251,1256,1451,1452,1453,1456,1457,1458],"area":[670,1243,1247,1249],"damage":[],"knockback":[]},
+  "encounterHash": "c68d246749fad078",
+  "liveCasts": {"contentHash":"c68d246749fad0786924e92c19d419d4ab4f9df7a91c62ca7c20b3a1b8196378","cast":[1246,1451,1452,1453,1456,1457,1458],"area":[670,1243,1247,1248,1249,1251,1256],"damage":[],"knockback":[]},
   "coverage": [],
   "windows": []
 }

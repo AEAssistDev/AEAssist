@@ -97,6 +97,8 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
         {
             private struct KbEntry
             {
+                public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -104,6 +106,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
 
             private readonly KbEntry[] _kbs = new KbEntry[8];
             private int _count;
+            private uint _nextSeq;
             private int _numCasts;
 
             public bool TowerDanger { get; set; }
@@ -113,6 +116,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 _count = 0;
+                _nextSeq = 0u;
                 _numCasts = 0;
                 TowerDanger = false;
             }
@@ -121,23 +125,56 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId != 34819u || _count >= _kbs.Length)
+                if (cast.ActionId != 34819u)
                     return;
-                _kbs[_count++] = new KbEntry
+                var entry = new KbEntry
                 {
+                    CasterId = caster.EntityId,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7.7f
                 };
+                if (caster.EntityId != 0UL)
+                {
+                    for (var i = 0; i < _count; i++)
+                    {
+                        if (_kbs[i].CasterId == caster.EntityId)
+                        {
+                            entry.Seq = _kbs[i].Seq;
+                            _kbs[i] = entry;
+                            return;
+                        }
+                    }
+                }
+                if (_count < _kbs.Length)
+                {
+                    entry.Seq = ++_nextSeq;
+                    _kbs[_count++] = entry;
+                }
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId != 34819u)
                     return;
-                _count = 0;
+                RemoveByCaster(caster.EntityId);
                 if (++_numCasts > 4)
                     TowerDanger = true;
+            }
+
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 34819u)
+                    RemoveByCaster(caster.EntityId);
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _kbs[i].EndSec + 1.0f)
+                        RemoveAt(i);
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -151,7 +188,8 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                     ref readonly var kb = ref _kbs[i];
                     var start = MathF.Max(world.NowSec, kb.EndSec - 0.35f);
                     var back = MathF.Max(0f, 20f - length);
-                    var h = HazardSpec.Rect(kb.OriginXZ, kb.FacingRad, length, 5f, start, kb.EndSec, backLengthYalms: back, id: 34819u + (uint)i, actionId: 34819u);
+                    var id = HazardSpec.InstanceId(34819u, kb.CasterId != 0UL ? kb.CasterId : kb.Seq);
+                    var h = HazardSpec.Rect(kb.OriginXZ, kb.FacingRad, length, 5f, start, kb.EndSec, backLengthYalms: back, ownerEntityId: kb.CasterId, id: id, actionId: 34819u);
                     sink.SubmitHazard(in h);
                 }
 
@@ -168,6 +206,29 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                     ImmuneCanNegate = true,
                     TargetPartyMask = PartyBitMask.All8
                 });
+            }
+
+            private void RemoveByCaster(ulong casterId)
+            {
+                if (casterId == 0UL)
+                {
+                    if (_count > 0)
+                        RemoveAt(0);
+                    return;
+                }
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_kbs[i].CasterId == casterId)
+                        RemoveAt(i);
+                }
+            }
+
+            private void RemoveAt(int index)
+            {
+                var rem = _count - index - 1;
+                if (rem > 0)
+                    Array.Copy(_kbs, index + 1, _kbs, index, rem);
+                _kbs[--_count] = default;
             }
         }
 
@@ -239,7 +300,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                     {
                         for (var i = 0; i < 2; i++)
                         {
-                            var spec = HazardSpec.Rect(_aoes[i].OriginXZ, _aoes[i].FacingRad, 40f, 5f, MathF.Max(world.NowSec, kbEnd - 0.35f), kbEnd, id: 34820u + (uint)i, actionId: 34820u);
+                            var spec = HazardSpec.Rect(_aoes[i].OriginXZ, _aoes[i].FacingRad, 40f, 5f, MathF.Max(world.NowSec, kbEnd - 0.35f), kbEnd, id: HazardSpec.InstanceId(34820u, (ulong)i), actionId: 34820u);
                             sink.SubmitHazard(in spec);
                         }
                     }
@@ -253,7 +314,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var a = ref _aoes[i];
                     var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
-                    var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: 34820u + (uint)i, dangerWeight: 3f, actionId: 34820u);
+                    var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: HazardSpec.InstanceId(34820u, (ulong)i), dangerWeight: 3f, actionId: 34820u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -263,6 +324,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
         {
             private struct ChargeEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float Length;
@@ -271,8 +333,13 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
 
             private readonly ChargeEntry[] _entries = new ChargeEntry[8];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -291,6 +358,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                 var facing = len > 1e-3f ? MathF.Atan2(delta.X, delta.Y) : cast.RotationRad;
                 _entries[_count++] = new ChargeEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = origin,
                     FacingRad = facing,
                     Length = MathF.Max(1f, len),
@@ -310,7 +378,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var e = ref _entries[i];
                     var start = MathF.Max(world.NowSec, e.EndSec - 0.35f);
-                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, e.Length, 4.5f, start, e.EndSec, id: 34817u + (uint)i, dangerWeight: i == 0 ? 3f : 1.5f, actionId: 34817u);
+                    var spec = HazardSpec.Rect(e.OriginXZ, e.FacingRad, e.Length, 4.5f, start, e.EndSec, id: HazardSpec.InstanceId(34817u, e.Seq), dangerWeight: i == 0 ? 3f : 1.5f, actionId: 34817u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -394,7 +462,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var a = ref _aoes[i];
                     var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
-                    var spec = HazardSpec.Cross(a.OriginXZ, a.FacingRad, 40f, 4f, start, a.EndSec, id: 34789u + (uint)i, actionId: 34789u);
+                    var spec = HazardSpec.Cross(a.OriginXZ, a.FacingRad, 40f, 4f, start, a.EndSec, id: HazardSpec.InstanceId(34789u, (ulong)i), actionId: 34789u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -480,14 +548,20 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
         {
             private struct BatteryAoe
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float EndSec;
             }
 
             private readonly BatteryAoe[] _aoes = new BatteryAoe[32];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -501,6 +575,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                 {
                     _aoes[_count++] = new BatteryAoe
                     {
+                        Seq = ++_nextSeq,
                         OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                         EndSec = nowSec + 6.5f
                     };
@@ -521,7 +596,7 @@ public sealed class D13lunarSubterraneEncounterScript : MultiBossEncounterScript
                     ref readonly var a = ref _aoes[i];
                     var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
                     var weight = _count > 16 ? 2.5f : 1.5f;
-                    var spec = HazardSpec.Circle(a.OriginXZ, 5f, start, a.EndSec, id: 34994u + (uint)i, dangerWeight: weight, actionId: 34994u);
+                    var spec = HazardSpec.Circle(a.OriginXZ, 5f, start, a.EndSec, id: HazardSpec.InstanceId(34994u, a.Seq), dangerWeight: weight, actionId: 34994u);
                     sink.SubmitHazard(in spec);
                 }
             }

@@ -337,7 +337,7 @@ public sealed class D08akadaemiaAnyderEncounterScript : MultiBossEncounterScript
                 var a1 = _mode == 1 ? -MathF.PI * 0.25f : MathF.PI * 0.25f;
                 var a2 = _mode == 1 ? MathF.PI * 0.75f : -MathF.PI * 0.75f;
                 var startSec = world.NowSec;
-                var endSec = startSec + 1.0f;
+                var endSec = startSec + 3600f;
 
                 sink.SubmitHazard(HazardSpec.Cone(
                     ArenaCenterXZ, a1, 10f, HalfAngleRad, startSec, endSec,
@@ -496,7 +496,7 @@ public sealed class D08akadaemiaAnyderEncounterScript : MultiBossEncounterScript
 
                 var size = Math.Clamp(1.5f + (_numCasts / 4), 0f, 12f);
                 var startSec = world.NowSec;
-                var endSec = startSec + 1.1f;
+                var endSec = startSec + 3600f;
 
                 for (var i = 0; i < _count; i++)
                 {

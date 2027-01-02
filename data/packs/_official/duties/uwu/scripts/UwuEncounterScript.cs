@@ -638,12 +638,12 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 if (c.InnerRadius > 0f)
                 {
                     sink.SubmitHazard(HazardSpec.Donut(c.PosXZ, c.InnerRadius, c.Radius,
-                        now, c.EndSec, id: c.ActionId + (uint)i, dangerWeight: 6f, actionId: c.ActionId));
+                        now, c.EndSec, id: HazardSpec.InstanceId(c.ActionId, (ulong)i), dangerWeight: 6f, actionId: c.ActionId));
                 }
                 else
                 {
                     sink.SubmitHazard(HazardSpec.Circle(c.PosXZ, c.Radius,
-                        now, c.EndSec, id: c.ActionId + (uint)i, dangerWeight: 6f, actionId: c.ActionId));
+                        now, c.EndSec, id: HazardSpec.InstanceId(c.ActionId, (ulong)i), dangerWeight: 6f, actionId: c.ActionId));
                 }
             }
             if (_aerialBlastActive)
@@ -998,7 +998,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Rect(_dashes[i].OriginXZ, _dashes[i].FacingRad,
                         _dashes[i].Length, _dashes[i].HalfWidth, now, _dashes[i].EndSec,
-                        backLengthYalms: _dashes[i].BackLen, id: _dashes[i].ActionId + (uint)i, dangerWeight: 7f, actionId: _dashes[i].ActionId));
+                        backLengthYalms: _dashes[i].BackLen, id: HazardSpec.InstanceId(_dashes[i].ActionId, (ulong)i), dangerWeight: 7f, actionId: _dashes[i].ActionId));
                 }
             }
             for (var i = 0; i < _circles.Length; i++)
@@ -1006,7 +1006,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 if (_circles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_circles[i].PosXZ, _circles[i].Radius,
-                        now, _circles[i].EndSec, id: _circles[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _circles[i].ActionId));
+                        now, _circles[i].EndSec, id: HazardSpec.InstanceId(_circles[i].ActionId, (ulong)i), dangerWeight: 6f, actionId: _circles[i].ActionId));
                 }
             }
             if (_vulcanActive)
@@ -1123,7 +1123,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                     {
                         sink.SubmitHazard(HazardSpec.Circle(world.Party[i].PosXZ, 14f, now, now + 1.5f,
                             certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: world.Party[i].EntityId,
-                            id: AidSearingWind + (uint)i, dangerWeight: 7f, actionId: AidSearingWind));
+                            id: HazardSpec.InstanceId(AidSearingWind, world.Party[i].EntityId), dangerWeight: 7f, actionId: AidSearingWind));
                     }
                 }
             }
@@ -1365,7 +1365,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 if (_circles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_circles[i].PosXZ, _circles[i].Radius,
-                        now, _circles[i].EndSec, id: _circles[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _circles[i].ActionId));
+                        now, _circles[i].EndSec, id: HazardSpec.InstanceId(_circles[i].ActionId, (ulong)i), dangerWeight: 6f, actionId: _circles[i].ActionId));
                 }
             }
             for (var i = 0; i < _landslides.Length; i++)
@@ -1374,7 +1374,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Rect(_landslides[i].OriginXZ, _landslides[i].FacingRad,
                         _landslides[i].Length, _landslides[i].HalfWidth, now, _landslides[i].EndSec,
-                        backLengthYalms: _landslides[i].BackLen, id: _landslides[i].ActionId + (uint)i, dangerWeight: 8f, actionId: _landslides[i].ActionId));
+                        backLengthYalms: _landslides[i].BackLen, id: HazardSpec.InstanceId(_landslides[i].ActionId, (ulong)i), dangerWeight: 8f, actionId: _landslides[i].ActionId));
                 }
             }
             if (_upheavalActive)
@@ -1658,7 +1658,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                     {
                         sink.SubmitHazard(HazardSpec.Circle(world.Party[i].PosXZ, 6f, now, now + 1.5f,
                             certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: world.Party[i].EntityId,
-                            id: AidFreefireGaol + (uint)i, dangerWeight: 6f, actionId: AidFreefireGaol));
+                            id: HazardSpec.InstanceId(AidFreefireGaol, world.Party[i].EntityId), dangerWeight: 6f, actionId: AidFreefireGaol));
                     }
                 }
             }
@@ -2042,7 +2042,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Rect(_lasers[i].OriginXZ, _lasers[i].FacingRad,
                         _lasers[i].Length, _lasers[i].HalfWidth, now, _lasers[i].EndSec,
-                        id: _lasers[i].ActionId + (uint)i, dangerWeight: 7f, actionId: _lasers[i].ActionId));
+                        id: HazardSpec.InstanceId(_lasers[i].ActionId, (ulong)i), dangerWeight: 7f, actionId: _lasers[i].ActionId));
                 }
             }
             for (var i = 0; i < _circles.Length; i++)
@@ -2050,7 +2050,7 @@ public sealed class UwuEncounterScript : EcsEncounterModule
                 if (_circles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_circles[i].PosXZ, _circles[i].Radius,
-                        now, _circles[i].EndSec, id: _circles[i].ActionId + (uint)i, dangerWeight: 6f, actionId: _circles[i].ActionId));
+                        now, _circles[i].EndSec, id: HazardSpec.InstanceId(_circles[i].ActionId, (ulong)i), dangerWeight: 6f, actionId: _circles[i].ActionId));
                 }
             }
             if (_mistralConeActive)

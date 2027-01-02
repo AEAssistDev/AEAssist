@@ -391,7 +391,7 @@ public sealed class D26snowcloakEncounterScript : MultiBossEncounterScript
                     return;
                 var startSec = MathF.Max(world.NowSec, _endSec - 0.35f);
                 for (var i = 0; i < _count; i++)
-                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 8f, startSec, _endSec, id: PillarShatter2ActionId + (uint)i, actionId: PillarShatter2ActionId));
+                    sink.SubmitHazard(HazardSpec.Circle(_positions[i], 8f, startSec, _endSec, id: HazardSpec.InstanceId(PillarShatter2ActionId, (ulong)i), actionId: PillarShatter2ActionId));
             }
         }
     }

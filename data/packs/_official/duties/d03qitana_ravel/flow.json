@@ -640,7 +640,29 @@
       },
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 16,
-      "pullPolicy": "NpcTankLead"
+      "pullPolicy": "NpcTankLead",
+      "waypoints": [
+        {
+          "x": -4.64,
+          "y": -57,
+          "z": -420.4
+        },
+        {
+          "x": -1.64,
+          "y": -57,
+          "z": -418.9
+        },
+        {
+          "x": 11.86,
+          "y": -57,
+          "z": -421.9
+        },
+        {
+          "x": 13.36,
+          "y": -57.114,
+          "z": -423.4
+        }
+      ]
     },
     {
       "id": "tc_wp_23b",
@@ -660,7 +682,7 @@
       "label": "waterfall_drop",
       "position": {
         "x": 16.51,
-        "y": -58.8,
+        "y": -59.868,
         "z": -439.23
       },
       "toleranceYalms": 1.5,

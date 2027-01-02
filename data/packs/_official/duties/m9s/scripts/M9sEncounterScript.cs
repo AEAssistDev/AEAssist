@@ -2203,7 +2203,7 @@ public sealed class M9sEncounterScript : EcsEncounterModule
                         radius = MathF.Min(10f, 3f + elapsed * 0.5f);
                 }
 
-                var voidzone = HazardSpec.Circle(e.PosXZ, radius, world.NowSec, world.NowSec + 1f, ownerEntityId: e.EntityId, id: 0x90E1ECu ^ entityTag, dangerWeight: 2f, actionId: AidElectrocution);
+                var voidzone = HazardSpec.Circle(e.PosXZ, radius, world.NowSec, world.NowSec + 3600f, ownerEntityId: e.EntityId, id: 0x90E1ECu ^ entityTag, dangerWeight: 2f, actionId: AidElectrocution);
                 sink.SubmitHazard(in voidzone);
             }
         }
@@ -3316,11 +3316,13 @@ public sealed class M9sEncounterScript : EcsEncounterModule
             public float FacingRad;
             public float StartSec;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly ScratchEntry[] _cones = new ScratchEntry[8];
         private int _count;
         private int _numCasts;
+        private uint _nextSeq;
 
         public SanguineScratchComponent(EncounterModule module) : base(module) { }
 
@@ -3357,7 +3359,8 @@ public sealed class M9sEncounterScript : EcsEncounterModule
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
                 StartSec = nowSec,
-                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f
+                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f,
+                Seq = ++_nextSeq
             };
         }
 
@@ -3404,7 +3407,7 @@ public sealed class M9sEncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var c = ref _cones[i];
-                var id = 0x905900u + (uint)i;
+                var id = HazardSpec.InstanceId(0x905900u, c.Seq);
                 var actionId = _numCasts < 8 ? AidSanguineScratchFirst : AidSanguineScratchRest;
                 var hazStart = MathF.Max(world.NowSec, c.EndSec - 0.35f);
                 var hazard = HazardSpec.Cone(c.OriginXZ, c.FacingRad, 40f, HalfAngle, hazStart, c.EndSec, id: id, dangerWeight: 2.5f, actionId: actionId);
@@ -3414,7 +3417,7 @@ public sealed class M9sEncounterScript : EcsEncounterModule
                 {
                     var nextEnd = c.EndSec + 2.4f;
                     var nextStart = MathF.Max(world.NowSec, nextEnd - 0.35f);
-                    var next = HazardSpec.Cone(c.OriginXZ, c.FacingRad + StepRad, 40f, HalfAngle, nextStart, nextEnd, id: 0x905940u + (uint)i, dangerWeight: 1f, actionId: AidSanguineScratchRest);
+                    var next = HazardSpec.Cone(c.OriginXZ, c.FacingRad + StepRad, 40f, HalfAngle, nextStart, nextEnd, id: HazardSpec.InstanceId(0x905940u, c.Seq), dangerWeight: 1f, actionId: AidSanguineScratchRest);
                     sink.SubmitFutureHazard(in next);
                 }
             }

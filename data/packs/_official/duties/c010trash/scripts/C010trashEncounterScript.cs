@@ -649,7 +649,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                             var coneFacing = bossFacing + ((45f + (i * 90f)) * DegToRad);
                             sink.SubmitHazard(HazardSpec.Cone(
                                 bossPos, coneFacing, 60f, halfCone, _postAoeStartSec, _postAoeEndSec,
-                                ownerEntityId: world.PrimaryBoss.EntityId, id: AidSFizzlingDusterBoss + (uint)i, dangerWeight: 2f, actionId: AidSFizzlingDusterBoss));
+                                ownerEntityId: world.PrimaryBoss.EntityId, id: HazardSpec.InstanceId(AidSFizzlingDusterBoss, (ulong)i), dangerWeight: 2f, actionId: AidSFizzlingDusterBoss));
                         }
 
                         // SoapsudStatic: 5y spread on every living player.
@@ -1742,6 +1742,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
             private struct SliceEntry
             {
                 public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float StartSec;
@@ -1751,6 +1752,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
             private readonly SliceEntry[] _slices = new SliceEntry[MaxSlices];
             private int _count;
+            private uint _nextSeq;
 
             public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -1758,6 +1760,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_slices, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1775,6 +1778,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                 var entry = new SliceEntry
                 {
                     CasterId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     StartSec = nowSec,
@@ -1823,7 +1827,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < limit; i++)
                 {
                     ref readonly var s = ref _slices[i];
-                    var id = AidSCastShadowAoe1 ^ unchecked((uint)s.CasterId) ^ (uint)(i * 131);
+                    var id = HazardSpec.InstanceId(s.ActionId, s.Seq);
                     sink.SubmitHazard(HazardSpec.Cone(
                         s.OriginXZ, s.FacingRad, 65f, halfAngle, s.StartSec, s.EndSec,
                         ownerEntityId: s.CasterId, id: id, dangerWeight: 2f, actionId: s.ActionId));
@@ -1845,6 +1849,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
             private struct MirrorEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -1852,6 +1857,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
             private readonly MirrorEntry[] _mirrors = new MirrorEntry[MaxMirrors];
             private int _count;
+            private uint _nextSeq;
             private float _suppressUntilSec;
 
             public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
@@ -1860,6 +1866,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_mirrors, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _suppressUntilSec = 0f;
             }
 
@@ -1890,6 +1897,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
                 _mirrors[_count++] = new MirrorEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = actor.PosXZ,
                     FacingRad = actor.FacingRad,
                     EndSec = nowSec + 21.7f
@@ -1935,7 +1943,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         m.OriginXZ, m.FacingRad, 100f, 5f,
                         startSec: MathF.Max(world.NowSec, m.EndSec - 4f), endSec: m.EndSec,
-                        id: AidSBlazingBenifice + (uint)i, dangerWeight: 2f, actionId: AidSBlazingBenifice));
+                        id: HazardSpec.InstanceId(AidSBlazingBenifice, m.Seq), dangerWeight: 2f, actionId: AidSBlazingBenifice));
                 }
             }
 
@@ -1955,6 +1963,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
             private struct PortalAoe
             {
+                public uint Seq;
                 public bool IsRect;
                 public Vector2 OriginXZ;
                 public float FacingRad;
@@ -1970,6 +1979,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
 
             private readonly PortalAoe[] _aoes = new PortalAoe[MaxAoes];
             private int _aoeCount;
+            private uint _nextAoeSeq;
             private readonly PortalPair[] _pairs = new PortalPair[MaxPortalPairs];
             private int _pairCount;
             private readonly int[] _playerPortalDir = new int[8]; // -1=N, +1=S
@@ -1983,6 +1993,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                 Array.Clear(_pairs, 0, _pairCount);
                 Array.Clear(_playerPortalDir, 0, _playerPortalDir.Length);
                 _aoeCount = 0;
+                _nextAoeSeq = 0u;
                 _pairCount = 0;
                 _waveDone = false;
             }
@@ -2046,6 +2057,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                         {
                             _aoes[_aoeCount++] = new PortalAoe
                             {
+                                Seq = ++_nextAoeSeq,
                                 IsRect = false,
                                 OriginXZ = p.DestXZ,
                                 FacingRad = burnActor.FacingRad,
@@ -2060,6 +2072,7 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                         {
                             _aoes[_aoeCount++] = new PortalAoe
                             {
+                                Seq = ++_nextAoeSeq,
                                 IsRect = true,
                                 OriginXZ = p.DestXZ,
                                 FacingRad = mirrorActor.FacingRad,
@@ -2122,13 +2135,13 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                         sink.SubmitHazard(HazardSpec.Rect(
                             a.OriginXZ, a.FacingRad, 60f, 5f, backLengthYalms: 60f,
                             startSec: a.StartSec, endSec: a.EndSec,
-                            id: 3040100u + (uint)i, dangerWeight: 2f, actionId: AidSBurn));
+                            id: HazardSpec.InstanceId(3040100u, a.Seq), dangerWeight: 2f, actionId: AidSBurn));
                     }
                     else
                     {
                         sink.SubmitHazard(HazardSpec.Circle(
                             a.OriginXZ, 12f, a.StartSec, a.EndSec,
-                            id: AidSBurn + (uint)i, dangerWeight: 2f, actionId: AidSBurn));
+                            id: HazardSpec.InstanceId(AidSBurn, a.Seq), dangerWeight: 2f, actionId: AidSBurn));
                     }
                 }
 
@@ -2570,11 +2583,15 @@ public sealed class C010trashEncounterScript : MultiBossEncounterScript
                         var segLen = MathF.Abs(extent);
                         if (segLen > 0.25f)
                         {
+                            var wallEndSec = world.NowSec + 3600f;
                             sink.SubmitHazard(HazardSpec.Rect(
-                                laserActor.PosXZ, segFacing, segLen, 0.8f, world.NowSec, endSec,
+                                laserActor.PosXZ, segFacing, segLen, 0.8f, world.NowSec, wallEndSec,
                                 ownerEntityId: l.EntityId,
-                                id: 239800u + (uint)i,
-                                dangerWeight: l.Order == -1 ? 5f : 2f, actionId: AidSCrypticFlamesBreak));
+                                id: HazardSpec.InstanceId(AidSCrypticFlamesBreak, l.EntityId),
+                                dangerWeight: l.Order == -1 ? 5f : 2f, actionId: AidSCrypticFlamesBreak) with
+                            {
+                                BlinkBarrier = new BlinkBarrier(world.NowSec, wallEndSec)
+                            });
                         }
                     }
                 }

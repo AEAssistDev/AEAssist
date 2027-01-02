@@ -118,6 +118,23 @@
         "z": 200.461
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -93,
+          "y": -13.5,
+          "z": 261
+        },
+        {
+          "x": -117,
+          "y": -21.378,
+          "z": 237
+        },
+        {
+          "x": -129,
+          "y": -27.567,
+          "z": 225
+        }
+      ],
       "clearRadiusYalms": 18,
       "pullPolicy": "NpcTankLead"
     },
@@ -144,13 +161,33 @@
       "id": "lgb_wp_6",
       "kind": "PullAnchor",
       "position": {
+        "x": -234.5,
+        "y": -42.936,
+        "z": 169
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 16,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_6_drop",
+      "kind": "Transition",
+      "label": "cliff_drop",
+      "position": {
         "x": -237.588,
         "y": -41.385,
         "z": 167.995
       },
       "toleranceYalms": 2.5,
-      "clearRadiusYalms": 16,
-      "pullPolicy": "NpcTankLead"
+      "bypassNavmesh": true,
+      "directMoveDurationSec": 3,
+      "expectedDestination": {
+        "x": -246.493,
+        "y": -59.77,
+        "z": 163.962
+      },
+      "transitionMinDisplacementYalms": 12,
+      "transitionTimeoutSec": 18
     },
     {
       "id": "lgb_wp_7",
@@ -162,14 +199,7 @@
       },
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 16,
-      "pullPolicy": "NpcTankLead",
-      "waypoints": [
-        {
-          "x": -226,
-          "y": -48.201,
-          "z": 172
-        }
-      ]
+      "pullPolicy": "NpcTankLead"
     },
     {
       "id": "lgb_wp_8",
@@ -180,6 +210,28 @@
         "z": 122.429
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -250.064,
+          "y": -60.313,
+          "z": 158.429
+        },
+        {
+          "x": -250.064,
+          "y": -64.333,
+          "z": 148.429
+        },
+        {
+          "x": -250.064,
+          "y": -68.456,
+          "z": 140.429
+        },
+        {
+          "x": -248.064,
+          "y": -70,
+          "z": 134.429
+        }
+      ],
       "clearRadiusYalms": 16,
       "pullPolicy": "NpcTankLead"
     },

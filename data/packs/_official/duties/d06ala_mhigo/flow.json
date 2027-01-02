@@ -142,25 +142,6 @@
       "transitionTimeoutSec": 12.5
     },
     {
-      "id": "trans_2",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": -155.86,
-        "y": 34.87,
-        "z": 71.93
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": 255.71,
-        "y": 96.62,
-        "z": 66.22
-      },
-      "transitionMinDisplacementYalms": 25,
-      "transitionTimeoutSec": 18
-    },
-    {
       "id": "wp_2b",
       "kind": "PullAnchor",
       "position": {

@@ -622,6 +622,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
 
     private struct BurstLine
     {
+        public uint Seq;
         public ulong CasterId;
         public Vector2 OriginXZ;
         public float FacingRad;
@@ -631,6 +632,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
 
     private readonly BurstLine[] _bursts = new BurstLine[4];
     private int _burstCount;
+    private uint _nextBurstSeq;
 
     private bool _spreadActive;
     private float _spreadStart;
@@ -653,6 +655,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
     public override void Reset()
     {
         _burstCount = 0;
+        _nextBurstSeq = 0u;
         _spreadActive = false;
         _baitMechanic = MechNone;
         _electrifyingWindowEndSec = 0f;
@@ -700,6 +703,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
                 {
                     _bursts[_burstCount++] = new BurstLine
                     {
+                        Seq = ++_nextBurstSeq,
                         CasterId = caster.EntityId,
                         OriginXZ = origin,
                         FacingRad = cast.RotationRad,
@@ -840,7 +844,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
             ref readonly var b = ref _bursts[i];
             sink.SubmitHazard(HazardSpec.Rect(
                 b.OriginXZ, b.FacingRad, 40f, 8f, MathF.Max(world.NowSec, b.EndSec - 0.35f), b.EndSec,
-                id: M4sAid.ElectrifyingWitchHuntBurst ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: M4sAid.ElectrifyingWitchHuntBurst));
+                id: HazardSpec.InstanceId(M4sAid.ElectrifyingWitchHuntBurst, b.Seq), dangerWeight: 3f, actionId: M4sAid.ElectrifyingWitchHuntBurst));
         }
 
         var party = world.Party;
@@ -1032,6 +1036,7 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
 
     private struct StepAoe
     {
+        public uint Seq;
         public bool IsDonut;
         public float StartSec;
         public float EndSec;
@@ -1040,6 +1045,7 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
 
     private readonly StepAoe[] _steps = new StepAoe[4];
     private int _stepCount;
+    private uint _nextStepSeq;
     private Vector2 _originXZ;
     private int _baitMechanic;
     private int _baitCasts;
@@ -1052,6 +1058,7 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
     public override void Reset()
     {
         _stepCount = 0;
+        _nextStepSeq = 0u;
         _baitMechanic = BaitNone;
         _baitCasts = 0;
         _baitedCount = 0;
@@ -1104,6 +1111,7 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
             var isDonut = (i & 1) == 0 ? firstDonut : !firstDonut;
             _steps[i] = new StepAoe
             {
+                Seq = ++_nextStepSeq,
                 IsDonut = isDonut,
                 StartSec = i == 0 ? nowSec : baseEnd + 1.1f + (i - 1) * 3.55f,
                 EndSec = baseEnd + 1.1f + i * 3.55f,
@@ -1183,8 +1191,8 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
             ref readonly var cur = ref _steps[0];
             var curStart = MathF.Max(world.NowSec, cur.EndSec - 0.35f);
             var curSpec = cur.IsDonut
-                ? HazardSpec.Donut(_originXZ, 10f, 60f, curStart, cur.EndSec, id: cur.Id, dangerWeight: 3f, actionId: cur.Id)
-                : HazardSpec.Circle(_originXZ, 10f, curStart, cur.EndSec, id: cur.Id, dangerWeight: 3f, actionId: cur.Id);
+                ? HazardSpec.Donut(_originXZ, 10f, 60f, curStart, cur.EndSec, id: HazardSpec.InstanceId(cur.Id, cur.Seq), dangerWeight: 3f, actionId: cur.Id)
+                : HazardSpec.Circle(_originXZ, 10f, curStart, cur.EndSec, id: HazardSpec.InstanceId(cur.Id, cur.Seq), dangerWeight: 3f, actionId: cur.Id);
             sink.SubmitHazard(in curSpec);
 
             var futureCount = _stepCount - 1;
@@ -1194,8 +1202,8 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
                 ref readonly var fut = ref _steps[i];
                 var futStart = MathF.Max(world.NowSec, fut.EndSec - 0.35f);
                 var futSpec = fut.IsDonut
-                    ? HazardSpec.Donut(_originXZ, 10f, 60f, futStart, fut.EndSec, id: fut.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: fut.Id)
-                    : HazardSpec.Circle(_originXZ, 10f, futStart, fut.EndSec, id: fut.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: fut.Id);
+                    ? HazardSpec.Donut(_originXZ, 10f, 60f, futStart, fut.EndSec, id: HazardSpec.InstanceId(fut.Id, fut.Seq), dangerWeight: 3f, actionId: fut.Id)
+                    : HazardSpec.Circle(_originXZ, 10f, futStart, fut.EndSec, id: HazardSpec.InstanceId(fut.Id, fut.Seq), dangerWeight: 3f, actionId: fut.Id);
                 sink.SubmitFutureHazard(in futSpec);
             }
         }
@@ -1314,6 +1322,7 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
         public float StartSec;
         public float EndSec;
         public uint Id;
+        public uint Seq;
     }
 
     private bool _crossActive;
@@ -1323,6 +1332,7 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
 
     private readonly ActiveRect[] _sparks = new ActiveRect[16];
     private int _sparkCount;
+    private uint _nextSparkSeq;
 
     private bool _sidewiseActive;
     private Vector2 _sidewiseOrigin;
@@ -1372,6 +1382,7 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
     {
         _crossActive = false;
         _sparkCount = 0;
+        _nextSparkSeq = 0u;
         _sidewiseActive = false;
         _starMode = 0;
         _cageGleamActive = false;
@@ -1601,7 +1612,7 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
         {
             ref readonly var sp = ref _sparks[i];
             var spStart = MathF.Max(world.NowSec, sp.EndSec - 0.35f);
-            sink.SubmitHazard(HazardSpec.Rect(sp.OriginXZ, sp.FacingRad, sp.Length, sp.HalfWidth, spStart, sp.EndSec, sp.BackLength, id: sp.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: sp.Id));
+            sink.SubmitHazard(HazardSpec.Rect(sp.OriginXZ, sp.FacingRad, sp.Length, sp.HalfWidth, spStart, sp.EndSec, sp.BackLength, id: HazardSpec.InstanceId(sp.Id, sp.Seq), dangerWeight: 3f, actionId: sp.Id));
         }
 
         if (_sidewiseActive)
@@ -1751,7 +1762,7 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
                 {
                     sink.SubmitHazard(HazardSpec.Rect(
                         CellCenter(bit), 0f, 4f, 4f, cageHazStart, _cageEnd, backLengthYalms: 4f,
-                        id: M4sAid.LightningCageAoe ^ unchecked((uint)(bit + 1)), dangerWeight: 3f, actionId: M4sAid.LightningCageAoe));
+                        id: HazardSpec.InstanceId(M4sAid.LightningCageAoe, (ulong)bit), dangerWeight: 3f, actionId: M4sAid.LightningCageAoe));
                 }
             }
 
@@ -1907,7 +1918,8 @@ internal sealed class ElectropeEdgeComponent : EncounterComponent
             BackLength = 0f,
             StartSec = startSec,
             EndSec = endSec,
-            Id = id
+            Id = id,
+            Seq = ++_nextSparkSeq
         };
     }
 
@@ -2793,7 +2805,7 @@ internal sealed class ElectropeTransplantComponent : EncounterComponent
             {
                 sink.SubmitHazard(HazardSpec.Cone(
                     _fieldOrigin, _fieldDir + i * QuarterPi, ConeRange, ConeHalfAngleRad,
-                    start, _fieldEndSec, id: M4sAid.FulminousField ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: M4sAid.FulminousField));
+                    start, _fieldEndSec, id: HazardSpec.InstanceId(M4sAid.FulminousField, (ulong)i), dangerWeight: 3f, actionId: M4sAid.FulminousField));
             }
         }
 
@@ -2846,7 +2858,7 @@ internal sealed class ElectropeTransplantComponent : EncounterComponent
                         sink.SubmitHazard(HazardSpec.Rect(
                             _chargeOrigin, facing, 40f, 5f, hazStart, _chargeEnd,
                             certainty: HazardCertainty.DeterministicStatic,
-                            ownerEntityId: validIds[v], id: M4sAid.ForkedFissures ^ unchecked((uint)validIds[v]), dangerWeight: 2.5f, actionId: M4sAid.ForkedFissures));
+                            ownerEntityId: validIds[v], id: HazardSpec.InstanceId(M4sAid.ForkedFissures, validIds[v]), dangerWeight: 2.5f, actionId: M4sAid.ForkedFissures));
                     }
                 }
                 else
@@ -2900,7 +2912,7 @@ internal sealed class ElectropeTransplantComponent : EncounterComponent
                             sink.SubmitHazard(HazardSpec.Rect(
                                 _chargeOrigin, facing, 40f, 5f, hazStart, _chargeEnd,
                                 certainty: HazardCertainty.DeterministicStatic,
-                                ownerEntityId: validIds[v], id: M4sAid.ForkedFissures ^ unchecked((uint)validIds[v]), dangerWeight: 2.5f, actionId: M4sAid.ForkedFissures));
+                                ownerEntityId: validIds[v], id: HazardSpec.InstanceId(M4sAid.ForkedFissures, validIds[v]), dangerWeight: 2.5f, actionId: M4sAid.ForkedFissures));
                         }
                     }
 
@@ -3474,6 +3486,7 @@ internal sealed class TwilightSabbathComponent : EncounterComponent
 
     private struct ConeEntry
     {
+        public uint Seq;
         public ulong CasterId;
         public Vector2 OriginXZ;
         public float FacingRad;
@@ -3483,10 +3496,15 @@ internal sealed class TwilightSabbathComponent : EncounterComponent
 
     private readonly ConeEntry[] _cones = new ConeEntry[8];
     private int _count;
+    private uint _nextSeq;
 
     public TwilightSabbathComponent(EncounterModule module) : base(module) { }
 
-    public override void Reset() => _count = 0;
+    public override void Reset()
+    {
+        _count = 0;
+        _nextSeq = 0u;
+    }
 
     public override void RegisterOwnedIds(IMechanicSink sink)
     {
@@ -3522,6 +3540,7 @@ internal sealed class TwilightSabbathComponent : EncounterComponent
         }
         _cones[insertAt] = new ConeEntry
         {
+            Seq = ++_nextSeq,
             CasterId = actor.EntityId,
             OriginXZ = actor.PosXZ,
             FacingRad = actor.FacingRad + offset * HalfPi,
@@ -3556,7 +3575,7 @@ internal sealed class TwilightSabbathComponent : EncounterComponent
             var start = MathF.Max(world.NowSec, c.EndSec - 0.35f);
             sink.SubmitHazard(HazardSpec.Cone(
                 c.OriginXZ, c.FacingRad, 60f, HalfPi, start, c.EndSec,
-                id: M4sAid.TwilightSabbathSidewiseSparkR ^ unchecked((uint)(activeEnd + 1)), dangerWeight: 3f, actionId: M4sAid.TwilightSabbathSidewiseSparkR));
+                id: HazardSpec.InstanceId(M4sAid.TwilightSabbath, c.Seq), dangerWeight: 3f, actionId: M4sAid.TwilightSabbathSidewiseSparkR));
             activeEnd++;
         }
 
@@ -3569,7 +3588,7 @@ internal sealed class TwilightSabbathComponent : EncounterComponent
                 var start = MathF.Max(world.NowSec, c.EndSec - 0.35f);
                 sink.SubmitFutureHazard(HazardSpec.Cone(
                     c.OriginXZ, c.FacingRad, 60f, HalfPi, start, c.EndSec,
-                    id: M4sAid.TwilightSabbathSidewiseSparkL ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: M4sAid.TwilightSabbathSidewiseSparkL));
+                    id: HazardSpec.InstanceId(M4sAid.TwilightSabbath, c.Seq), dangerWeight: 3f, actionId: M4sAid.TwilightSabbathSidewiseSparkL));
             }
         }
     }
@@ -3612,6 +3631,7 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
 {
     private struct ReplicaAoe
     {
+        public uint Seq;
         public ulong CasterId;
         public bool IsDonut;
         public Vector2 OriginXZ;
@@ -3622,6 +3642,7 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
 
     private readonly ReplicaAoe[] _aoes = new ReplicaAoe[12];
     private int _count;
+    private uint _nextSeq;
 
     private int _burstMode; // 0 none, 1 pairs (WickedFlare), 2 spread (WickedSpark)
     private bool _doneStacks;
@@ -3636,6 +3657,7 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
     public override void Reset()
     {
         _count = 0;
+        _nextSeq = 0u;
         _burstMode = 0;
         _doneStacks = false;
         _doneSpreads = false;
@@ -3680,6 +3702,7 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
         }
         _aoes[insertAt] = new ReplicaAoe
         {
+            Seq = ++_nextSeq,
             CasterId = actor.EntityId,
             IsDonut = isDonut,
             OriginXZ = actor.PosXZ,
@@ -3785,8 +3808,8 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
                 ref readonly var a = ref _aoes[activeEnd];
                 var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
                 var spec = a.IsDonut
-                    ? HazardSpec.Donut(a.OriginXZ, 5f, 15f, start, a.EndSec, id: M4sAid.MidnightSabbathThundering ^ unchecked((uint)(activeEnd + 1)), dangerWeight: 3f, actionId: M4sAid.MidnightSabbathThundering)
-                    : HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: M4sAid.MidnightSabbathWickedCannon ^ unchecked((uint)(activeEnd + 1)), dangerWeight: 3f, actionId: M4sAid.MidnightSabbathWickedCannon);
+                    ? HazardSpec.Donut(a.OriginXZ, 5f, 15f, start, a.EndSec, id: HazardSpec.InstanceId(M4sAid.MidnightSabbathThundering, a.Seq), dangerWeight: 3f, actionId: M4sAid.MidnightSabbathThundering)
+                    : HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: HazardSpec.InstanceId(M4sAid.MidnightSabbathWickedCannon, a.Seq), dangerWeight: 3f, actionId: M4sAid.MidnightSabbathWickedCannon);
                 sink.SubmitHazard(in spec);
                 activeEnd++;
             }
@@ -3799,8 +3822,8 @@ internal sealed class MidnightSabbathComponent : EncounterComponent
                     ref readonly var a = ref _aoes[i];
                     var start = MathF.Max(world.NowSec, a.EndSec - 0.35f);
                     var spec = a.IsDonut
-                        ? HazardSpec.Donut(a.OriginXZ, 5f, 15f, start, a.EndSec, id: M4sAid.MidnightSabbathThundering ^ unchecked((uint)(i + 1)), dangerWeight: 2f, actionId: M4sAid.MidnightSabbathThundering)
-                        : HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: M4sAid.MidnightSabbathWickedCannon ^ unchecked((uint)(i + 1)), dangerWeight: 2f, actionId: M4sAid.MidnightSabbathWickedCannon);
+                        ? HazardSpec.Donut(a.OriginXZ, 5f, 15f, start, a.EndSec, id: HazardSpec.InstanceId(M4sAid.MidnightSabbathThundering, a.Seq), dangerWeight: 2f, actionId: M4sAid.MidnightSabbathThundering)
+                        : HazardSpec.Rect(a.OriginXZ, a.FacingRad, 40f, 5f, start, a.EndSec, id: HazardSpec.InstanceId(M4sAid.MidnightSabbathWickedCannon, a.Seq), dangerWeight: 2f, actionId: M4sAid.MidnightSabbathWickedCannon);
                     sink.SubmitFutureHazard(in spec);
                 }
             }
@@ -3969,6 +3992,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
 
     private struct ChainEntry
     {
+        public uint Seq;
         public ulong SwordId;
         public Vector2 PosXZ;
         public float EndSec;
@@ -3984,6 +4008,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
 
     private readonly ChainEntry[] _chains = new ChainEntry[32];
     private int _chainCount;
+    private uint _nextChainSeq;
 
     private readonly SwordTower[] _swordTowers = new SwordTower[8];
     private int _swordTowerCount;
@@ -3995,6 +4020,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
         _slashActive = false;
         _splitActive = false;
         _chainCount = 0;
+        _nextChainSeq = 0u;
         _swordTowerCount = 0;
         if (Module is M4sEncounterScript script)
             script.ClearArenaModifierSynced(M4sEncounterScript.ModIdFlameSlashSplit);
@@ -4093,6 +4119,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
 
         var entry = new ChainEntry
         {
+            Seq = ++_nextChainSeq,
             SwordId = swordId,
             PosXZ = swordIsTarget ? Vector2.Zero : source.PosXZ,
             EndSec = endSec,
@@ -4260,7 +4287,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
                 var aid = activeEnd == 0 ? M4sAid.ChainLightningAoeFirst : M4sAid.ChainLightningAoeRest;
                 sink.SubmitHazard(HazardSpec.Circle(
                     entry.PosXZ, 7f, MathF.Max(world.NowSec, endSec - 0.35f), endSec,
-                    id: aid ^ unchecked((uint)(activeEnd + 1)), dangerWeight: 3f, actionId: aid));
+                    id: HazardSpec.InstanceId(M4sAid.ChainLightningAoeRest, entry.Seq), dangerWeight: 3f, actionId: aid));
             }
             activeEnd++;
         }
@@ -4275,7 +4302,7 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
                     continue;
                 sink.SubmitFutureHazard(HazardSpec.Circle(
                     entry.PosXZ, 7f, MathF.Max(world.NowSec, entry.EndSec - 0.35f), entry.EndSec,
-                    id: M4sAid.ChainLightningAoeRest ^ unchecked((uint)(i + 1)), dangerWeight: 2f, actionId: M4sAid.ChainLightningAoeRest));
+                    id: HazardSpec.InstanceId(M4sAid.ChainLightningAoeRest, entry.Seq), dangerWeight: 2f, actionId: M4sAid.ChainLightningAoeRest));
             }
         }
     }
@@ -4597,7 +4624,7 @@ internal sealed class SunriseSabbathComponent : EncounterComponent
                     backLengthYalms: 0f,
                     certainty: HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: party[bestIdx].EntityId,
-                    id: aid ^ unchecked((uint)_cannonIds[i]),
+                    id: HazardSpec.InstanceId(aid, _cannonIds[i]),
                     dangerWeight: 3f, actionId: aid));
             }
 

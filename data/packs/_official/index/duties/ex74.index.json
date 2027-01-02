@@ -39,14 +39,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex74/scripts",
-      "sha256": "9dd848632c9514f02434ea81e0a034e0b92d7b348509c6a966c6ab87e25821ec",
+      "sha256": "df93a7b39c03d8f142b9f721672f14eaf912c2cd9c1377b6d12355ec170f633b",
       "sourceId": "_official",
       "territoryId": 1308,
       "scriptDirectory": "duties/ex74/scripts",
       "files": [
         {
           "path": "duties/ex74/scripts/Ex74EncounterScript.cs",
-          "sha256": "1e874f22e568d3c51754546ff61f765b4b4031c7066191c04d6ab4f2a3d1a522"
+          "sha256": "744333aa7fc7defeda1d74d0e9cf8fcabfb5344ef2134057f258bafd4293f8ae"
         }
       ]
     },
@@ -98,7 +98,7 @@
       "variant": "cn_moogle",
       "root": "bundle",
       "path": "duties/ex74/waymarks.json",
-      "sha256": "2d56256b3adfe03e8bda9904aa9b676dc6492d5a1804ba544b42c2d4e9b9eb35",
+      "sha256": "a2053bb2bd05c0569678ec090ba5ed64a2b6045cb11d33b5e3ceea85ce09d3b4",
       "sourceId": "_official",
       "strategyId": "cn_moogle",
       "mapId": 1077
@@ -109,7 +109,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/ex74/waymarks.json",
-      "sha256": "2d56256b3adfe03e8bda9904aa9b676dc6492d5a1804ba544b42c2d4e9b9eb35",
+      "sha256": "a2053bb2bd05c0569678ec090ba5ed64a2b6045cb11d33b5e3ceea85ce09d3b4",
       "sourceId": "_official",
       "strategyId": "default",
       "mapId": 1077
@@ -120,7 +120,7 @@
       "variant": "game8",
       "root": "bundle",
       "path": "duties/ex74/waymarks.json",
-      "sha256": "2d56256b3adfe03e8bda9904aa9b676dc6492d5a1804ba544b42c2d4e9b9eb35",
+      "sha256": "a2053bb2bd05c0569678ec090ba5ed64a2b6045cb11d33b5e3ceea85ce09d3b4",
       "sourceId": "_official",
       "strategyId": "game8",
       "mapId": 1077

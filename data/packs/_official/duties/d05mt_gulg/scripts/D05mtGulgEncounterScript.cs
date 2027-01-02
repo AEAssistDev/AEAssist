@@ -112,7 +112,7 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
                 var start = MathF.Max(world.NowSec, _endSec - 0.35f);
                 for (var i = 0; i < _count; i++)
                 {
-                    var spec = HazardSpec.Donut(_centers[i], 5f, 15f, start, _endSec, id: 15630u + (uint)i, actionId: 15630u);
+                    var spec = HazardSpec.Donut(_centers[i], 5f, 15f, start, _endSec, id: HazardSpec.InstanceId(15630u, (ulong)i), actionId: 15630u);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -193,7 +193,7 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
                     case 16989u:
                         for (var i = 0; i < Diagonals.Length; i++)
                         {
-                            var r = HazardSpec.Rect(Diagonals[i], 0f, 5f, 5f, start, _endSec, backLengthYalms: 5f, id: 15623u + (uint)i, actionId: 15623u);
+                            var r = HazardSpec.Rect(Diagonals[i], 0f, 5f, 5f, start, _endSec, backLengthYalms: 5f, id: HazardSpec.InstanceId(15623u, (ulong)i), actionId: 15623u);
                             sink.SubmitHazard(in r);
                         }
                         break;

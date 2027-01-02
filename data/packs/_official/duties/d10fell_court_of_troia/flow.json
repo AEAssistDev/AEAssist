@@ -88,13 +88,12 @@
       "partyGatherDistanceYalms": 25
     },
     {
-      "id": "trans_automove_1",
-      "kind": "Transition",
-      "label": "auto_move_for",
+      "id": "wp_1_approach",
+      "kind": "PullAnchor",
       "position": {
-        "x": 264.92,
+        "x": 256.4,
         "y": -707.99,
-        "z": 89.88
+        "z": 90.03
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -104,11 +103,29 @@
           "z": 90.12
         },
         {
-          "x": 256.4,
-          "y": -707.99,
-          "z": 90.03
+          "x": 211.97,
+          "y": -700.001,
+          "z": 90.12
+        },
+        {
+          "x": 239.97,
+          "y": -705.651,
+          "z": 90.12
         }
       ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_automove_1",
+      "kind": "Transition",
+      "label": "auto_move_for",
+      "position": {
+        "x": 264.92,
+        "y": -707.99,
+        "z": 89.88
+      },
+      "toleranceYalms": 2.5,
       "bypassNavmesh": true,
       "directMoveDurationSec": 5,
       "expectedDestination": {
@@ -182,13 +199,12 @@
       "partyGatherDistanceYalms": 25
     },
     {
-      "id": "trans_automove_5",
-      "kind": "Transition",
-      "label": "auto_move_for",
+      "id": "wp_5_approach",
+      "kind": "PullAnchor",
       "position": {
-        "x": -10,
-        "y": -683.26,
-        "z": -250.17
+        "x": -0.41,
+        "y": -686.01,
+        "z": -255.18
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -203,11 +219,29 @@
           "z": -191.5
         },
         {
-          "x": -0.41,
-          "y": -686.01,
-          "z": -255.18
+          "x": -0.63,
+          "y": -696.002,
+          "z": -217.5
+        },
+        {
+          "x": -0.63,
+          "y": -689.147,
+          "z": -245.5
         }
       ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_automove_5",
+      "kind": "Transition",
+      "label": "auto_move_for",
+      "position": {
+        "x": -10,
+        "y": -683.26,
+        "z": -250.17
+      },
+      "toleranceYalms": 2.5,
       "bypassNavmesh": true,
       "directMoveDurationSec": 7,
       "expectedDestination": {

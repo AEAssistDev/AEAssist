@@ -693,7 +693,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                     var facing = MechanicsMath.FacingFromDirection(delta);
                     sink.SubmitHazard(HazardSpec.Rect(
                         mid, facing, halfLen, FenceRadius, startSec, endSec, backLengthYalms: halfLen,
-                        id: 0xD0420200u + (uint)i, dangerWeight: weight, actionId: AidElectroshock)
+                        id: HazardSpec.InstanceId(0xD0420200u, (ulong)idx), dangerWeight: weight, actionId: AidElectroshock)
                         with { BlinkBarrier = barrier });
                 }
 
@@ -702,7 +702,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                     var pos = CirclePositions[circles[i]];
                     sink.SubmitHazard(HazardSpec.Circle(
                         pos, FenceRadius, startSec, endSec,
-                        id: 0xD0420300u + (uint)i, dangerWeight: weight, actionId: AidElectroshock)
+                        id: HazardSpec.InstanceId(0xD0420300u, (ulong)circles[i]), dangerWeight: weight, actionId: AidElectroshock)
                         with { BlinkBarrier = barrier });
                 }
             }
@@ -829,7 +829,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                         var cone = HazardSpec.Cone(
                             cannon.Origin, facing, ConeRange, ConeHalfAngle,
                             MathF.Max(world.NowSec, endSec - 0.35f), endSec,
-                            id: 0xD0420600u + (uint)(i * TotalHits + shot),
+                            id: HazardSpec.InstanceId(HazardSpec.InstanceId(AidFirst, cannon.CasterId), (ulong)(uint)shot),
                             dangerWeight: step < 2 ? 2.5f : 1f,
                             actionId: shot == 0 ? AidFirst : AidRest);
                         // The radar and stay check need the entire timed sweep. Reuse each

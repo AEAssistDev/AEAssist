@@ -229,8 +229,8 @@ public sealed partial class Ba1artEncounterScript
                     var id = AidEurekanAero ^ unchecked((uint)hand.EntityId);
                     sink.SubmitHazard(HazardSpec.Cone(
                         hand.PosXZ, facing, Range, HalfAngleRad,
-                        world.NowSec, world.NowSec + 1.0f,
-                        ownerEntityId: hand.EntityId, id: id, actionId: AidEurekanAero));
+                        world.NowSec, world.NowSec + 3600f,
+                        ownerEntityId: hand.EntityId, id: id, actionId: AidEurekanAero) with { IsContinuousAvoidance = true });
                 }
             }
         }

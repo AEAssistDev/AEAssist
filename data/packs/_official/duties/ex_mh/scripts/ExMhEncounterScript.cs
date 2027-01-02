@@ -667,6 +667,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct RingEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 CenterXZ;
@@ -677,6 +678,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly RingEntry[] _rings = new RingEntry[MaxRings];
         private int _ringCount;
+        private uint _nextRingSeq;
 
         public WyvernsRadianceConcentricRingsComponent(EncounterModule module) : base(module) { }
 
@@ -684,6 +686,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
         {
             Array.Clear(_rings, 0, _ringCount);
             _ringCount = 0;
+            _nextRingSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -748,7 +751,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 ref readonly var r = ref _rings[i];
                 var endSec = MathF.Max(r.EndSec, now + 0.25f);
                 var startSec = MathF.Max(now, endSec - 0.45f);
-                var id = r.ActionId ^ unchecked((uint)r.CasterId * 2654435761u) ^ (uint)(i + 1);
+                var id = HazardSpec.InstanceId(r.ActionId, r.Seq);
                 var isImminent = (endSec <= earliestRingEnd + 0.65f) || (endSec <= now + 2.5f);
 
                 var spec = r.InnerRadius > 0.1f
@@ -798,6 +801,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 return;
             _rings[_ringCount++] = new RingEntry
             {
+                Seq = ++_nextRingSeq,
                 CasterId = casterId,
                 ActionId = actionId,
                 CenterXZ = center,
@@ -862,6 +866,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct RectEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -874,6 +879,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly RectEntry[] _cleaves = new RectEntry[2];
         private int _cleaveCount;
+        private uint _nextSeq;
 
         public ChainbladeBlowAndCleaveComponent(EncounterModule module) : base(module) { }
 
@@ -883,6 +889,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             _blowCount = 0;
             Array.Clear(_cleaves, 0, _cleaveCount);
             _cleaveCount = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -922,6 +929,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 {
                     _blows[_blowCount++] = new RectEntry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = id,
                         OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
@@ -945,6 +953,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 _cleaveCount = 0;
                 _cleaves[_cleaveCount++] = new RectEntry
                 {
+                    Seq = ++_nextSeq,
                     CasterId = caster.EntityId,
                     ActionId = id,
                     OriginXZ = loc,
@@ -953,6 +962,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 };
                 _cleaves[_cleaveCount++] = new RectEntry
                 {
+                    Seq = ++_nextSeq,
                     CasterId = 0UL,
                     ActionId = id,
                     OriginXZ = loc + offset,
@@ -1043,14 +1053,14 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 ref readonly var b = ref _blows[i];
                 var startSec = MathF.Max(world.NowSec, b.EndSec - 1.25f);
                 sink.SubmitHazard(HazardSpec.Rect(
-                    b.OriginXZ, b.FacingRad, 40f, 2f, startSec, b.EndSec, id: b.ActionId ^ (uint)(i + 1), actionId: b.ActionId));
+                    b.OriginXZ, b.FacingRad, 40f, 2f, startSec, b.EndSec, id: HazardSpec.InstanceId(b.ActionId, b.Seq), actionId: b.ActionId));
             }
             for (var i = 0; i < _cleaveCount; i++)
             {
                 ref readonly var c = ref _cleaves[i];
                 var startSec = MathF.Max(world.NowSec, c.EndSec - 1.4f);
                 var spec = HazardSpec.Rect(
-                    c.OriginXZ, c.FacingRad, 80f, 14f, startSec, c.EndSec, id: c.ActionId ^ (uint)(i + 100), dangerWeight: 3f, actionId: c.ActionId);
+                    c.OriginXZ, c.FacingRad, 80f, 14f, startSec, c.EndSec, id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 3f, actionId: c.ActionId);
                 if (i == 0)
                     sink.SubmitHazard(in spec);
                 else
@@ -1074,6 +1084,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct Entry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -1086,6 +1097,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly Entry[] _entries = new Entry[MaxEntries];
         private int _count;
+        private uint _nextSeq;
 
         public GuardianWyvernsSiegeflightComponent(EncounterModule module) : base(module) { }
 
@@ -1093,6 +1105,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
         {
             Array.Clear(_entries, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1208,7 +1221,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(world.NowSec, e.EndSec - 0.5f);
                 var spec = HazardSpec.Rect(
                     e.OriginXZ, e.FacingRad, 40f, e.HalfWidth, startSec, e.EndSec,
-                    id: e.ActionId ^ (uint)(i + 1), dangerWeight: 3f, actionId: e.ActionId);
+                    id: HazardSpec.InstanceId(e.ActionId, e.Seq), dangerWeight: 3f, actionId: e.ActionId);
                 if (i == 0 || e.EndSec <= _entries[0].EndSec + 0.25f)
                     sink.SubmitHazard(in spec);
                 else
@@ -1222,6 +1235,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 return;
             _entries[_count++] = new Entry
             {
+                Seq = ++_nextSeq,
                 CasterId = casterId,
                 ActionId = id,
                 OriginXZ = origin,
@@ -1351,7 +1365,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                     var hitAt = l.NextHitSec + (s * 2.6f);
                     sink.SubmitFutureHazard(HazardSpec.Rect(
                         l.NextPosXZ + (l.AdvanceDirXZ * (8f * s)), l.FacingRad, 8f, 20f,
-                        MathF.Max(world.NowSec, hitAt - 0.5f), hitAt, id: unchecked(l.Id + (uint)s), actionId: AidWyvernsRadianceExaflareRest));
+                        MathF.Max(world.NowSec, hitAt - 0.5f), hitAt, id: HazardSpec.InstanceId(AidWyvernsRadianceExaflareRest, ((ulong)l.Id << 4) | (uint)s), actionId: AidWyvernsRadianceExaflareRest));
                 }
             }
         }
@@ -1639,7 +1653,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(world.NowSec, hitAt - (isCurrentWave ? 1.8f : 0.6f));
                 var spec = HazardSpec.Rect(
                     pat[i].PosXZ, pat[i].FacingRad, 40f, halfW, startSec, hitAt,
-                    id: AidWyvernsRadianceRect2 ^ (uint)(i + 1), dangerWeight: isCurrentWave ? 3.5f : 2f, actionId: AidWyvernsRadianceRect2);
+                    id: HazardSpec.InstanceId(AidWyvernsRadianceRect2, (ulong)i), dangerWeight: isCurrentWave ? 3.5f : 2f, actionId: AidWyvernsRadianceRect2);
 
                 if (isCurrentWave)
                     sink.SubmitHazard(in spec);
@@ -1658,6 +1672,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct ChargeEntry
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float Length;
@@ -1666,6 +1681,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly ChargeEntry[] _charges = new ChargeEntry[MaxCharges];
         private int _count;
+        private uint _nextSeq;
         private int _numCharges;
 
         public WyvernsRadianceRushComponent(EncounterModule module) : base(module) { }
@@ -1674,6 +1690,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
         {
             Array.Clear(_charges, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _numCharges = 0;
         }
 
@@ -1698,6 +1715,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.5f) + (first ? 6f : 2.6f);
             _charges[_count++] = new ChargeEntry
             {
+                Seq = ++_nextSeq,
                 OriginXZ = caster.PosXZ,
                 FacingRad = facing,
                 Length = len,
@@ -1744,7 +1762,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(world.NowSec, c.EndSec - 0.5f);
                 var spec = HazardSpec.Rect(
                     c.OriginXZ, c.FacingRad, c.Length, 6f, startSec, c.EndSec,
-                    id: AidRushFirst ^ (uint)(i + 1), dangerWeight: 3f, actionId: i == 0 ? AidRushFirst : AidRushRest);
+                    id: HazardSpec.InstanceId(AidRushFirst, c.Seq), dangerWeight: 3f, actionId: i == 0 ? AidRushFirst : AidRushRest);
                 if (i == 0)
                     sink.SubmitHazard(in spec);
                 else
@@ -1775,6 +1793,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct TowerEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 PosXZ;
@@ -1785,6 +1804,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct PuddleEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public Vector2 PosXZ;
             public float EndSec;
@@ -1792,8 +1812,10 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
         private int _count;
+        private uint _nextTowerSeq;
         private readonly PuddleEntry[] _puddles = new PuddleEntry[MaxPuddles];
         private int _puddleCount;
+        private uint _nextPuddleSeq;
         private float _phaseStartSec;
         private int _puddleWaveCount;
         private float _lastWaveStartSec = float.NegativeInfinity;
@@ -1806,8 +1828,10 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
         {
             Array.Clear(_towers, 0, _count);
             _count = 0;
+            _nextTowerSeq = 0u;
             Array.Clear(_puddles, 0, _puddleCount);
             _puddleCount = 0;
+            _nextPuddleSeq = 0u;
             ResetBaitPhaseState();
         }
 
@@ -1935,7 +1959,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, endSec - 0.35f);
                 sink.SubmitHazard(HazardSpec.Circle(
                     p.PosXZ, PuddleRadiusYalms, startSec, endSec,
-                    id: AidGuardianResonanceAoe ^ unchecked((uint)p.CasterId * 2654435761u) ^ (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidGuardianResonanceAoe, p.Seq),
                     dangerWeight: 4.5f, actionId: AidGuardianResonanceAoe));
             }
 
@@ -1989,7 +2013,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                     var hazActionId = blockAll ? AidGuardianResonanceAoe : t.ActionId;
                     sink.SubmitHazard(HazardSpec.Circle(
                         t.PosXZ, hazRadius, hazStart, endSec,
-                        id: t.ActionId ^ (uint)(i + 1), dangerWeight: 4f, actionId: hazActionId));
+                        id: HazardSpec.InstanceId(t.ActionId, t.Seq), dangerWeight: 4f, actionId: hazActionId));
                 }
 
                 if (slotCount < 8)
@@ -2056,12 +2080,18 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             {
                 if (_towers[i].CasterId == entry.CasterId && entry.CasterId != 0UL)
                 {
-                    _towers[i] = entry;
+                    var updated = entry;
+                    updated.Seq = _towers[i].Seq;
+                    _towers[i] = updated;
                     return;
                 }
             }
             if (_count < MaxTowers)
-                _towers[_count++] = entry;
+            {
+                var added = entry;
+                added.Seq = ++_nextTowerSeq;
+                _towers[_count++] = added;
+            }
         }
 
         private void UpsertPuddle(ulong casterId, Vector2 posXZ, float endSec)
@@ -2072,7 +2102,8 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 {
                     if (_puddles[i].CasterId == casterId)
                     {
-                        _puddles[i] = new PuddleEntry { CasterId = casterId, PosXZ = posXZ, EndSec = endSec };
+                        _puddles[i].PosXZ = posXZ;
+                        _puddles[i].EndSec = endSec;
                         return;
                     }
                 }
@@ -2081,6 +2112,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             {
                 _puddles[_puddleCount++] = new PuddleEntry
                 {
+                    Seq = ++_nextPuddleSeq,
                     CasterId = casterId,
                     PosXZ = posXZ,
                     EndSec = endSec
@@ -2425,7 +2457,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Circle(
                         l.NextPosXZ + (l.DirXZ * (8f * s)), 6f,
                         MathF.Max(world.NowSec, hitAt - 0.5f), hitAt,
-                        id: unchecked(l.Id + (uint)s), isTrailingWave: true, actionId: AidWyvernsVengeanceRest1));
+                        id: HazardSpec.InstanceId(AidWyvernsVengeanceRest1, ((ulong)l.Id << 4) | (uint)s), isTrailingWave: true, actionId: AidWyvernsVengeanceRest1));
                 }
             }
 
@@ -2967,7 +2999,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                     var tickStart = MathF.Max(now, tickHit - SnapshotLeadSec);
                     var spec = HazardSpec.Rect(
                         _originXZ, tickFacing, BeamLengthYalms, BeamHalfWidthYalms,
-                        tickStart, tickHit, id: AidWyvernsWealRepeat ^ (uint)(k + 1),
+                        tickStart, tickHit, id: HazardSpec.InstanceId(AidWyvernsWealRepeat, (ulong)(uint)(100 - _remainingTicks + k)),
                         dangerWeight: 4.5f, actionId: AidWyvernsWealRepeat) with
                     {
                         IsTrailingWave = true
@@ -2989,7 +3021,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 var tickStart = MathF.Max(now, tickHit - SnapshotLeadSec);
                 var spec = HazardSpec.Rect(
                     _originXZ, tickFacing, BeamLengthYalms, BeamHalfWidthYalms,
-                    tickStart, tickHit, id: AidWyvernsWealRepeat ^ (uint)(k + 1),
+                    tickStart, tickHit, id: HazardSpec.InstanceId(AidWyvernsWealRepeat, (ulong)(uint)(100 - _remainingTicks + k)),
                     dangerWeight: 4.5f, actionId: AidWyvernsWealRepeat) with
                 {
                     IsTrailingWave = true
@@ -3044,6 +3076,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private struct Entry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public HazardShape Shape;
@@ -3056,6 +3089,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         private readonly Entry[] _entries = new Entry[MaxActive];
         private int _count;
+        private uint _nextSeq;
 
         public OurobladeAndSteeltailComponent(EncounterModule module) : base(module) { }
 
@@ -3063,6 +3097,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
         {
             Array.Clear(_entries, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -3094,6 +3129,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 case AidWyvernsOuroblade4:
                     _entries[_count++] = new Entry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = cast.ActionId,
                         Shape = HazardShape.Cone,
@@ -3108,6 +3144,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 case AidSteeltailThrust2:
                     _entries[_count++] = new Entry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = cast.ActionId,
                         Shape = HazardShape.Rect,
@@ -3121,6 +3158,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 case AidWyvernsRadianceCircle:
                     _entries[_count++] = new Entry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = cast.ActionId,
                         Shape = HazardShape.Circle,
@@ -3132,6 +3170,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 case AidWyvernsRadianceChainbladeCharge:
                     _entries[_count++] = new Entry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = cast.ActionId,
                         Shape = HazardShape.Circle,
@@ -3143,6 +3182,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
                 case AidWyvernsRadianceConcentricTelegraph:
                     _entries[_count++] = new Entry
                     {
+                        Seq = ++_nextSeq,
                         CasterId = caster.EntityId,
                         ActionId = cast.ActionId,
                         Shape = HazardShape.Circle,
@@ -3186,7 +3226,7 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             {
                 ref readonly var e = ref _entries[i];
                 var startSec = MathF.Max(world.NowSec, e.EndSec - 0.5f);
-                var id = e.ActionId ^ (uint)(i + 1);
+                var id = HazardSpec.InstanceId(e.ActionId, e.Seq);
                 var spec = e.Shape switch
                 {
                     HazardShape.Cone => HazardSpec.Cone(e.OriginXZ, e.FacingRad, e.Param1, e.Param2, startSec, e.EndSec, id: id, actionId: e.ActionId),

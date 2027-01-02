@@ -156,13 +156,12 @@
       "transitionTimeoutSec": 18
     },
     {
-      "id": "trans_automove_5",
-      "kind": "Transition",
-      "label": "auto_move_for",
+      "id": "wp_5_approach",
+      "kind": "PullAnchor",
       "position": {
-        "x": 0.02,
-        "y": -8,
-        "z": -132.09
+        "x": 0.06,
+        "y": -5.43,
+        "z": -123.27
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -175,13 +174,21 @@
           "x": -6.475,
           "y": 0,
           "z": -72.965
-        },
-        {
-          "x": 0.06,
-          "y": -5.43,
-          "z": -123.27
         }
       ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_automove_5",
+      "kind": "Transition",
+      "label": "auto_move_for",
+      "position": {
+        "x": 0.02,
+        "y": -8,
+        "z": -132.09
+      },
+      "toleranceYalms": 2.5,
       "bypassNavmesh": true,
       "directMoveDurationSec": 3,
       "expectedDestination": {
@@ -218,13 +225,12 @@
       "partyGatherDistanceYalms": 25
     },
     {
-      "id": "trans_automove_6",
-      "kind": "Transition",
-      "label": "auto_move_for",
+      "id": "wp_6_approach",
+      "kind": "PullAnchor",
       "position": {
-        "x": -0.1,
-        "y": -18.74,
-        "z": -243.9
+        "x": 0.03,
+        "y": -16.1,
+        "z": -223.45
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -234,6 +240,19 @@
           "z": -195.45
         }
       ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "trans_automove_6",
+      "kind": "Transition",
+      "label": "auto_move_for",
+      "position": {
+        "x": -0.1,
+        "y": -18.74,
+        "z": -243.9
+      },
+      "toleranceYalms": 2.5,
       "bypassNavmesh": true,
       "directMoveDurationSec": 9,
       "expectedDestination": {

@@ -1226,7 +1226,7 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                     var start = MathF.Max(now, t.ActivationSec - 4.0f);
                     sink.SubmitHazard(HazardSpec.Circle(
                         t.PosXZ, 2.8f, start, t.ActivationSec,
-                        id: 0x51800000u | (uint)i, dangerWeight: 2.0f, actionId: AidDiscoInfernal));
+                        id: HazardSpec.InstanceId(AidDiscoInfernal, ((ulong)(uint)t.Order << 8) | (uint)i), dangerWeight: 2.0f, actionId: AidDiscoInfernal));
                 }
                 return;
             }
@@ -1391,7 +1391,7 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Rect(
                     tiles[i], 0f, 2.5f, 2.5f,
                     start, _activationSec, backLengthYalms: 2.5f,
-                    id: 0x52000000u | (uint)i, dangerWeight: 1.5f, actionId: AidFunkyFloor));
+                    id: HazardSpec.InstanceId(AidFunkyFloor, ((ulong)(_useSetA ? 0u : 1u) << 8) | (uint)i), dangerWeight: 1.5f, actionId: AidFunkyFloor));
             }
         }
     }
@@ -2154,11 +2154,11 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Rect(
                     lane.OriginXZ, 0f, lane.Length, 2.5f,
                     start, _activationSec, backLengthYalms: 0f,
-                    id: 0x58000000u | (uint)i, dangerWeight: 2f, actionId: AidRideTheWaves));
+                    id: HazardSpec.InstanceId(AidRideTheWaves, ((ulong)(uint)_numCasts << 4) | (uint)i), dangerWeight: 2f, actionId: AidRideTheWaves));
                 sink.SubmitFutureHazard(HazardSpec.Rect(
                     lane.OriginXZ + new Vector2(0f, 5f), 0f, lane.Length, 2.5f,
                     _activationSec, _activationSec + 2.0f, backLengthYalms: 0f,
-                    id: 0x58000100u | (uint)i, dangerWeight: 2f, actionId: AidRideTheWaves));
+                    id: HazardSpec.InstanceId(AidRideTheWaves, ((ulong)(uint)(_numCasts + 1) << 4) | (uint)i), dangerWeight: 2f, actionId: AidRideTheWaves));
             }
         }
     }

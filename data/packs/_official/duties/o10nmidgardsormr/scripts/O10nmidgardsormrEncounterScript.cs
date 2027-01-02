@@ -75,6 +75,7 @@ public sealed class O10nmidgardsormrEncounterScript : EcsEncounterModule
 
         private struct PuddleEntry
         {
+            public uint Seq;
             public ulong SourceId;
             public Vector2 PosXZ;
             public float EndSec;
@@ -83,11 +84,13 @@ public sealed class O10nmidgardsormrEncounterScript : EcsEncounterModule
 
         private readonly PuddleEntry[] _puddles = new PuddleEntry[MaxPuddles];
         private int _count;
+        private uint _nextSeq;
 
         public override void Reset()
         {
             Array.Clear(_puddles, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -112,6 +115,7 @@ public sealed class O10nmidgardsormrEncounterScript : EcsEncounterModule
 
                 _puddles[_count++] = new PuddleEntry
                 {
+                    Seq = ++_nextSeq,
                     SourceId = caster.EntityId,
                     PosXZ = pos,
                     EndSec = nowSec + (TotalPulses * PulseIntervalSec),
@@ -140,6 +144,7 @@ public sealed class O10nmidgardsormrEncounterScript : EcsEncounterModule
 
             _puddles[_count++] = new PuddleEntry
             {
+                Seq = ++_nextSeq,
                 SourceId = caster.EntityId,
                 PosXZ = pos,
                 EndSec = nowSec + ((TotalPulses - 1) * PulseIntervalSec) + 0.1f,
@@ -163,7 +168,7 @@ public sealed class O10nmidgardsormrEncounterScript : EcsEncounterModule
                 ref readonly var p = ref _puddles[i];
                 var h = HazardSpec.Circle(
                     p.PosXZ, PuddleRadiusYalms, world.NowSec, p.EndSec,
-                    id: AidPulse ^ (uint)(i * 31 + 1), dangerWeight: 3.5f, actionId: AidPulse);
+                    id: HazardSpec.InstanceId(AidPulse, p.Seq), dangerWeight: 3.5f, actionId: AidPulse);
                 sink.SubmitHazard(in h);
             }
         }

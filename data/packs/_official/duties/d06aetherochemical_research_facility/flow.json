@@ -209,6 +209,18 @@
         "z": 224.278
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 24,
+          "y": 204.242,
+          "z": 150
+        },
+        {
+          "x": 24,
+          "y": 209.958,
+          "z": 168
+        }
+      ],
       "clearRadiusYalms": 15,
       "pullPolicy": "NpcTankLead",
       "navigationMode": "Navex"
@@ -368,12 +380,13 @@
       "kind": "Transition",
       "label": "auto_transition",
       "position": {
-        "x": -366.628,
+        "x": -366.5,
         "y": -299.984,
-        "z": -261.712
+        "z": -261.5
       },
       "toleranceYalms": 2.5,
       "bypassNavmesh": true,
+      "directMoveDurationSec": 3,
       "expectedDestination": {
         "x": 308.826,
         "y": -27.923,

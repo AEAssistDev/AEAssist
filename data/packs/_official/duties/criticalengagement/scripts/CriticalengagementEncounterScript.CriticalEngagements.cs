@@ -122,16 +122,22 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct MissileEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float EndSec;
             }
 
             private readonly MissileEntry[] _entries = new MissileEntry[16];
             private int _count;
+            private uint _nextSeq;
 
             public AntiPersonnelMissileComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -145,6 +151,7 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _entries[_count++] = new MissileEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = actor.PosXZ,
                     EndSec = nowSec + 11.0f
                 };
@@ -185,7 +192,7 @@ public sealed partial class CriticalengagementEncounterScript
                         world.NowSec,
                         _entries[i].EndSec,
                         backLengthYalms: 12f,
-                        id: EventCastId + (uint)i,
+                        id: HazardSpec.InstanceId(EventCastId, _entries[i].Seq),
                         actionId: EventCastId));
                 }
             }
@@ -200,6 +207,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct StaticLine
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -213,6 +221,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private readonly StaticLine[] _lines = new StaticLine[8];
             private int _lineCount;
+            private uint _nextLineSeq;
 
             public ChainCannonEscortComponent(EncounterModule module) : base(module) { }
 
@@ -222,6 +231,7 @@ public sealed partial class CriticalengagementEncounterScript
                 _trackingActive = false;
                 _trackingEndSec = 0f;
                 _lineCount = 0;
+                _nextLineSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -256,6 +266,7 @@ public sealed partial class CriticalengagementEncounterScript
                     {
                         _lines[_lineCount++] = new StaticLine
                         {
+                            Seq = ++_nextLineSeq,
                             OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                             FacingRad = cast.RotationRad,
                             EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.0f,
@@ -319,7 +330,7 @@ public sealed partial class CriticalengagementEncounterScript
                             2.5f,
                             world.NowSec,
                             _trackingEndSec > world.NowSec ? _trackingEndSec : world.NowSec + 1.0f,
-                            id: CastEscort ^ (uint)(i * 17),
+                            id: HazardSpec.InstanceId(CastEscort, escort.EntityId),
                             actionId: CastEscort));
                     }
                     else
@@ -342,7 +353,7 @@ public sealed partial class CriticalengagementEncounterScript
                                 _trackingEndSec > world.NowSec ? _trackingEndSec : world.NowSec + 1.0f,
                                 HazardCertainty.DeterministicStatic,
                                 ally.EntityId,
-                                id: CastEscort ^ 0x100u ^ (uint)j,
+                                id: HazardSpec.InstanceId(HazardSpec.InstanceId(CastEscort, escort.EntityId), ally.EntityId),
                                 actionId: CastEscort));
                         }
                     }
@@ -357,7 +368,7 @@ public sealed partial class CriticalengagementEncounterScript
                         2.5f,
                         world.NowSec,
                         _lines[i].EndSec,
-                        id: HitEscort ^ (uint)(i * 31),
+                        id: HazardSpec.InstanceId(HitEscort, _lines[i].Seq),
                         actionId: HitEscort));
                 }
             }
@@ -716,16 +727,22 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct BaitEntry
             {
+                public uint Seq;
                 public ulong TargetId;
                 public float EndSec;
             }
 
             private readonly BaitEntry[] _baits = new BaitEntry[8];
             private int _count;
+            private uint _nextSeq;
 
             public HailfireComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -747,6 +764,7 @@ public sealed partial class CriticalengagementEncounterScript
                 }
                 _baits[insertAt] = new BaitEntry
                 {
+                    Seq = ++_nextSeq,
                     TargetId = targetEntityId != 0UL ? targetEntityId : actor.EntityId,
                     EndSec = end
                 };
@@ -795,7 +813,7 @@ public sealed partial class CriticalengagementEncounterScript
                         backLengthYalms: 0f,
                         certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: target.EntityId,
-                        id: EventCastId ^ (uint)(i * 23),
+                        id: HazardSpec.InstanceId(EventCastId, _baits[i].Seq),
                         actionId: EventCastId));
                 }
             }
@@ -1014,6 +1032,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct Seq
             {
+                public uint SeqId;
                 public Vector2 OriginXZ;
                 public float RotationRad;
                 public float IncrementRad;
@@ -1029,6 +1048,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private readonly Seq[] _seqs = new Seq[6];
             private int _seqCount;
+            private uint _nextSeqId;
 
             public AgeOfEndlessFrostComponent(EncounterModule module) : base(module) { }
 
@@ -1037,6 +1057,7 @@ public sealed partial class CriticalengagementEncounterScript
                 _pendingCount = 0;
                 _pendingIncrement = 0f;
                 _seqCount = 0;
+                _nextSeqId = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1109,7 +1130,7 @@ public sealed partial class CriticalengagementEncounterScript
                         HalfAngleRad,
                         world.NowSec,
                         _seqs[i].NextHitSec,
-                        id: CastFirst ^ (uint)(i * 19),
+                        id: HazardSpec.InstanceId(CastFirst, _seqs[i].SeqId),
                         actionId: CastFirst));
                 }
             }
@@ -1123,6 +1144,7 @@ public sealed partial class CriticalengagementEncounterScript
                 {
                     _seqs[_seqCount++] = new Seq
                     {
+                        SeqId = ++_nextSeqId,
                         OriginXZ = _pendingOrigin,
                         RotationRad = _pendingRots[i],
                         IncrementRad = _pendingIncrement,
@@ -1238,7 +1260,7 @@ public sealed partial class CriticalengagementEncounterScript
                         2f,
                         world.NowSec,
                         _entries[i].EndSec,
-                        id: CastThermalGust ^ (uint)(i * 13),
+                        id: HazardSpec.InstanceId(CastThermalGust, _entries[i].EntityId),
                         actionId: CastThermalGust));
                 }
             }
@@ -1251,6 +1273,7 @@ public sealed partial class CriticalengagementEncounterScript
             private struct WindEntry
             {
                 public ulong EntityId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -1258,12 +1281,17 @@ public sealed partial class CriticalengagementEncounterScript
 
             private readonly WindEntry[] _entries = new WindEntry[8];
             private int _count;
+            private uint _nextSeq;
 
             public bool HasActive => _count > 0;
 
             public BracingWindComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -1277,6 +1305,7 @@ public sealed partial class CriticalengagementEncounterScript
                 _entries[_count++] = new WindEntry
                 {
                     EntityId = caster.EntityId,
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 9.0f
@@ -1317,7 +1346,7 @@ public sealed partial class CriticalengagementEncounterScript
                         6f,
                         world.NowSec,
                         _entries[i].EndSec,
-                        id: CastBracingWind ^ (uint)(i * 29),
+                        id: HazardSpec.InstanceId(CastBracingWind, _entries[i].Seq),
                         actionId: CastBracingWind));
                     sink.SubmitKinematicsOverride(new KinematicsSpec
                     {
@@ -1483,6 +1512,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct CycloneEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -1490,6 +1520,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct ClockEntry
             {
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float DelaySec;
             }
@@ -1501,9 +1532,11 @@ public sealed partial class CriticalengagementEncounterScript
 
             private readonly CycloneEntry[] _cyclones = new CycloneEntry[8];
             private int _cycloneCount;
+            private uint _nextCycloneSeq;
 
             private readonly ClockEntry[] _clocks = new ClockEntry[12];
             private int _clockCount;
+            private uint _nextClockSeq;
             private readonly Vector2[] _safeSpots = new Vector2[2];
             private int _safeSpotCount;
 
@@ -1514,7 +1547,9 @@ public sealed partial class CriticalengagementEncounterScript
                 _bombsActive = false;
                 _eruptionStarted = false;
                 _cycloneCount = 0;
+                _nextCycloneSeq = 0u;
                 _clockCount = 0;
+                _nextClockSeq = 0u;
                 _safeSpotCount = 0;
             }
 
@@ -1538,6 +1573,7 @@ public sealed partial class CriticalengagementEncounterScript
                         {
                             _cyclones[_cycloneCount++] = new CycloneEntry
                             {
+                                Seq = ++_nextCycloneSeq,
                                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                                 FacingRad = cast.RotationRad,
                                 EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 10.0f
@@ -1605,7 +1641,7 @@ public sealed partial class CriticalengagementEncounterScript
                     _clocks[insertAt] = _clocks[insertAt - 1];
                     insertAt--;
                 }
-                _clocks[insertAt] = new ClockEntry { PosXZ = actor.PosXZ, DelaySec = delay };
+                _clocks[insertAt] = new ClockEntry { Seq = ++_nextClockSeq, PosXZ = actor.PosXZ, DelaySec = delay };
                 _clockCount++;
 
                 if (_clockCount == 9)
@@ -1633,7 +1669,6 @@ public sealed partial class CriticalengagementEncounterScript
 
                 if (_bombsActive)
                 {
-                    var idx = 0u;
                     for (var i = 0; i < world.Actors.Length; i++)
                     {
                         ref readonly var b = ref world.Actors[i];
@@ -1646,7 +1681,7 @@ public sealed partial class CriticalengagementEncounterScript
                             0.7853982f,
                             world.NowSec,
                             _bombsEndSec,
-                            id: CastTimeBombHit ^ idx++,
+                            id: HazardSpec.InstanceId(CastTimeBombHit, b.EntityId),
                             actionId: CastTimeBombHit));
                     }
                     return;
@@ -1663,7 +1698,7 @@ public sealed partial class CriticalengagementEncounterScript
                             10f,
                             world.NowSec,
                             _cyclones[i].EndSec,
-                            id: CastCrimsonCyclone ^ (uint)i,
+                            id: HazardSpec.InstanceId(CastCrimsonCyclone, _cyclones[i].Seq),
                             actionId: CastCrimsonCyclone));
                     }
                     return;
@@ -1682,7 +1717,7 @@ public sealed partial class CriticalengagementEncounterScript
                             world.NowSec,
                             _eruptionStartSec + _clocks[i].DelaySec,
                             backLengthYalms: 10f,
-                            id: CastTimeEruptionHit ^ (uint)i,
+                            id: HazardSpec.InstanceId(CastTimeEruptionHit, _clocks[i].Seq),
                             actionId: CastTimeEruptionHit));
                     }
                 }
@@ -1816,7 +1851,7 @@ public sealed partial class CriticalengagementEncounterScript
                         35f,
                         world.NowSec,
                         _orbs[i].EndSec,
-                        id: CastExplosion ^ (uint)i,
+                        id: HazardSpec.InstanceId(CastExplosion, _orbs[i].EntityId),
                         actionId: CastExplosion));
                 }
             }
@@ -1925,9 +1960,9 @@ public sealed partial class CriticalengagementEncounterScript
                     ref readonly var a = ref _aoes[i];
                     var hazard = a.Shape switch
                     {
-                        ShadowShape.Pulse => HazardSpec.Donut(a.OriginXZ, 8f, 25f, world.NowSec, a.EndSec, id: CastPulse ^ (uint)i, actionId: CastPulse),
-                        ShadowShape.Storm => HazardSpec.Cone(a.OriginXZ, a.FacingRad, 36f, 1.134464f, world.NowSec, a.EndSec, id: CastStorm ^ (uint)i, actionId: CastStorm),
-                        _ => HazardSpec.Circle(a.OriginXZ, 20f, world.NowSec, a.EndSec, id: CastGust ^ (uint)i, actionId: CastGust)
+                        ShadowShape.Pulse => HazardSpec.Donut(a.OriginXZ, 8f, 25f, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(CastPulse, a.EntityId), actionId: CastPulse),
+                        ShadowShape.Storm => HazardSpec.Cone(a.OriginXZ, a.FacingRad, 36f, 1.134464f, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(CastStorm, a.EntityId), actionId: CastStorm),
+                        _ => HazardSpec.Circle(a.OriginXZ, 20f, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(CastGust, a.EntityId), actionId: CastGust)
                     };
                     sink.SubmitHazard(hazard);
                 }
@@ -2018,12 +2053,15 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct TowerAoe
             {
+                public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float EndSec;
             }
 
             private readonly TowerAoe[] _aoes = new TowerAoe[6];
             private int _aoeCount;
+            private uint _nextAoeSeq;
 
             private readonly ArenaCutout[] _cutouts = new ArenaCutout[8];
             private int _cutoutCount;
@@ -2033,6 +2071,7 @@ public sealed partial class CriticalengagementEncounterScript
             public override void Reset()
             {
                 _aoeCount = 0;
+                _nextAoeSeq = 0u;
                 _cutoutCount = 0;
                 Module.SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenterXZ, 29.5f));
             }
@@ -2056,6 +2095,8 @@ public sealed partial class CriticalengagementEncounterScript
                 {
                     _aoes[_aoeCount++] = new TowerAoe
                     {
+                        CasterId = caster.EntityId,
+                        Seq = ++_nextAoeSeq,
                         OriginXZ = pos,
                         EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4.0f
                     };
@@ -2067,14 +2108,7 @@ public sealed partial class CriticalengagementEncounterScript
                 if (cast.ActionId == CastAppear)
                 {
                     var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
-                    for (var i = 0; i < _aoeCount; i++)
-                    {
-                        if (Vector2.DistanceSquared(_aoes[i].OriginXZ, pos) <= 0.01f)
-                        {
-                            _aoes[i] = _aoes[--_aoeCount];
-                            break;
-                        }
-                    }
+                    RemoveAoe(caster.EntityId, pos);
                     for (var i = 0; i < _cutoutCount; i++)
                     {
                         if (Vector2.DistanceSquared(_cutouts[i].CenterXZ, pos) <= 0.01f)
@@ -2088,7 +2122,6 @@ public sealed partial class CriticalengagementEncounterScript
                 }
                 else if (cast.ActionId == CastTowerfall)
                 {
-                    _aoeCount = 0;
                     var pos = caster.PosXZ;
                     for (var i = 0; i < _cutoutCount; i++)
                     {
@@ -2102,6 +2135,33 @@ public sealed partial class CriticalengagementEncounterScript
                 }
             }
 
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == CastAppear)
+                    RemoveAoe(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _aoeCount - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _aoes[i].EndSec + 0.5f)
+                        _aoes[i] = _aoes[--_aoeCount];
+                }
+            }
+
+            private void RemoveAoe(ulong casterId, Vector2 pos)
+            {
+                for (var i = 0; i < _aoeCount; i++)
+                {
+                    if ((casterId != 0UL && _aoes[i].CasterId == casterId) || Vector2.DistanceSquared(_aoes[i].OriginXZ, pos) <= 0.01f)
+                    {
+                        _aoes[i] = _aoes[--_aoeCount];
+                        break;
+                    }
+                }
+            }
+
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
                 for (var i = 0; i < _aoeCount; i++)
@@ -2111,7 +2171,7 @@ public sealed partial class CriticalengagementEncounterScript
                         6f,
                         world.NowSec,
                         _aoes[i].EndSec,
-                        id: CastAppear ^ (uint)i,
+                        id: HazardSpec.InstanceId(CastAppear, _aoes[i].Seq),
                         actionId: CastAppear));
                 }
             }
@@ -2132,16 +2192,22 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct HammerEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float EndSec;
             }
 
             private readonly HammerEntry[] _hammers = new HammerEntry[6];
             private int _count;
+            private uint _nextSeq;
 
             public HammerfallComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -2154,6 +2220,7 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _hammers[_count++] = new HammerEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = actor.PosXZ,
                     EndSec = nowSec + 12.6f
                 };
@@ -2192,7 +2259,7 @@ public sealed partial class CriticalengagementEncounterScript
                         world.NowSec,
                         _hammers[i].EndSec,
                         dangerWeight: i == 0 && _count > 1 ? 2.0f : 1.0f,
-                        id: CastHammerfall ^ (uint)i,
+                        id: HazardSpec.InstanceId(CastHammerfall, _hammers[i].Seq),
                         actionId: CastHammerfall));
                 }
             }
@@ -2234,6 +2301,7 @@ public sealed partial class CriticalengagementEncounterScript
 
             private struct BoltEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public bool IsDonut;
                 public float EndSec;
@@ -2241,10 +2309,15 @@ public sealed partial class CriticalengagementEncounterScript
 
             private readonly BoltEntry[] _entries = new BoltEntry[16];
             private int _count;
+            private uint _nextSeq;
 
             public LightningBoltDistantClapComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -2258,6 +2331,7 @@ public sealed partial class CriticalengagementEncounterScript
                     return;
                 _entries[_count++] = new BoltEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     IsDonut = false,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4.0f
@@ -2308,8 +2382,8 @@ public sealed partial class CriticalengagementEncounterScript
                 {
                     ref readonly var e = ref _entries[i];
                     var hazard = e.IsDonut
-                        ? HazardSpec.Donut(e.OriginXZ, 4f, 10f, world.NowSec, e.EndSec, id: CastClap ^ (uint)i, actionId: CastClap)
-                        : HazardSpec.Circle(e.OriginXZ, 4f, world.NowSec, e.EndSec, id: CastBolt ^ (uint)i, actionId: CastBolt);
+                        ? HazardSpec.Donut(e.OriginXZ, 4f, 10f, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(CastClap, e.Seq), actionId: CastClap)
+                        : HazardSpec.Circle(e.OriginXZ, 4f, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(CastBolt, e.Seq), actionId: CastBolt);
                     sink.SubmitHazard(hazard);
                 }
             }
@@ -2407,7 +2481,7 @@ public sealed partial class CriticalengagementEncounterScript
                         8f,
                         world.NowSec,
                         _entries[i].EndSec,
-                        id: CastBurn ^ (uint)i,
+                        id: HazardSpec.InstanceId(CastBurn, _entries[i].EntityId),
                         actionId: CastBurn));
                 }
             }

@@ -435,6 +435,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                 if (!_chasers[i].Active)
                     continue;
                 ref readonly var c = ref _chasers[i];
+                var chaserKey = c.SourceId != 0UL ? c.SourceId : (ulong)i;
                 if (c.IsInitialCast)
                 {
                     var endSec = MathF.Max(world.NowSec + 0.2f, c.NextAtSec);
@@ -443,19 +444,18 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                         ChaseRadius,
                         MathF.Max(world.NowSec, endSec - 0.35f),
                         endSec,
-                        id: AidChaseCast + (uint)i,
+                        id: HazardSpec.InstanceId(AidChaseCast, chaserKey),
                         dangerWeight: 2.5f,
                         actionId: AidChaseCast));
                     continue;
                 }
 
-                var idBase = AidChaseInstant + (uint)(i * 10);
                 sink.SubmitHazard(HazardSpec.Circle(
                     c.PosXZ,
                     ChaseRadius,
                     world.NowSec,
                     MathF.Max(world.NowSec + 0.35f, c.NextAtSec),
-                    id: idBase,
+                    id: HazardSpec.InstanceId(AidChaseInstant, chaserKey),
                     dangerWeight: 3.0f,
                     isTrailingWave: true,
                     actionId: AidChaseInstant));
@@ -473,7 +473,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                             ChaseRadius,
                             MathF.Max(world.NowSec, c.NextAtSec - 0.35f),
                             MathF.Max(world.NowSec + 0.5f, c.NextAtSec + StepSec),
-                            id: idBase + 1u,
+                            id: HazardSpec.InstanceId(AidChaseInstant ^ 0x10000u, chaserKey),
                             dangerWeight: 3.0f,
                             isTrailingWave: true,
                             actionId: AidChaseInstant));
@@ -486,7 +486,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                                 ChaseRadius,
                                 c.NextAtSec,
                                 c.NextAtSec + (StepSec * 2f),
-                                id: idBase + 2u,
+                                id: HazardSpec.InstanceId(AidChaseInstant ^ 0x20000u, chaserKey),
                                 dangerWeight: 2.0f,
                                 isTrailingWave: true,
                                 actionId: AidChaseInstant));
@@ -620,7 +620,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                     endSec,
                     certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: f.TargetId,
-                    id: AidDeepFreezeHit + (uint)i,
+                    id: HazardSpec.InstanceId(AidDeepFreezeHit, f.TargetId != 0UL ? f.TargetId : (ulong)i),
                     dangerWeight: 2.5f,
                     actionId: AidDeepFreezeHit));
             }
@@ -747,7 +747,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                     e.Radius,
                     MathF.Max(world.NowSec, endSec - 0.35f),
                     endSec,
-                    id: e.ActionId + (uint)i,
+                    id: HazardSpec.InstanceId(e.ActionId, e.CasterId != 0UL ? e.CasterId : (ulong)i),
                     dangerWeight: 2.5f,
                     actionId: e.ActionId));
             }
@@ -877,7 +877,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                     ConeHalfAngleRad,
                     MathF.Max(world.NowSec, c.EndSec - (isCurrent ? 1.2f : 1.0f)),
                     MathF.Max(world.NowSec + 0.1f, c.EndSec),
-                    id: AidChaosTorrentCone + (uint)i,
+                    id: HazardSpec.InstanceId(AidChaosTorrentCone, c.CasterId != 0UL ? c.CasterId : (ulong)i),
                     dangerWeight: isCurrent ? 4.0f : 2.5f,
                     actionId: AidChaosTorrentCone);
                 if (isCurrent)
@@ -1107,7 +1107,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                 var endSec = MathF.Max(world.NowSec + 0.1f, a.EndSec);
                 sink.SubmitHazard(new HazardSpec
                 {
-                    Id = a.ActionId + (uint)i,
+                    Id = HazardSpec.InstanceId(a.ActionId, a.CasterId != 0UL ? a.CasterId : (ulong)i),
                     ActionId = a.ActionId,
                     Shape = HazardShape.DonutSector,
                     Certainty = HazardCertainty.DeterministicStatic,
@@ -1135,7 +1135,7 @@ public sealed class TEnuo1361EncounterScript : EcsEncounterModule
                     7f,
                     MathF.Max(world.NowSec, endSec - 0.35f),
                     endSec,
-                    id: AidVoidVortexHit + (uint)i,
+                    id: HazardSpec.InstanceId(AidVoidVortexHit, (ulong)i),
                     dangerWeight: promoteNow ? 2.5f : 1.5f,
                     actionId: AidVoidVortexHit);
                 if (promoteNow)

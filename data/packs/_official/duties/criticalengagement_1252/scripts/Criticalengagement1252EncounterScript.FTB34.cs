@@ -508,6 +508,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private struct BlizzardAoe
         {
+            public uint Seq;
             public bool IsCross;
             public Vector2 OriginXZ;
             public float FacingRad;
@@ -516,6 +517,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private readonly BlizzardAoe[] _aoes = new BlizzardAoe[MaxAoes];
         private int _count;
+        private uint _nextSeq;
         private ulong _refIcewindId;
         private Vector2 _prevIcewindPos;
         private bool _hasPrevIcewindPos;
@@ -536,6 +538,7 @@ public sealed partial class Criticalengagement1252EncounterScript
         public void ResetForNextRain(bool isRain4)
         {
             _count = 0;
+            _nextSeq = 0u;
             _refIcewindId = 0UL;
             _hasPrevIcewindPos = false;
             _isPattern1 = false;
@@ -826,11 +829,10 @@ public sealed partial class Criticalengagement1252EncounterScript
                 var weight = (!IsRain4 && aoe.ActSec < deadline2 && aoe.ActSec != actLast) ? 2f : 1f;
                 var start = MathF.Max(world.NowSec, aoe.ActSec - 5f);
                 var end = MathF.Max(aoe.ActSec, world.NowSec + 0.1f);
-                var id = 0xF3020000u + (uint)i;
                 if (aoe.IsCross)
-                    sink.SubmitHazard(HazardSpec.Cross(aoe.OriginXZ, aoe.FacingRad, 60f, 8f, start, end, id: id, dangerWeight: weight, actionId: AidImitationBlizzardCross));
+                    sink.SubmitHazard(HazardSpec.Cross(aoe.OriginXZ, aoe.FacingRad, 60f, 8f, start, end, id: HazardSpec.InstanceId(AidImitationBlizzardCross, aoe.Seq), dangerWeight: weight, actionId: AidImitationBlizzardCross));
                 else
-                    sink.SubmitHazard(HazardSpec.Circle(aoe.OriginXZ, 20f, start, end, id: id, dangerWeight: weight, actionId: AidImitationBlizzardCircle));
+                    sink.SubmitHazard(HazardSpec.Circle(aoe.OriginXZ, 20f, start, end, id: HazardSpec.InstanceId(AidImitationBlizzardCircle, aoe.Seq), dangerWeight: weight, actionId: AidImitationBlizzardCircle));
             }
 
             if (foundSoak)
@@ -855,6 +857,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 return;
             _aoes[_count++] = new BlizzardAoe
             {
+                Seq = ++_nextSeq,
                 IsCross = isCross,
                 OriginXZ = origin,
                 FacingRad = facing,
@@ -1026,10 +1029,10 @@ public sealed partial class Criticalengagement1252EncounterScript
             {
                 ref readonly var w = ref _winds[i];
                 var pos = w.PosXZ;
-                var baseId = 0xF3030000u + (uint)(i * 8);
+                var windFamily = HazardSpec.InstanceId(0xF3030000u, w.EntityId);
 
                 // Temporary obstacle at current position (5f moving, 6f stationary)
-                sink.SubmitHazard(HazardSpec.Circle(pos, w.IsMoving ? 5f : 6f, now, now + 10f, id: baseId, dangerWeight: 3f));
+                sink.SubmitHazard(HazardSpec.Circle(pos, w.IsMoving ? 5f : 6f, now, now + 10f, id: HazardSpec.InstanceId(windFamily, 0UL), dangerWeight: 3f));
 
                 if (!w.IsMoving)
                     continue;
@@ -1050,7 +1053,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
                 sink.SubmitHazard(new HazardSpec
                 {
-                    Id = baseId + 1u,
+                    Id = HazardSpec.InstanceId(windFamily, 1UL),
                     Shape = HazardShape.Capsule,
                     OriginXZ = pos,
                     SecondaryXZ = p15,
@@ -1062,7 +1065,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 });
                 sink.SubmitHazard(new HazardSpec
                 {
-                    Id = baseId + 2u,
+                    Id = HazardSpec.InstanceId(windFamily, 2UL),
                     Shape = HazardShape.Capsule,
                     OriginXZ = p15,
                     SecondaryXZ = p25,
@@ -1074,7 +1077,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 });
                 sink.SubmitHazard(new HazardSpec
                 {
-                    Id = baseId + 3u,
+                    Id = HazardSpec.InstanceId(windFamily, 3UL),
                     Shape = HazardShape.Capsule,
                     OriginXZ = p25,
                     SecondaryXZ = p35,
@@ -1284,6 +1287,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private struct IceBall
         {
+            public uint Seq;
             public Vector2 PosXZ;
             public float Radius;
             public float StartSec;
@@ -1292,10 +1296,15 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private readonly IceBall[] _balls = new IceBall[MaxBalls];
         private int _count;
+        private uint _nextSeq;
 
         public Ftb3BallOfIceComponent(EncounterModule module) : base(module) { }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            _count = 0;
+            _nextSeq = 0u;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
@@ -1316,6 +1325,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
             _balls[_count++] = new IceBall
             {
+                Seq = ++_nextSeq,
                 PosXZ = actor.PosXZ,
                 Radius = radius,
                 StartSec = nowSec,
@@ -1358,7 +1368,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                     b.Radius,
                     b.StartSec,
                     MathF.Max(b.EndSec, world.NowSec + 0.5f),
-                    id: 0xF3050000u + (uint)i,
+                    id: HazardSpec.InstanceId(AidBallOfIce, b.Seq),
                     actionId: AidBallOfIce));
             }
         }
@@ -1837,6 +1847,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private struct DaggerAoe
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float Length;
@@ -1846,6 +1857,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         private readonly DaggerAoe[] _aoes = new DaggerAoe[MaxAoes];
         private int _count;
+        private uint _nextSeq;
         private int _numCasts;
 
         public Ftb4AssassinsDaggerComponent(EncounterModule module) : base(module) { }
@@ -1853,6 +1865,7 @@ public sealed partial class Criticalengagement1252EncounterScript
         public override void Reset()
         {
             _count = 0;
+            _nextSeq = 0u;
             _numCasts = 0;
         }
 
@@ -1883,6 +1896,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 var end = act + i * 3.9f;
                 _aoes[_count++] = new DaggerAoe
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = caster.PosXZ,
                     FacingRad = angle + i * step,
                     Length = len,
@@ -1938,7 +1952,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                     3f,
                     MathF.Max(world.NowSec, a.StartSec),
                     MathF.Max(a.EndSec, world.NowSec + 0.1f),
-                    id: 0xF4010000u + (uint)i,
+                    id: HazardSpec.InstanceId(AidFirst, a.Seq),
                     dangerWeight: weight,
                     actionId: AidFirst));
             }
@@ -2572,7 +2586,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                         start,
                         end,
                         backLengthYalms: 10f,
-                        id: 0xF4030002u + (uint)i,
+                        id: HazardSpec.InstanceId(AidLanceRect, (ulong)i),
                         dangerWeight: 2f,
                         actionId: AidLanceRect));
                 }
@@ -2956,7 +2970,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                             world.NowSec,
                             MathF.Max(_small[i].ExpireSec, world.NowSec + 0.5f),
                             backLengthYalms: 5f,
-                            id: 0xF4040000u + (uint)i,
+                            id: HazardSpec.InstanceId(AidSmallSpread, _small[i].EntityId),
                             actionId: AidSmallSpread));
                     }
                 }
@@ -2993,7 +3007,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                             world.NowSec,
                             MathF.Max(_small[i].ExpireSec, world.NowSec + 0.5f),
                             backLengthYalms: 10f,
-                            id: 0xF4040100u + (uint)i,
+                            id: HazardSpec.InstanceId(AidBigSpread, _small[i].EntityId),
                             actionId: AidBigSpread));
                     }
                 }

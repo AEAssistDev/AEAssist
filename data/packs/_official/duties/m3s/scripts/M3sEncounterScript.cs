@@ -1614,11 +1614,13 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
         public float StartSec;
         public float EndSec;
         public uint Id;
+        public uint Seq;
         public bool IsFirst;
     }
 
     private readonly CleaveRect[] _aoes = new CleaveRect[4];
     private int _aoeCount;
+    private uint _nextAoeSeq;
     private readonly ulong[] _tetherTargetIds = new ulong[8];
     private readonly ulong[] _tetherSourceIds = new ulong[8];
     private int _tetherCount;
@@ -1717,6 +1719,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
                         StartSec = nowSec,
                         EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.1f,
                         Id = cast.ActionId,
+                        Seq = ++_nextAoeSeq,
                         IsFirst = true
                     };
                 }
@@ -1757,6 +1760,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
                         StartSec = nowSec,
                         EndSec = end,
                         Id = cast.ActionId,
+                        Seq = ++_nextAoeSeq,
                         IsFirst = false
                     };
                 }
@@ -1897,7 +1901,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
                 var hazStart = MathF.Max(world.NowSec, aoe.EndSec - 0.35f);
                 sink.SubmitHazard(HazardSpec.Rect(
                     aoe.OriginXZ, aoe.FacingRad, RectLength, RectHalfWidth, hazStart, aoe.EndSec,
-                    id: aoe.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: aoe.Id));
+                    id: HazardSpec.InstanceId(aoe.Id, aoe.Seq), dangerWeight: 3f, actionId: aoe.Id));
             }
         }
 
@@ -2027,10 +2031,12 @@ internal sealed class FinalFusedownComponent : EncounterComponent
         public float StartSec;
         public float EndSec;
         public uint Id;
+        public uint Seq;
     }
 
     private readonly TimedCircle[] _bombs = new TimedCircle[12];
     private int _bombCount;
+    private uint _nextBombSeq;
     private readonly TimedCircle[] _spreadsWave1 = new TimedCircle[8];
     private int _wave1Count;
     private readonly TimedCircle[] _spreadsWave2 = new TimedCircle[8];
@@ -2221,13 +2227,13 @@ internal sealed class FinalFusedownComponent : EncounterComponent
         {
             ref readonly var b = ref _bombs[i];
             var start = MathF.Max(world.NowSec, b.EndSec - 0.35f);
-            sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, BombRadius, start, b.EndSec, id: b.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: b.Id));
+            sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, BombRadius, start, b.EndSec, id: HazardSpec.InstanceId(b.Id, b.Seq), dangerWeight: 3f, actionId: b.Id));
         }
         for (var i = 4; i < _bombCount && i < 8; i++)
         {
             ref readonly var b = ref _bombs[i];
             var start = MathF.Max(world.NowSec, b.EndSec - 0.35f);
-            sink.SubmitFutureHazard(HazardSpec.Circle(b.PosXZ, BombRadius, start, b.EndSec, id: b.Id ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: b.Id));
+            sink.SubmitFutureHazard(HazardSpec.Circle(b.PosXZ, BombRadius, start, b.EndSec, id: HazardSpec.InstanceId(b.Id, b.Seq), dangerWeight: 3f, actionId: b.Id));
         }
 
         if (_spreadWaveIndex == 1)
@@ -2313,7 +2319,8 @@ internal sealed class FinalFusedownComponent : EncounterComponent
             TargetId = actorId,
             StartSec = startSec,
             EndSec = endSec,
-            Id = id
+            Id = id,
+            Seq = ++_nextBombSeq
         });
     }
 
@@ -2645,7 +2652,7 @@ internal sealed class FusefieldComponent : EncounterComponent
             else
             {
                 sink.SubmitHazard(HazardSpec.Circle(
-                    spark.PosXZ, 2.5f, world.NowSec, world.NowSec + 2f,
+                    spark.PosXZ, 2.5f, world.NowSec, world.NowSec + 3600f,
                     HazardCertainty.DeterministicStatic, s.SparkId, M3sAid.ManaExplosionKill ^ unchecked((uint)s.SparkId),
                     dangerWeight: 3f, actionId: M3sAid.ManaExplosionKill));
             }
@@ -3081,7 +3088,7 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
                 var hitAt = _spinNextSec + s * SpinIntervalSec;
                 sink.SubmitFutureHazard(HazardSpec.Cone(
                     _spinOrigin, _spinFacing + s * _spinStep, SpinRange, SpinHalfAngleRad,
-                    hitAt - 0.35f, hitAt, id: M3sAid.InfernalSpinRestAoe ^ unchecked((uint)s), dangerWeight: 3f, actionId: M3sAid.InfernalSpinRestAoe));
+                    hitAt - 0.35f, hitAt, id: HazardSpec.InstanceId(M3sAid.InfernalSpinRestAoe, (ulong)(uint)(_spinLeft - s)), dangerWeight: 3f, actionId: M3sAid.InfernalSpinRestAoe));
             }
         }
 

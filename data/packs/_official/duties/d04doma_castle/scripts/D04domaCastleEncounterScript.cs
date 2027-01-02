@@ -94,6 +94,7 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
         private const uint TetherId = 60u;
         private struct MineLine
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
@@ -101,11 +102,13 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
 
         private readonly MineLine[] _lines = new MineLine[8];
         private int _count;
+        private uint _nextSeq;
         private int _gateCasts;
 
         public override void Reset()
         {
             _count = 0;
+            _nextSeq = 0u;
             _gateCasts = 0;
         }
 
@@ -130,7 +133,7 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {
             if (tether.TetherId == TetherId && _count < _lines.Length)
-                _lines[_count++] = new MineLine { OriginXZ = source.PosXZ, FacingRad = source.FacingRad, EndSec = nowSec + 5.6f };
+                _lines[_count++] = new MineLine { Seq = ++_nextSeq, OriginXZ = source.PosXZ, FacingRad = source.FacingRad, EndSec = nowSec + 5.6f };
         }
 
         public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -154,7 +157,7 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var l = ref _lines[i];
-                sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 40f, 2f, MathF.Max(world.NowSec, l.EndSec - 0.35f), l.EndSec, backLengthYalms: 10f, id: 9287u + (uint)i));
+                sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 40f, 2f, MathF.Max(world.NowSec, l.EndSec - 0.35f), l.EndSec, backLengthYalms: 10f, id: l.Seq == 1u ? 9287u : HazardSpec.InstanceId(9287u, l.Seq)));
             }
         }
     }

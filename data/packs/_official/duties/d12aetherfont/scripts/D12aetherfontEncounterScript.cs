@@ -184,7 +184,8 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
                     if (e.EndSec >= deadline)
                         break;
 
-                    sink.SubmitHazard(HazardSpec.Circle(e.PosXZ, e.Radius, world.NowSec, e.EndSec, id: AidResonant + (uint)i, actionId: e.Radius > 10f ? AidExplosive : AidResonant));
+                    var aid = e.Radius > 10f ? AidExplosive : AidResonant;
+                    sink.SubmitHazard(HazardSpec.Circle(e.PosXZ, e.Radius, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(aid, e.CasterId), actionId: aid));
                 }
             }
 
@@ -408,6 +409,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
 
             private struct FissureEntry
             {
+                public uint Seq;
                 public Vector2 StartXZ;
                 public float FacingRad;
                 public float LengthYalms;
@@ -416,10 +418,15 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
 
             private readonly FissureEntry[] _entries = new FissureEntry[MaxEntries];
             private int _count;
+            private uint _nextSeq;
 
             public ForkedFissuresComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -452,6 +459,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
                     var dir = e - s;
                     _entries[_count++] = new FissureEntry
                     {
+                        Seq = ++_nextSeq,
                         StartXZ = s,
                         FacingRad = MechanicsMath.FacingFromDirection(dir),
                         LengthYalms = dir.Length(),
@@ -488,7 +496,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
                     ref readonly var e = ref _entries[i];
                     sink.SubmitHazard(HazardSpec.Rect(
                         e.StartXZ, e.FacingRad, e.LengthYalms, 2f, world.NowSec, e.EndSec,
-                        id: AidForkedFissures + (uint)i, actionId: AidForkedFissures));
+                        id: HazardSpec.InstanceId(AidForkedFissures, e.Seq), actionId: AidForkedFissures));
                 }
             }
         }

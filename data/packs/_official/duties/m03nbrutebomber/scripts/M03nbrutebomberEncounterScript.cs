@@ -369,7 +369,7 @@ public sealed class M03nbrutebomberEncounterScript : EcsEncounterModule
                 var action = i == 0 ? _action : FollowUp;
                 var hit = HazardSpec.Cone(_origin, facing, 40f, MathF.PI / 6f,
                     MathF.Max(world.NowSec, end - 0.35f), MathF.Max(end, world.NowSec + 0.1f),
-                    ownerEntityId: _helper, id: action | ((uint)(8 - _remaining + i) << 16), actionId: action);
+                    ownerEntityId: _helper, id: HazardSpec.InstanceId(action, (ulong)(8 - _remaining + i)), actionId: action);
                 if (i == 0)
                     sink.SubmitHazard(in hit);
                 else

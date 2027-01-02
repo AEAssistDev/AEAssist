@@ -231,6 +231,7 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
             private const uint ActionId = 29290u;
             private struct PendingRect
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -238,15 +239,20 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
 
             private readonly PendingRect[] _rects = new PendingRect[4];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(ActionId);
 
             public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
             {
                 if (timelineId != 0x11D3u || actor.DataId is not (0x392Cu or 0x392Bu) || _count >= _rects.Length)
                     return;
-                _rects[_count++] = new PendingRect { OriginXZ = actor.PosXZ, FacingRad = actor.FacingRad, EndSec = nowSec + 12f };
+                _rects[_count++] = new PendingRect { Seq = ++_nextSeq, OriginXZ = actor.PosXZ, FacingRad = actor.FacingRad, EndSec = nowSec + 12f };
             }
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -269,7 +275,7 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var r = ref _rects[i];
-                    sink.SubmitHazard(HazardSpec.Rect(r.OriginXZ, r.FacingRad, 40f, 6f, MathF.Max(world.NowSec, r.EndSec - 0.35f), r.EndSec, id: ActionId + (uint)i, actionId: ActionId));
+                    sink.SubmitHazard(HazardSpec.Rect(r.OriginXZ, r.FacingRad, 40f, 6f, MathF.Max(world.NowSec, r.EndSec - 0.35f), r.EndSec, id: HazardSpec.InstanceId(ActionId, r.Seq), actionId: ActionId));
                 }
             }
         }

@@ -109,7 +109,8 @@ public sealed class Deepdungeon774EncounterScript : EncounterModule, IEncounterS
                 _startSec, _endSec,
                 certainty: HazardCertainty.AllyOwnedDynamic,
                 ownerEntityId: caster.EntityId,
-                id: DevourActionId));
+                id: DevourActionId,
+                actionId: DevourActionId));
         }
     }
 

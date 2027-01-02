@@ -118,7 +118,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                 if (!_active)
                     return;
                 sink.SubmitHazard(HazardSpec.Circle(
-                    ArenaCenterXZ, 5f, world.NowSec, world.NowSec + 1f,
+                    ArenaCenterXZ, 5f, world.NowSec, world.NowSec + 3600f,
                     HazardCertainty.DeterministicStatic, 0UL, AidHiddenMine, dangerWeight: 2f, actionId: AidHiddenMine));
             }
         }
@@ -1627,7 +1627,8 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                         c.FromXZ, c.FacingRad, c.Length, HalfWidth,
                         CalcStart(world.NowSec, c.EndSec), c.EndSec,
                         backLengthYalms: 0f, HazardCertainty.DeterministicStatic, 0UL,
-                        0x310200u + (uint)i, dangerWeight: i == 0 ? 4f : 2f));
+                        0x310200u + (uint)i, dangerWeight: i == 0 ? 4f : 2f,
+                        actionId: i == 0 ? AidRout : AidRoutRepeat));
                 }
             }
         }
@@ -2000,7 +2001,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                     var elapsed = MathF.Max(0f, world.NowSec - p.SpawnSec);
                     var radius = Math.Clamp(PuddleStartRadius + (PuddleMaxRadius - PuddleStartRadius) * (elapsed / GrowSeconds), PuddleStartRadius, PuddleMaxRadius);
                     sink.SubmitHazard(HazardSpec.Circle(
-                        p.PosXZ, radius, world.NowSec, world.NowSec + 1f,
+                        p.PosXZ, radius, world.NowSec, world.NowSec + 3600f,
                         HazardCertainty.DeterministicStatic, p.EntityId,
                         0x310400u + (uint)i, dangerWeight: 5f));
 
@@ -2400,12 +2401,13 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Circle(
                         c.PosXZ, KeepAway, world.NowSec, world.NowSec + 1f,
                         HazardCertainty.DeterministicStatic, c.EntityId,
-                        0x310600u + seq, dangerWeight: 5f));
+                        0x310600u + seq, dangerWeight: 5f, actionId: AidArcanePursuit));
 
                     var dir = MechanicsMath.DirectionFromFacing(c.FacingRad);
                     sink.SubmitHazard(new HazardSpec
                     {
                         Id = 0x310640u + seq,
+                        ActionId = AidArcanePursuit,
                         Shape = HazardShape.Capsule,
                         Certainty = HazardCertainty.DeterministicStatic,
                         OriginXZ = c.PosXZ,
@@ -2510,6 +2512,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
 
             private struct LanceEntry
             {
+                public uint FirstActionId;
                 public Vector2 OriginXZ;
                 public float BaseRot;
                 public float Increment;
@@ -2550,6 +2553,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                         {
                             _lances[_count++] = new LanceEntry
                             {
+                                FirstActionId = AidCw,
                                 OriginXZ = caster.PosXZ,
                                 BaseRot = cast.RotationRad,
                                 Increment = -15f * DegToRad,
@@ -2563,6 +2567,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                         {
                             _lances[_count++] = new LanceEntry
                             {
+                                FirstActionId = AidCcw,
                                 OriginXZ = caster.PosXZ,
                                 BaseRot = cast.RotationRad,
                                 Increment = 15f * DegToRad,
@@ -2622,7 +2627,8 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                             l.OriginXZ, rot, 24f, 6f,
                             CalcStart(world.NowSec, time), time,
                             HazardCertainty.DeterministicStatic, 0UL,
-                            l.BaseId + (uint)i, dangerWeight: i == 0 ? 4f : 1.5f));
+                            l.BaseId + (uint)i, dangerWeight: i == 0 ? 4f : 1.5f,
+                            actionId: idx == 0 ? l.FirstActionId : AidRest));
                     }
                 }
             }
@@ -2784,7 +2790,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                 if (!_active)
                     return;
                 sink.SubmitHazard(HazardSpec.Rect(
-                    _originXZ, _facingRad, 20f, 5f, world.NowSec, world.NowSec + 1f,
+                    _originXZ, _facingRad, 20f, 5f, world.NowSec, world.NowSec + 3600f,
                     backLengthYalms: 20f, HazardCertainty.DeterministicStatic, 0UL,
                     AidHydrosurgeAoe, dangerWeight: 3f, actionId: AidHydrosurgeAoe));
             }
@@ -3517,7 +3523,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                         if (b.DataId != OidWavefoamBubble || b.IsDead)
                             continue;
                         sink.SubmitHazard(HazardSpec.Circle(
-                            b.PosXZ, 2f, world.NowSec, world.NowSec + 1f,
+                            b.PosXZ, 2f, world.NowSec, world.NowSec + 3600f,
                             HazardCertainty.DeterministicStatic, b.EntityId,
                             0x320500u + seq++, dangerWeight: 3f));
                     }

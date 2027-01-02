@@ -1028,7 +1028,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     var bfStart = isCurrent
                         ? MathF.Max(now, s.EndSec - 2.6f)
                         : MathF.Max(now, earliestBrightFlareEnd);
-                    var bf = HazardSpec.Circle(s.Origin, s.P1, bfStart, s.EndSec, ownerEntityId: s.OwnerId, id: AidBrightFlare ^ ((uint)i << 20), dangerWeight: 3.5f, actionId: AidBrightFlare);
+                    var bf = HazardSpec.Circle(s.Origin, s.P1, bfStart, s.EndSec, ownerEntityId: s.OwnerId, id: HazardSpec.InstanceId(AidBrightFlare, s.OwnerId != 0UL ? s.OwnerId : (ulong)i), dangerWeight: 3.5f, actionId: AidBrightFlare);
                     if (isCurrent)
                         sink.SubmitHazard(in bf);
                     else
@@ -1049,7 +1049,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidAetherialTear && !a.IsDead && _tearTtl.IsActive(a.EntityId, now, 45.0f))
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 9f, now, now + 0.5f, ownerEntityId: a.EntityId, id: OidAetherialTear ^ unchecked((uint)a.EntityId), actionId: AidHyperdimensionalSlash));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 9f, now, now + 3600f, ownerEntityId: a.EntityId, id: OidAetherialTear ^ unchecked((uint)a.EntityId), actionId: AidHyperdimensionalSlash));
             }
 
             if (_tetherSourceId != 0UL && world.TryFindActor(_tetherSourceId, out var src) && world.TryFindActor(_tetherTankTargetId, out var dst))
@@ -1133,7 +1133,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     var dir = FacingTo(ArenaCenterXZ, lTarget.PosXZ);
                     var cert = lTarget.EntityId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic;
                     if (!selfLaser || lTarget.EntityId != world.Player.EntityId)
-                        sink.SubmitHazard(HazardSpec.Rect(ArenaCenterXZ, dir, 70f, 4f, now, _laserEndSec, certainty: cert, ownerEntityId: lTarget.EntityId, id: AidHyperdimensionalSlashAoeIcon ^ unchecked((uint)(i + 1)), actionId: AidHyperdimensionalSlashAoeIcon));
+                        sink.SubmitHazard(HazardSpec.Rect(ArenaCenterXZ, dir, 70f, 4f, now, _laserEndSec, certainty: cert, ownerEntityId: lTarget.EntityId, id: HazardSpec.InstanceId(AidHyperdimensionalSlashAoeIcon, lTarget.EntityId), actionId: AidHyperdimensionalSlashAoeIcon));
                 }
                 if (selfLaser)
                 {
@@ -1432,10 +1432,12 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             public float Facing;
             public float StartSec;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly SwingStep[] _swings = new SwingStep[3];
         private int _swingCount;
+        private uint _nextSwingSeq;
         private bool _mercyActive;
         private Vector2 _mercyOrigin;
         private float _mercyFacing;
@@ -1481,9 +1483,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 var rot = cast.ActionId == AidBroadSwingRl ? -MathF.PI / 3f : MathF.PI / 3f;
                 var finish = ResolveEndSec(in cast, nowSec, 3.0f);
-                _swings[0] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad + rot, StartSec = nowSec, EndSec = finish + 0.8f };
-                _swings[1] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad - rot, StartSec = finish + 0.8f, EndSec = finish + 1.8f };
-                _swings[2] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = finish + 1.8f, EndSec = finish + 2.8f };
+                _swings[0] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad + rot, StartSec = nowSec, EndSec = finish + 0.8f, Seq = ++_nextSwingSeq };
+                _swings[1] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad - rot, StartSec = finish + 0.8f, EndSec = finish + 1.8f, Seq = ++_nextSwingSeq };
+                _swings[2] = new SwingStep { Active = true, Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = finish + 1.8f, EndSec = finish + 2.8f, Seq = ++_nextSwingSeq };
                 _swingCount = 3;
             }
         }
@@ -1523,7 +1525,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < _swingCount; i++)
             {
                 if (!_swings[i].Active) continue;
-                var h = HazardSpec.Cone(_swings[i].Origin, _swings[i].Facing, 40f, MathF.PI / 3f, _swings[i].StartSec, _swings[i].EndSec, id: AidBroadSwingAoe + (uint)i, actionId: AidBroadSwingAoe);
+                var h = HazardSpec.Cone(_swings[i].Origin, _swings[i].Facing, 40f, MathF.PI / 3f, _swings[i].StartSec, _swings[i].EndSec, id: HazardSpec.InstanceId(AidBroadSwingAoe, _swings[i].Seq), actionId: AidBroadSwingAoe);
                 if (i == 0) sink.SubmitHazard(in h);
                 else sink.SubmitFutureHazard(in h);
             }
@@ -1563,7 +1565,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _rageEndSec;
         private readonly Vector2[] _voidzones = new Vector2[16];
         private readonly float[] _voidzoneEnd = new float[16];
+        private readonly uint[] _voidzoneSeq = new uint[16];
         private int _voidzoneCount;
+        private uint _nextVoidzoneSeq;
         private readonly Vector2[] _towers = new Vector2[4];
         private readonly float[] _towerEnd = new float[4];
         private int _towerCount;
@@ -1645,6 +1649,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     {
                         _voidzones[_voidzoneCount] = pos;
                         _voidzoneEnd[_voidzoneCount] = ResolveEndSec(in cast, nowSec, 9.0f);
+                        _voidzoneSeq[_voidzoneCount] = ++_nextVoidzoneSeq;
                         _voidzoneCount++;
                     }
                     break;
@@ -1729,6 +1734,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _voidzoneCount--;
                     _voidzones[i] = _voidzones[_voidzoneCount];
                     _voidzoneEnd[i] = _voidzoneEnd[_voidzoneCount];
+                    _voidzoneSeq[i] = _voidzoneSeq[_voidzoneCount];
                 }
             }
             for (var i = _towerCount - 1; i >= 0; i--)
@@ -1757,7 +1763,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < _spiralCount; i++)
             {
                 if (world.TryFindActor(_spiralKnights[i], out var k))
-                    sink.SubmitHazard(HazardSpec.Rect(k.PosXZ, k.FacingRad, 52f, 8f, now, _spiralEndSec, ownerEntityId: k.EntityId, id: AidSpiralThrust ^ unchecked((uint)(i + 1)), actionId: AidSpiralThrust));
+                    sink.SubmitHazard(HazardSpec.Rect(k.PosXZ, k.FacingRad, 52f, 8f, now, _spiralEndSec, ownerEntityId: k.EntityId, id: HazardSpec.InstanceId(AidSpiralThrust, k.EntityId), actionId: AidSpiralThrust));
             }
 
             if (_heavyActive)
@@ -1823,7 +1829,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             }
 
             for (var i = 0; i < _voidzoneCount; i++)
-                sink.SubmitHazard(HazardSpec.Circle(_voidzones[i], 9f, now, _voidzoneEnd[i], id: AidDimensionalCollapseAoe ^ (uint)i, actionId: AidDimensionalCollapseAoe));
+                sink.SubmitHazard(HazardSpec.Circle(_voidzones[i], 9f, now, _voidzoneEnd[i], id: HazardSpec.InstanceId(AidDimensionalCollapseAoe, _voidzoneSeq[i]), actionId: AidDimensionalCollapseAoe));
 
             if (_towerCount > 0)
             {
@@ -1877,6 +1883,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _severEndSec;
         private readonly Vector2[] _stakeCircles = new Vector2[4];
         private readonly float[] _stakeCircleEnd = new float[4];
+        private readonly uint[] _stakeCircleSeq = new uint[4];
         private int _stakeCircleCount;
         private bool _stakeDonutActive;
         private Vector2 _stakeDonutOrigin;
@@ -1884,7 +1891,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private readonly Vector2[] _chargeFrom = new Vector2[2];
         private readonly Vector2[] _chargeTo = new Vector2[2];
         private readonly float[] _chargeEnd = new float[2];
+        private readonly uint[] _chargeSeq = new uint[2];
         private int _chargeCount;
+        private uint _nextSeq;
         private bool _hiemalActive;
         private float _hiemalEndSec;
         private readonly Vector2[] _towers = new Vector2[8];
@@ -1958,6 +1967,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     {
                         _stakeCircles[_stakeCircleCount] = pos;
                         _stakeCircleEnd[_stakeCircleCount] = ResolveEndSec(in cast, nowSec, 7.5f);
+                        _stakeCircleSeq[_stakeCircleCount] = ++_nextSeq;
                         _stakeCircleCount++;
                     }
                     break;
@@ -2031,6 +2041,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _chargeFrom[idx] = caster.PosXZ;
                     _chargeTo[idx] = dst;
                     _chargeEnd[idx] = nowSec + 1.5f;
+                    _chargeSeq[idx] = ++_nextSeq;
                     break;
                 case AidHiemalStormAoe:
                     _hiemalActive = false;
@@ -2062,6 +2073,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _stakeCircleCount--;
                     _stakeCircles[i] = _stakeCircles[_stakeCircleCount];
                     _stakeCircleEnd[i] = _stakeCircleEnd[_stakeCircleCount];
+                    _stakeCircleSeq[i] = _stakeCircleSeq[_stakeCircleCount];
                 }
             }
             if (_stakeDonutActive && now > _stakeDonutEnd + 0.2f) _stakeDonutActive = false;
@@ -2073,6 +2085,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _chargeFrom[i] = _chargeFrom[_chargeCount];
                     _chargeTo[i] = _chargeTo[_chargeCount];
                     _chargeEnd[i] = _chargeEnd[_chargeCount];
+                    _chargeSeq[i] = _chargeSeq[_chargeCount];
                 }
             }
             if (_hiemalActive && now > _hiemalEndSec + 1.0f) _hiemalActive = false;
@@ -2245,11 +2258,11 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 var len = (_chargeTo[i] - _chargeFrom[i]).Length();
                 if (len > 0.5f)
-                    sink.SubmitHazard(HazardSpec.Rect(_chargeFrom[i], FacingTo(_chargeFrom[i], _chargeTo[i]), len, 3f, now, _chargeEnd[i], id: AidShiningBladeP2 ^ unchecked((uint)(i + 1)), actionId: AidShiningBladeP2));
+                    sink.SubmitHazard(HazardSpec.Rect(_chargeFrom[i], FacingTo(_chargeFrom[i], _chargeTo[i]), len, 3f, now, _chargeEnd[i], id: HazardSpec.InstanceId(AidShiningBladeP2, _chargeSeq[i]), actionId: AidShiningBladeP2));
             }
 
             for (var i = 0; i < _stakeCircleCount; i++)
-                sink.SubmitHazard(HazardSpec.Circle(_stakeCircles[i], 7f, now, _stakeCircleEnd[i], id: AidHeavensStakeAoe ^ unchecked((uint)(i + 1)), actionId: AidHeavensStakeAoe));
+                sink.SubmitHazard(HazardSpec.Circle(_stakeCircles[i], 7f, now, _stakeCircleEnd[i], id: HazardSpec.InstanceId(AidHeavensStakeAoe, _stakeCircleSeq[i]), actionId: AidHeavensStakeAoe));
 
             if (_stakeDonutActive)
                 sink.SubmitHazard(HazardSpec.Donut(_stakeDonutOrigin, 15f, 30f, now, _stakeDonutEnd, id: AidHeavensStakeDonut, actionId: AidHeavensStakeDonut));
@@ -2268,7 +2281,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 ref readonly var a = ref world.Actors[i];
                 if ((a.DataId == OidVoidzoneFire || a.DataId == OidVoidzoneIce) && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 35.0f))
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 7f, now, now + 1.0f, ownerEntityId: a.EntityId, id: a.DataId ^ unchecked((uint)a.EntityId), actionId: AidHiemalStormAoe));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 7f, now, now + 3600f, ownerEntityId: a.EntityId, id: a.DataId ^ unchecked((uint)a.EntityId), actionId: AidHiemalStormAoe));
                 else if (a.DataId == OidHolyComet && !a.IsDead)
                     sink.SubmitRadarMarker(new RadarMarkerSpec { Id = 0x968250u, Kind = RadarMarkerKind.CircleRing, PosXZ = a.PosXZ, RadiusYalms = 5f, Label = "COMET", ExpiresAtSec = now + 1.0f });
             }
@@ -2530,7 +2543,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private readonly Vector2[] _geirOrigin = new Vector2[4];
         private readonly float[] _geirFacing = new float[4];
         private readonly float[] _geirEnd = new float[4];
+        private readonly uint[] _geirSeq = new uint[4];
         private int _geirCount;
+        private uint _nextGeirSeq;
         private readonly Vector2[] _towerPos = new Vector2[4];
         private readonly float[] _towerEnd = new float[4];
         private readonly byte[] _towerSoakers = new byte[4];
@@ -2636,6 +2651,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                         _geirOrigin[_geirCount] = pos;
                         _geirFacing[_geirCount] = cast.RotationRad;
                         _geirEnd[_geirCount] = ResolveEndSec(in cast, nowSec, 4.5f);
+                        _geirSeq[_geirCount] = ++_nextGeirSeq;
                         _geirCount++;
                     }
                     break;
@@ -2756,6 +2772,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _geirOrigin[i] = _geirOrigin[_geirCount];
                     _geirFacing[i] = _geirFacing[_geirCount];
                     _geirEnd[i] = _geirEnd[_geirCount];
+                    _geirSeq[i] = _geirSeq[_geirCount];
                 }
             }
             for (var i = _towerCount - 1; i >= 0; i--)
@@ -2801,7 +2818,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Cone(_drachenOrigin, _drachenFacing, 13f, MathF.PI * 0.25f, now, _drachenEndSec, id: AidDrachenlanceAoe, actionId: AidDrachenlanceAoe));
 
             for (var i = 0; i < _geirCount; i++)
-                sink.SubmitHazard(HazardSpec.Rect(_geirOrigin[i], _geirFacing[i], 62f, 4f, now, _geirEnd[i], id: AidGeirskogul ^ unchecked((uint)(i + 1)), actionId: AidGeirskogul));
+                sink.SubmitHazard(HazardSpec.Rect(_geirOrigin[i], _geirFacing[i], 62f, 4f, now, _geirEnd[i], id: HazardSpec.InstanceId(AidGeirskogul, _geirSeq[i]), actionId: AidGeirskogul));
 
             for (var i = 0; i < _predictedGeirCount; i++)
             {
@@ -2815,7 +2832,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     var ds = (pm.PosXZ - drake.PosXZ).LengthSquared();
                     if (ds < bestDist) { bestDist = ds; bestPos = pm.PosXZ; }
                 }
-                sink.SubmitFutureHazard(HazardSpec.Rect(drake.PosXZ, FacingTo(drake.PosXZ, bestPos), 62f, 4f, now, _predictedGeirEnd, ownerEntityId: drake.EntityId, id: AidGeirskogul ^ unchecked((uint)(i + 17)), actionId: AidGeirskogul));
+                sink.SubmitFutureHazard(HazardSpec.Rect(drake.PosXZ, FacingTo(drake.PosXZ, bestPos), 62f, 4f, now, _predictedGeirEnd, ownerEntityId: drake.EntityId, id: HazardSpec.InstanceId(AidGeirskogul, drake.EntityId), actionId: AidGeirskogul));
             }
 
             if (_eyeStackActive && now <= _eyeStackEndSec)
@@ -3130,6 +3147,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private readonly Vector2[] _cauterizeOrigin = new Vector2[2];
         private readonly float[] _cauterizeFacing = new float[2];
         private readonly float[] _cauterizeEnd = new float[2];
+        private readonly uint[] _cauterizeSeq = new uint[2];
         private int _cauterizeCount;
         private PartyBitMask _chainMask;
         private float _chainEndSec;
@@ -3138,10 +3156,13 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _mercyEnd;
         private readonly Vector2[] _liquidPos = new Vector2[5];
         private readonly float[] _liquidEnd = new float[5];
+        private readonly uint[] _liquidSeq = new uint[5];
         private int _liquidCount;
         private readonly Vector2[] _altarPos = new Vector2[4];
         private readonly float[] _altarEnd = new float[4];
+        private readonly uint[] _altarSeq = new uint[4];
         private int _altarCount;
+        private uint _nextSeq;
         private bool _spearActive;
         private Vector2 _spearOrigin;
         private float _spearFacing;
@@ -3212,6 +3233,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                         _cauterizeOrigin[_cauterizeCount] = pos;
                         _cauterizeFacing[_cauterizeCount] = cast.RotationRad;
                         _cauterizeEnd[_cauterizeCount] = ResolveEndSec(in cast, nowSec, 6.0f);
+                        _cauterizeSeq[_cauterizeCount] = ++_nextSeq;
                         _cauterizeCount++;
                     }
                     break;
@@ -3229,6 +3251,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     {
                         _altarPos[_altarCount] = pos;
                         _altarEnd[_altarCount] = ResolveEndSec(in cast, nowSec, 4.0f);
+                        _altarSeq[_altarCount] = ++_nextSeq;
                         _altarCount++;
                     }
                     break;
@@ -3319,6 +3342,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     {
                         _liquidPos[_liquidCount] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                         _liquidEnd[_liquidCount] = nowSec + 1.1f;
+                        _liquidSeq[_liquidCount] = ++_nextSeq;
                         _liquidCount++;
                     }
                     break;
@@ -3345,6 +3369,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _liquidCount--;
                     _liquidPos[i] = _liquidPos[_liquidCount];
                     _liquidEnd[i] = _liquidEnd[_liquidCount];
+                    _liquidSeq[i] = _liquidSeq[_liquidCount];
                 }
             }
             for (var i = _altarCount - 1; i >= 0; i--)
@@ -3354,6 +3379,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _altarCount--;
                     _altarPos[i] = _altarPos[_altarCount];
                     _altarEnd[i] = _altarEnd[_altarCount];
+                    _altarSeq[i] = _altarSeq[_altarCount];
                 }
             }
             for (var i = _cleanseCount - 1; i >= 0; i--)
@@ -3376,14 +3402,14 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < _spiralCount; i++)
             {
                 if (world.TryFindActor(_spiralSources[i], out var spSrc) && world.TryFindActor(_spiralTargets[i], out var spDst))
-                    sink.SubmitHazard(HazardSpec.Rect(spSrc.PosXZ, FacingTo(spSrc.PosXZ, spDst.PosXZ), 50f, 8f, now, _spiralEndSec, ownerEntityId: spSrc.EntityId, id: AidSpiralPierce ^ unchecked((uint)(i + 1)), actionId: AidSpiralPierce));
+                    sink.SubmitHazard(HazardSpec.Rect(spSrc.PosXZ, FacingTo(spSrc.PosXZ, spDst.PosXZ), 50f, 8f, now, _spiralEndSec, ownerEntityId: spSrc.EntityId, id: HazardSpec.InstanceId(AidSpiralPierce, spSrc.EntityId), actionId: AidSpiralPierce));
             }
 
             if (_twistingActive)
                 sink.SubmitHazard(HazardSpec.Rect(_twistingOrigin, _twistingFacing, 60f, 5f, now, _twistingEnd, id: AidTwistingDive, actionId: AidTwistingDive));
 
             for (var i = 0; i < _cauterizeCount; i++)
-                sink.SubmitHazard(HazardSpec.Rect(_cauterizeOrigin[i], _cauterizeFacing[i], 48f, 10f, now, _cauterizeEnd[i], id: AidCauterize1 + (uint)i, actionId: AidCauterize1));
+                sink.SubmitHazard(HazardSpec.Rect(_cauterizeOrigin[i], _cauterizeFacing[i], 48f, 10f, now, _cauterizeEnd[i], id: HazardSpec.InstanceId(AidCauterize1, _cauterizeSeq[i]), actionId: AidCauterize1));
 
             if (_cauterizeBaitId == world.Player.EntityId)
                 sink.SubmitCombatHint(new CombatHintSpec { Kind = CombatHintKind.Mitigation, ActionOrStatusId = IconCauterize, TriggerAtSec = now + 4.0f, Severity = 3, HintCode = "dsw2_p5_cauterize_bait" });
@@ -3398,10 +3424,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             }
 
             for (var i = 0; i < _liquidCount; i++)
-                sink.SubmitHazard(HazardSpec.Circle(_liquidPos[i], 6f, now, _liquidEnd[i], id: AidLiquidHeaven ^ unchecked((uint)(i + 1)), actionId: AidLiquidHeaven));
+                sink.SubmitHazard(HazardSpec.Circle(_liquidPos[i], 6f, now, _liquidEnd[i], id: HazardSpec.InstanceId(AidLiquidHeaven, _liquidSeq[i]), actionId: AidLiquidHeaven));
 
             for (var i = 0; i < _altarCount; i++)
-                sink.SubmitHazard(HazardSpec.Circle(_altarPos[i], 8f, now, _altarEnd[i], id: AidAltarFlareAoe ^ unchecked((uint)(i + 1)), actionId: AidAltarFlareAoe));
+                sink.SubmitHazard(HazardSpec.Circle(_altarPos[i], 8f, now, _altarEnd[i], id: HazardSpec.InstanceId(AidAltarFlareAoe, _altarSeq[i]), actionId: AidAltarFlareAoe));
 
             if (_spearActive)
                 sink.SubmitHazard(HazardSpec.Rect(_spearOrigin, _spearFacing, 50f, 5f, now, _spearEnd, id: AidSpearOfTheFuryP5, actionId: AidSpearOfTheFuryP5));
@@ -3461,9 +3487,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidVoidzoneTwister && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 12.0f))
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 2f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneTwister ^ unchecked((uint)a.EntityId), actionId: AidTwistingDive));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 2f, now, now + 3600f, ownerEntityId: a.EntityId, id: OidVoidzoneTwister ^ unchecked((uint)a.EntityId), actionId: AidTwistingDive));
                 else if (a.DataId == OidVoidzoneLiquidHeaven && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 25.0f))
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneLiquidHeaven ^ unchecked((uint)a.EntityId), actionId: AidLiquidHeaven));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 3600f, ownerEntityId: a.EntityId, id: OidVoidzoneLiquidHeaven ^ unchecked((uint)a.EntityId), actionId: AidLiquidHeaven));
                 else if (a.DataId == OidMeteorCircle && !a.IsDead)
                     sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = a.EntityId, DataId = a.DataId, Kind = PriorityTargetKind.FocusAdd, Priority = 90, ReasonCode = "dsw2_p5_meteor" });
             }
@@ -3972,7 +3998,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidVoidzoneAkhMorn && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 30.0f))
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneAkhMorn ^ unchecked((uint)a.EntityId), actionId: AidAkhMornFirst));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 3600f, ownerEntityId: a.EntityId, id: OidVoidzoneAkhMorn ^ unchecked((uint)a.EntityId), actionId: AidAkhMornFirst));
             }
 
             // Wroth Flames: 4 SpreadingFlames (spread), 2 EntangledFlames (2x2-man stacks), 2 blank (pair 1-to-1 with Entangled).
@@ -4231,6 +4257,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             public Vector2 Advance;
             public float NextSec;
             public int Remaining;
+            public uint Seq;
         }
 
         private bool _ascalonActive;
@@ -4239,6 +4266,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _ascalonEnd;
         private readonly ExaLine[] _exaLines = new ExaLine[12];
         private int _exaCount;
+        private uint _nextExaSeq;
         private bool _trinityActive;
         private float _trinityEnd;
         private readonly Vector2[] _akhTowers = new Vector2[4];
@@ -4365,7 +4393,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         {
             if (_exaCount < _exaLines.Length)
             {
-                _exaLines[_exaCount++] = new ExaLine { Active = true, NextPos = pos, Advance = adv, NextSec = firstSec, Remaining = 6 };
+                _exaLines[_exaCount++] = new ExaLine { Active = true, NextPos = pos, Advance = adv, NextSec = firstSec, Remaining = 6, Seq = ++_nextExaSeq };
             }
         }
 
@@ -4472,11 +4500,12 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 ref readonly var l = ref _exaLines[i];
                 if (!l.Active) continue;
-                sink.SubmitHazard(HazardSpec.Circle(l.NextPos, 6f, now, l.NextSec, id: AidExaflaresEdgeFirst + (uint)i, actionId: AidExaflaresEdgeFirst));
+                var step = (uint)Math.Max(0, 6 - l.Remaining);
+                sink.SubmitHazard(HazardSpec.Circle(l.NextPos, 6f, now, l.NextSec, id: HazardSpec.InstanceId(AidExaflaresEdgeFirst, ((ulong)l.Seq << 4) | step), actionId: AidExaflaresEdgeFirst));
                 if (l.Remaining > 1)
-                    sink.SubmitFutureHazard(HazardSpec.Circle(l.NextPos + l.Advance, 6f, l.NextSec, l.NextSec + 1.9f, id: AidExaflaresEdgeRest + (uint)i, actionId: AidExaflaresEdgeRest));
+                    sink.SubmitFutureHazard(HazardSpec.Circle(l.NextPos + l.Advance, 6f, l.NextSec, l.NextSec + 1.9f, id: HazardSpec.InstanceId(AidExaflaresEdgeFirst, ((ulong)l.Seq << 4) | (step + 1u)), actionId: AidExaflaresEdgeRest));
                 if (l.Remaining > 2)
-                    sink.SubmitFutureHazard(HazardSpec.Circle(l.NextPos + l.Advance * 2f, 6f, l.NextSec + 1.9f, l.NextSec + 3.8f, id: AidExaflaresEdgeRest + 16u + (uint)i, actionId: AidExaflaresEdgeRest));
+                    sink.SubmitFutureHazard(HazardSpec.Circle(l.NextPos + l.Advance * 2f, 6f, l.NextSec + 1.9f, l.NextSec + 3.8f, id: HazardSpec.InstanceId(AidExaflaresEdgeFirst, ((ulong)l.Seq << 4) | (step + 2u)), actionId: AidExaflaresEdgeRest));
             }
 
             if (_gigaCount > 0)

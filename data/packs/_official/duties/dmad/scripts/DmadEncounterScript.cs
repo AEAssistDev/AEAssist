@@ -817,6 +817,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct CastAoe
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 Origin;
@@ -828,6 +829,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly CastAoe[] _aoes = new CastAoe[16];
         private int _aoeCount;
+        private uint _nextAoeSeq;
 
         // Pulse Wave (Tether 45)
         private bool _pulseActive;
@@ -870,6 +872,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         {
             Array.Clear(_aoes, 0, _aoeCount);
             _aoeCount = 0;
+            _nextAoeSeq = 0u;
             _pulseActive = false;
             Array.Clear(_pulseSources, 0, _pulseSources.Length);
             Array.Clear(_pulseTargets, 0, _pulseTargets.Length);
@@ -1160,7 +1163,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
-                var id = a.ActionId * 16u + (uint)i;
+                var id = HazardSpec.InstanceId(a.ActionId, a.Seq);
                 if (a.IsRect)
                 {
                     sink.SubmitHazard(HazardSpec.Rect(a.Origin, a.Facing, 40f, 5f, a.StartSec, a.EndSec, backLengthYalms: 40f, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
@@ -1239,7 +1242,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     var facing = MechanicsMath.FacingBetween(_wcOrigin, m.PosXZ);
                     sink.SubmitHazard(HazardSpec.Rect(
                         _wcOrigin, facing, 100f, 3f, _wcStartSec, _wcEndSec,
-                        certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: m.EntityId, id: AidWaveCannon ^ unchecked((uint)(i + 1)), dangerWeight: 2.5f, actionId: AidWaveCannon));
+                        certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: m.EntityId, id: HazardSpec.InstanceId(AidWaveCannon, m.EntityId), dangerWeight: 2.5f, actionId: AidWaveCannon));
                 }
             }
 
@@ -1294,6 +1297,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 return;
             _aoes[_aoeCount++] = new CastAoe
             {
+                Seq = ++_nextAoeSeq,
                 CasterId = casterId,
                 ActionId = aid,
                 Origin = origin,
@@ -1510,12 +1514,14 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private struct PuddleEntry
         {
+            public uint Seq;
             public ulong EntityId;
             public Vector2 PosXZ;
         }
 
         private struct WaveEntry
         {
+            public uint Seq;
             public float FacingRad;
             public float StartSec;
             public float EndSec;
@@ -1523,6 +1529,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly PuddleEntry[] _puddles = new PuddleEntry[12];
         private int _puddleCount;
+        private uint _nextPuddleSeq;
         private bool _puddlesInverted;
         private float _invertAtSec;
         private PartyBitMask _dtPlayers;
@@ -1537,6 +1544,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly WaveEntry[] _waves = new WaveEntry[4];
         private int _waveCount;
+        private uint _nextWaveSeq;
 
         public DmadP1GravitasComponent(EncounterModule module) : base(module) { }
 
@@ -1544,6 +1552,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         {
             Array.Clear(_puddles, 0, _puddleCount);
             _puddleCount = 0;
+            _nextPuddleSeq = 0u;
             _puddlesInverted = false;
             _invertAtSec = 0f;
             _dtPlayers = PartyBitMask.Empty;
@@ -1551,6 +1560,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             _spreadCount = 0;
             _showSpreads = false;
             _waveCount = 0;
+            _nextWaveSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1575,7 +1585,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         {
             if (actor.DataId == OidGravitasPuddles && _puddleCount < _puddles.Length)
             {
-                _puddles[_puddleCount++] = new PuddleEntry { EntityId = actor.EntityId, PosXZ = actor.PosXZ };
+                _puddles[_puddleCount++] = new PuddleEntry { Seq = ++_nextPuddleSeq, EntityId = actor.EntityId, PosXZ = actor.PosXZ };
             }
         }
 
@@ -1611,6 +1621,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     // Yellow orb -> left half-arena (+90 deg); purple orb -> right half-arena (-90 deg).
                     _waves[_waveCount++] = new WaveEntry
                     {
+                        Seq = ++_nextWaveSeq,
                         FacingRad = actor.DataId == OidYellowOrb ? MathF.PI * 0.5f : -MathF.PI * 0.5f,
                         StartSec = nowSec,
                         EndSec = nowSec + 6.0f
@@ -1716,7 +1727,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 ref readonly var p = ref _puddles[i];
                 if (!_puddlesInverted)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(p.PosXZ, 5f, now, now + 5f, id: OidGravitasPuddles ^ unchecked((uint)(i + 1)), dangerWeight: 2.5f, actionId: AidGravitas));
+                    sink.SubmitHazard(HazardSpec.Circle(p.PosXZ, 5f, now, now + 5f, id: HazardSpec.InstanceId(AidGravitas, p.Seq), dangerWeight: 2.5f, actionId: AidGravitas));
                 }
                 else
                 {
@@ -1770,7 +1781,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _waveCount; i++)
             {
                 ref readonly var w = ref _waves[i];
-                sink.SubmitHazard(HazardSpec.Rect(ArenaCenterXZ, w.FacingRad, 40f, 20f, w.StartSec, w.EndSec, id: AidGravitationalWave ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidGravitationalWave));
+                sink.SubmitHazard(HazardSpec.Rect(ArenaCenterXZ, w.FacingRad, 40f, 20f, w.StartSec, w.EndSec, id: HazardSpec.InstanceId(AidGravitationalWave, w.Seq), dangerWeight: 3f, actionId: AidGravitationalWave));
             }
 
             var stackSlots = default(SlotCandidateBuffer8);
@@ -2401,6 +2412,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct RectAoe
         {
+            public uint Seq;
             public uint ActionId;
             public Vector2 Origin;
             public float Facing;
@@ -2410,6 +2422,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly RectAoe[] _wings = new RectAoe[4];
         private int _wingCount;
+        private uint _nextWingSeq;
         private bool _wingsTbActive;
         private ulong _wingsTbCasterId;
         private float _wingsTbStartSec;
@@ -2420,7 +2433,9 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         private float _embraceEndSec;
 
         private readonly Vector2[] _trineCenters = new Vector2[36];
+        private readonly uint[] _trineSeqs = new uint[36];
         private int _trineCount;
+        private uint _nextTrineSeq;
         private int _trineCasts;
         private float _trineStartSec;
 
@@ -2429,9 +2444,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _wingCount = 0;
+            _nextWingSeq = 0u;
             _wingsTbActive = false;
             _embraceActive = false;
             _trineCount = 0;
+            _nextTrineSeq = 0u;
             _trineCasts = 0;
             _trineStartSec = 0f;
         }
@@ -2459,8 +2476,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             var pos = actor.PosXZ;
             if (_trineCount == 0)
                 _trineStartSec = nowSec;
+            _trineSeqs[_trineCount] = ++_nextTrineSeq;
             _trineCenters[_trineCount++] = pos + new Vector2(dir * radius, 0f);
+            _trineSeqs[_trineCount] = ++_nextTrineSeq;
             _trineCenters[_trineCount++] = pos + new Vector2(dir * -halfRadius, 5f);
+            _trineSeqs[_trineCount] = ++_nextTrineSeq;
             _trineCenters[_trineCount++] = pos + new Vector2(dir * -halfRadius, -5f);
         }
 
@@ -2472,7 +2492,10 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 if (_trineCount >= 3)
                 {
                     for (var i = 3; i < _trineCount; i++)
+                    {
                         _trineCenters[i - 3] = _trineCenters[i];
+                        _trineSeqs[i - 3] = _trineSeqs[i];
+                    }
                     _trineCount -= 3;
                 }
                 _trineCasts += 3;
@@ -2500,6 +2523,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 {
                     _wings[_wingCount++] = new RectAoe
                     {
+                        Seq = ++_nextWingSeq,
                         ActionId = cast.ActionId,
                         Origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                         Facing = cast.RotationRad,
@@ -2558,7 +2582,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _wingCount; i++)
             {
                 ref readonly var w = ref _wings[i];
-                sink.SubmitHazard(HazardSpec.Rect(w.Origin, w.Facing, 80f, 20f, w.StartSec, w.EndSec, id: w.ActionId * 16u + (uint)i, dangerWeight: 3f, actionId: w.ActionId));
+                sink.SubmitHazard(HazardSpec.Rect(w.Origin, w.Facing, 80f, 20f, w.StartSec, w.EndSec, id: HazardSpec.InstanceId(w.ActionId, w.Seq), dangerWeight: 3f, actionId: w.ActionId));
             }
 
             if (_wingsTbActive && world.TryFindActor(_wingsTbCasterId, out var boss))
@@ -2641,12 +2665,12 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 var endNow = MathF.Max(now + 2.5f, _trineStartSec + 4f);
                 for (var i = 0; i < currCount; i++)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(_trineCenters[i], 6f, now, endNow, id: AidTrine ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidTrine));
+                    sink.SubmitHazard(HazardSpec.Circle(_trineCenters[i], 6f, now, endNow, id: HazardSpec.InstanceId(AidTrine, _trineSeqs[i]), dangerWeight: 3f, actionId: AidTrine));
                 }
                 var futureEnd = Math.Min(currCount + nextWave, _trineCount);
                 for (var i = currCount; i < futureEnd; i++)
                 {
-                    sink.SubmitFutureHazard(HazardSpec.Circle(_trineCenters[i], 6f, endNow, endNow + 2.5f, id: AidTrine ^ unchecked((uint)(i + 1)), dangerWeight: 2f, actionId: AidTrine));
+                    sink.SubmitFutureHazard(HazardSpec.Circle(_trineCenters[i], 6f, endNow, endNow + 2.5f, id: HazardSpec.InstanceId(AidTrine, _trineSeqs[i]), dangerWeight: 2f, actionId: AidTrine));
                 }
             }
         }
@@ -2990,6 +3014,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct ConeStep
         {
+            public uint Seq;
             public Vector2 Origin;
             public float Facing;
             public float StartSec;
@@ -2998,6 +3023,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly ConeStep[] _implosions = new ConeStep[8];
         private int _implosionCount;
+        private uint _nextImplosionSeq;
 
         private ulong _fireCrystalId;
         private ulong _waterCrystalId;
@@ -3020,6 +3046,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _implosionCount = 0;
+            _nextImplosionSeq = 0u;
             _fireCrystalId = 0UL;
             _waterCrystalId = 0UL;
             _windCrystalId = 0UL;
@@ -3124,17 +3151,17 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             if (cast.ActionId == AidLongitudinalImplosion && _implosionCount + 4 <= _implosions.Length)
             {
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad, StartSec = nowSec, EndSec = endSec };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = nowSec, EndSec = endSec };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad + MathF.PI * 0.5f, StartSec = endSec, EndSec = endSec + 2.5f };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad - MathF.PI * 0.5f, StartSec = endSec, EndSec = endSec + 2.5f };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad, StartSec = nowSec, EndSec = endSec };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = nowSec, EndSec = endSec };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad + MathF.PI * 0.5f, StartSec = endSec, EndSec = endSec + 2.5f };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad - MathF.PI * 0.5f, StartSec = endSec, EndSec = endSec + 2.5f };
             }
             else if (cast.ActionId == AidLatitudinalImplosion && _implosionCount + 4 <= _implosions.Length)
             {
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad + MathF.PI * 0.5f, StartSec = nowSec, EndSec = endSec };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad - MathF.PI * 0.5f, StartSec = nowSec, EndSec = endSec };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad, StartSec = endSec, EndSec = endSec + 2.5f };
-                _implosions[_implosionCount++] = new ConeStep { Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = endSec, EndSec = endSec + 2.5f };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad + MathF.PI * 0.5f, StartSec = nowSec, EndSec = endSec };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad - MathF.PI * 0.5f, StartSec = nowSec, EndSec = endSec };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad, StartSec = endSec, EndSec = endSec + 2.5f };
+                _implosions[_implosionCount++] = new ConeStep { Seq = ++_nextImplosionSeq, Origin = origin, Facing = cast.RotationRad + MathF.PI, StartSec = endSec, EndSec = endSec + 2.5f };
             }
             else if (cast.ActionId == AidUmbraSmash)
             {
@@ -3177,12 +3204,12 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < currentCount; i++)
             {
                 ref readonly var c = ref _implosions[i];
-                sink.SubmitHazard(HazardSpec.Cone(c.Origin, c.Facing, 40f, 45f * DegToRad, c.StartSec, c.EndSec, id: AidShockwave ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidShockwave));
+                sink.SubmitHazard(HazardSpec.Cone(c.Origin, c.Facing, 40f, 45f * DegToRad, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(AidShockwave, c.Seq), dangerWeight: 3f, actionId: AidShockwave));
             }
             for (var i = currentCount; i < Math.Min(4, _implosionCount); i++)
             {
                 ref readonly var c = ref _implosions[i];
-                sink.SubmitFutureHazard(HazardSpec.Cone(c.Origin, c.Facing, 40f, 45f * DegToRad, c.StartSec, c.EndSec, id: AidShockwave ^ unchecked((uint)(i + 1)), dangerWeight: 2f, actionId: AidShockwave));
+                sink.SubmitFutureHazard(HazardSpec.Cone(c.Origin, c.Facing, 40f, 45f * DegToRad, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(AidShockwave, c.Seq), dangerWeight: 2f, actionId: AidShockwave));
             }
 
             if (_nextElement == 1 && _waterCrystalId != 0UL)
@@ -3506,6 +3533,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct HandAoe
         {
+            public uint Seq;
             public Vector2 Center;
             public float Radius;
             public float StartSec;
@@ -3522,6 +3550,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly HandAoe[] _hands = new HandAoe[8];
         private int _handCount;
+        private uint _nextHandSeq;
         private bool _slapBaitActive;
         private bool _slapRoleStack;
         private float _slapEndSec;
@@ -3539,6 +3568,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _handCount = 0;
+            _nextHandSeq = 0u;
             _slapBaitActive = false;
             _slapRoleStack = false;
             _bhCount = 0;
@@ -3649,10 +3679,10 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 var side = cast.ActionId == AidSlapHappyRightHand ? OrthoR(fwd) * 10f : OrthoL(fwd) * 10f;
                 var p1 = OrthoR(side);
                 var p2 = OrthoL(side);
-                _hands[_handCount++] = new HandAoe { Center = ArenaCenterXZ + side + p1, Radius = 13f, StartSec = nowSec, EndSec = endSec };
-                _hands[_handCount++] = new HandAoe { Center = ArenaCenterXZ + side, Radius = 13f, StartSec = nowSec, EndSec = endSec };
-                _hands[_handCount++] = new HandAoe { Center = ArenaCenterXZ + side + p2, Radius = 13f, StartSec = nowSec, EndSec = endSec };
-                _hands[_handCount++] = new HandAoe { Center = ArenaCenterXZ, Radius = 6f, StartSec = nowSec, EndSec = endSec + 1.5f };
+                _hands[_handCount++] = new HandAoe { Seq = ++_nextHandSeq, Center = ArenaCenterXZ + side + p1, Radius = 13f, StartSec = nowSec, EndSec = endSec };
+                _hands[_handCount++] = new HandAoe { Seq = ++_nextHandSeq, Center = ArenaCenterXZ + side, Radius = 13f, StartSec = nowSec, EndSec = endSec };
+                _hands[_handCount++] = new HandAoe { Seq = ++_nextHandSeq, Center = ArenaCenterXZ + side + p2, Radius = 13f, StartSec = nowSec, EndSec = endSec };
+                _hands[_handCount++] = new HandAoe { Seq = ++_nextHandSeq, Center = ArenaCenterXZ, Radius = 6f, StartSec = nowSec, EndSec = endSec + 1.5f };
                 _slapBaitActive = true;
                 _slapRoleStack = cast.ActionId == AidSlapHappyLeftHand;
                 _slapEndSec = endSec;
@@ -3733,7 +3763,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _handCount; i++)
             {
                 ref readonly var h = ref _hands[i];
-                sink.SubmitHazard(HazardSpec.Circle(h.Center, h.Radius, h.StartSec, h.EndSec, id: AidSlapHappyBigAOE ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidSlapHappyBigAOE));
+                sink.SubmitHazard(HazardSpec.Circle(h.Center, h.Radius, h.StartSec, h.EndSec, id: HazardSpec.InstanceId(AidSlapHappyBigAOE, h.Seq), dangerWeight: 3f, actionId: AidSlapHappyBigAOE));
             }
             if (_slapBaitActive)
             {
@@ -3768,7 +3798,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 {
                     var f = MechanicsMath.FacingBetween(t.Origin, tgt.PosXZ);
                     var endSec = t.ExpireAtSec > 0f ? MathF.Max(now + 0.05f, t.ExpireAtSec) : now + 3f;
-                    sink.SubmitHazard(HazardSpec.Rect(t.Origin, f, 125f, 3f, now, endSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: t.TargetId, id: AidNothingness ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidNothingness));
+                    sink.SubmitHazard(HazardSpec.Rect(t.Origin, f, 125f, 3f, now, endSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: t.TargetId, id: HazardSpec.InstanceId(AidNothingness, t.BlackHoleId != 0UL ? t.BlackHoleId : t.TargetId), dangerWeight: 3f, actionId: AidNothingness));
                 }
             }
         }
@@ -3781,6 +3811,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct PuddleCast
         {
+            public uint Seq;
             public Vector2 PosXZ;
             public float StartSec;
             public float EndSec;
@@ -3788,6 +3819,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly PuddleCast[] _blizzards = new PuddleCast[16];
         private int _blizzardCount;
+        private uint _nextBlizzardSeq;
         private bool _moveActive;
         private float _moveStartSec;
         private float _moveEndSec;
@@ -3797,7 +3829,9 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         private JobRole _kdRole;
         private float _kdEndSec;
         private readonly Vector2[] _bigBangLocs = new Vector2[4];
+        private readonly uint[] _bigBangSeqs = new uint[4];
         private int _bigBangCount;
+        private uint _nextBigBangSeq;
         private bool _bigBangActive;
         private float _bigBangStartSec;
         private float _bigBangEndSec;
@@ -3813,11 +3847,13 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _blizzardCount = 0;
+            _nextBlizzardSeq = 0u;
             _moveActive = false;
             _kdActive = false;
             _kdTargetId = 0UL;
             _kdRole = JobRole.None;
             _bigBangCount = 0;
+            _nextBigBangSeq = 0u;
             _bigBangActive = false;
             _moleCount = 0;
             _moleCasts = 0;
@@ -3857,6 +3893,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     {
                         _blizzards[_blizzardCount++] = new PuddleCast
                         {
+                            Seq = ++_nextBlizzardSeq,
                             PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                             StartSec = nowSec,
                             EndSec = endSec
@@ -3901,13 +3938,19 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 case AidKnockDown:
                     _kdActive = false;
                     if (_bigBangCount < _bigBangLocs.Length)
+                    {
+                        _bigBangSeqs[_bigBangCount] = ++_nextBigBangSeq;
                         _bigBangLocs[_bigBangCount++] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    }
                     break;
                 case AidBigBang:
                     if (_bigBangCount > 0)
                     {
                         for (var i = 1; i < _bigBangCount; i++)
+                        {
                             _bigBangLocs[i - 1] = _bigBangLocs[i];
+                            _bigBangSeqs[i - 1] = _bigBangSeqs[i];
+                        }
                         _bigBangCount--;
                     }
                     if (_bigBangCount == 0)
@@ -3975,7 +4018,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _blizzardCount; i++)
             {
                 ref readonly var b = ref _blizzards[i];
-                sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, 6f, b.StartSec, b.EndSec, id: AidBlizzardIIIBaitCast ^ unchecked((uint)(i + 1)), dangerWeight: 2.5f, actionId: AidBlizzardIIIBaitCast));
+                sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, 6f, b.StartSec, b.EndSec, id: HazardSpec.InstanceId(AidBlizzardIIIBaitCast, b.Seq), dangerWeight: 2.5f, actionId: AidBlizzardIIIBaitCast));
             }
 
             if (_moveActive)
@@ -4012,7 +4055,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             if (_bigBangActive)
             {
                 for (var i = 0; i < _bigBangCount; i++)
-                    sink.SubmitHazard(HazardSpec.Circle(_bigBangLocs[i], 6f, _bigBangStartSec, _bigBangEndSec, id: AidBigBang ^ unchecked((uint)(i + 1)), dangerWeight: 3f, actionId: AidBigBang));
+                    sink.SubmitHazard(HazardSpec.Circle(_bigBangLocs[i], 6f, _bigBangStartSec, _bigBangEndSec, id: HazardSpec.InstanceId(AidBigBang, _bigBangSeqs[i]), dangerWeight: 3f, actionId: AidBigBang));
             }
 
             if (_moleCount > 0)
@@ -4403,6 +4446,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct ElementAoe
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 PosXZ;
@@ -4413,6 +4457,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly ElementAoe[] _aoes = new ElementAoe[16];
         private int _aoeCount;
+        private uint _nextAoeSeq;
 
         private readonly float[] _shriekEnd = new float[8];
         private readonly bool[] _shriekInverted = new bool[8];
@@ -4424,6 +4469,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _aoeCount = 0;
+            _nextAoeSeq = 0u;
             Array.Clear(_shriekEnd, 0, 8);
             Array.Clear(_shriekInverted, 0, 8);
             _gcTruthKnown = false;
@@ -4538,7 +4584,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
-                var id = a.ActionId * 16u + (uint)i;
+                var id = HazardSpec.InstanceId(a.ActionId, a.Seq);
                 if (a.IsDonut)
                     sink.SubmitHazard(HazardSpec.Donut(a.PosXZ, 6f, 40f, a.StartSec, a.EndSec, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
                 else
@@ -4567,7 +4613,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         {
             if (_aoeCount >= _aoes.Length)
                 return;
-            _aoes[_aoeCount++] = new ElementAoe { CasterId = casterId, ActionId = aid, PosXZ = pos, StartSec = start, EndSec = end, IsDonut = isDonut };
+            _aoes[_aoeCount++] = new ElementAoe { Seq = ++_nextAoeSeq, CasterId = casterId, ActionId = aid, PosXZ = pos, StartSec = start, EndSec = end, IsDonut = isDonut };
         }
     }
 
@@ -4598,6 +4644,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private struct GroundCircle
         {
+            public uint Seq;
             public ulong CasterId;
             public Vector2 PosXZ;
             public float StartSec;
@@ -4653,6 +4700,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly GroundCircle[] _forsakenCircles = new GroundCircle[16];
         private int _forsakenCount;
+        private uint _nextForsakenSeq;
         private bool _forsakenStackActive;
         private ulong _forsakenStackTarget;
         private float _forsakenStackEnd;
@@ -4683,6 +4731,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             _exaSeq = 1u;
             _entropyActive = false;
             _forsakenCount = 0;
+            _nextForsakenSeq = 0u;
             _forsakenStackActive = false;
             _fellForcesActive = false;
             _fellForcesCasts = 0;
@@ -4883,6 +4932,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     {
                         _forsakenCircles[_forsakenCount++] = new GroundCircle
                         {
+                            Seq = ++_nextForsakenSeq,
                             CasterId = caster.EntityId,
                             PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                             StartSec = nowSec,
@@ -5233,7 +5283,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 {
                     var fp = l.NextPos + l.Dir * (7.071f * s);
                     var ft = l.NextHitSec + 0.5f * s;
-                    sink.SubmitFutureHazard(HazardSpec.Circle(fp, 6f, ft - 0.35f, ft + 0.15f, id: l.WaveId + (uint)s, dangerWeight: 2.5f, isTrailingWave: true, actionId: AidStrayApocalypseExaFlare));
+                    sink.SubmitFutureHazard(HazardSpec.Circle(fp, 6f, ft - 0.35f, ft + 0.15f, id: HazardSpec.InstanceId(AidStrayApocalypseExaFlare, ((ulong)l.WaveId << 4) | (uint)s), dangerWeight: 2.5f, isTrailingWave: true, actionId: AidStrayApocalypseExaFlare));
                 }
             }
 
@@ -5253,7 +5303,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _forsakenCount; i++)
             {
                 ref readonly var c = ref _forsakenCircles[i];
-                sink.SubmitHazard(HazardSpec.Circle(c.PosXZ, 8f, c.StartSec, c.EndSec, id: c.ActionId * 16u + (uint)i, dangerWeight: 5.0f, actionId: c.ActionId));
+                sink.SubmitHazard(HazardSpec.Circle(c.PosXZ, 8f, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 5.0f, actionId: c.ActionId));
             }
             if (_forsakenStackActive && world.TryFindActor(_forsakenStackTarget, out var fStack) && !fStack.IsDead && fStack.EntityId != world.Player.EntityId)
             {
