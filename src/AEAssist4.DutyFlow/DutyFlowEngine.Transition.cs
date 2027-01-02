@@ -536,21 +536,40 @@ public sealed partial class DutyFlowEngine
     private Vector3 ComputeWalkThroughNudgeTarget(DutyFlowNode node, Vector3 playerPos, float elapsed)
     {
         var anchor = node.Position.ToVector3();
-        var maxNudgeRadius = WalkThroughTransitionNudgeOffsetYalms + 0.5f;
-        if (HorizontalDistanceSquared(playerPos, anchor) > maxNudgeRadius * maxNudgeRadius)
-            return anchor;
-
-        var phase = (int)MathF.Floor((elapsed - WalkThroughTransitionNudgeDelaySec) / WalkThroughTransitionNudgeFlipIntervalSec);
         var approachOrigin = node.Waypoints.Count > 0
             ? node.Waypoints[^1].ToVector3()
-            : (_node.HasNodeEntryPos ? _node.NodeEntryPos : anchor);
+            : (_node.HasDirectMoveApproachOrigin
+                ? _node.DirectMoveApproachOriginPos
+                : (_node.HasNodeEntryPos ? _node.NodeEntryPos : (_node.TransitionStartPos != Vector3.Zero ? _node.TransitionStartPos : anchor)));
         var forward = new Vector2(anchor.X - approachOrigin.X, anchor.Z - approachOrigin.Z);
+        if (forward.LengthSquared() < 1e-4f && node.ExpectedDestination is { } dest)
+            forward = new Vector2(dest.X - anchor.X, dest.Z - anchor.Z);
         if (forward.LengthSquared() < 1e-4f)
             forward = new Vector2(0f, 1f);
         else
             forward = Vector2.Normalize(forward);
 
         var right = new Vector2(-forward.Y, forward.X);
+        var isExplicitDirectWalk = IsExplicitDirectWalk(node) && node.DirectMoveDurationSec > 0f;
+        if (isExplicitDirectWalk)
+        {
+            // 显式直走跳落转场在门打开后可能顺势迈过锚点超过 1.7y，但尚未落至 ExpectedDestination；
+            // 若继续位于前向通道内则保持远端前推目标，绝不拉回 anchor 造成卡门。
+            var relXZ = new Vector2(playerPos.X - anchor.X, playerPos.Z - anchor.Z);
+            var forwardProgress = Vector2.Dot(relXZ, forward);
+            var lateralOffset = MathF.Abs(Vector2.Dot(relXZ, right));
+            if (forwardProgress > 0.5f && lateralOffset <= 4.0f)
+                return new Vector3(anchor.X + (forward.X * 10f), anchor.Y, anchor.Z + (forward.Y * 10f));
+        }
+
+        var maxNudgeRadius = WalkThroughTransitionNudgeOffsetYalms + 0.5f;
+        if (HorizontalDistanceSquared(playerPos, anchor) > maxNudgeRadius * maxNudgeRadius)
+            return anchor;
+
+        var phase = (int)MathF.Floor((elapsed - WalkThroughTransitionNudgeDelaySec) / WalkThroughTransitionNudgeFlipIntervalSec);
+        if (isExplicitDirectWalk && (phase % 6) == 0)
+            return new Vector3(anchor.X + (forward.X * 10f), anchor.Y, anchor.Z + (forward.Y * 10f));
+
         // 经由中心零偏移中转，避免直接由 +right 跳到 -right（2.4y > 看门狗目标切换阈值 2.0y）引起无效重置。
         var offset = (phase % 6) switch
         {
