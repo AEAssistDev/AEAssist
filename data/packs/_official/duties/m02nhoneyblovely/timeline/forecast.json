@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "m02nhoneyblovely",
   "encounterId": "ecs-m02nhoneyblovely",
-  "encounterHash": "34ab245da4480b3f",
-  "liveCasts": {"contentHash":"34ab245da4480b3f66d78da3a671b22a7ebcc984a51e4b7625736fcd19c20493","cast":[],"area":[37224,37231,37232,37240,37242,37244,39738,39740,39821],"damage":[37220,37223,37234,37243,39550],"knockback":[]},
+  "encounterHash": "baee48f52409f0c7",
+  "liveCasts": {"contentHash":"baee48f52409f0c7eba016fc4892b37a140d304201f63bc8b6bd55b74d41a777","cast":[],"area":[37224,37231,37232,37240,37242,37244,39738,39740,39821],"damage":[37220,37223,37234,37243],"knockback":[]},
   "coverage": [],
   "windows": []
 }
