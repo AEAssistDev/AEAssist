@@ -95,7 +95,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
         var locoFlags = _auras?.ReadLocomotionFlags() ?? PlayerLocomotionFlags.None;
         var isBetweenAreas = encounter.IsBetweenAreas == true
             || (locoFlags & PlayerLocomotionFlags.IsBetweenAreas) != 0
-            || (_condition is not null && (_condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51]));
+            || (_condition is not null && NativeReadinessGuard.IsBetweenAreas(_condition));
         var isDead = frame.Player.IsDead == true;
         var isActionReplacingTransformed = HasActionReplacingTransformation(in frame);
         var isControlSuspended = isBetweenAreas
@@ -152,8 +152,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
         return condition[ConditionFlag.Unconscious]
             || condition[ConditionFlag.BeingMoved]
             || condition[ConditionFlag.Jumping61]
-            || condition[ConditionFlag.BetweenAreas]
-            || condition[ConditionFlag.BetweenAreas51]
+            || NativeReadinessGuard.IsBetweenAreas(condition)
             || condition[ConditionFlag.UsingChocoboTaxi]
             || condition[ConditionFlag.RidingPillion]
             || condition[ConditionFlag.MountImmobile]
@@ -388,6 +387,35 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
                 CurrentTargetObjectId = entity.CurrentTargetObjectId ?? 0UL
             };
         }
+    }
+
+    /// <summary>冷启尚无缓存帧时，判定直扫对象表得到的 BattleNpc 是否应纳入周围实体（与 <see cref="CopyEnemies"/> 过滤口径一致，排除背景互殴演出 NPC）。</summary>
+    internal static bool ShouldIncludeColdStartBattleNpc(
+        bool isOwnedByParty,
+        bool isHostileFlag,
+        bool inCombat,
+        bool isDead,
+        bool isTargetable,
+        bool isTargetingParty,
+        bool matchesTrackedBoss,
+        out bool effectiveHostile)
+    {
+        if (isOwnedByParty)
+        {
+            effectiveHostile = false;
+            return false;
+        }
+
+        var include = isHostileFlag || isDead || matchesTrackedBoss || (inCombat && isTargetingParty);
+        if (!include)
+        {
+            effectiveHostile = false;
+            return false;
+        }
+
+        effectiveHostile = (isHostileFlag && isTargetable)
+            || (!isDead && (matchesTrackedBoss || (inCombat && isTargetingParty)));
+        return true;
     }
 
     private static bool IsPartyOrPlayerObjectId(in CombatFrame frame, ulong objectId)

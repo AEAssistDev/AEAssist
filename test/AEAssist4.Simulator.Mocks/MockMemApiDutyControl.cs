@@ -13,22 +13,23 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
     public int AutoCutsceneSkipUnloadFailures { get; set; }
     public int AutoCutsceneSkipReleaseAttempts { get; private set; }
 
-    public void SetAutoCutsceneSkipModuleLease(bool active)
+    public bool SetAutoCutsceneSkipModuleLease(bool active)
     {
         if (active)
         {
             AutoCutsceneSkipModuleLease = true;
-            return;
+            return true;
         }
 
         AutoCutsceneSkipReleaseAttempts++;
         if (AutoCutsceneSkipUnloadFailures > 0)
         {
             AutoCutsceneSkipUnloadFailures--;
-            return;
+            return false;
         }
 
         AutoCutsceneSkipModuleLease = false;
+        return true;
     }
 
     /// <summary>模拟游戏表中已确认的练级迷宫编号。</summary>

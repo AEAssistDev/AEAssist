@@ -38,8 +38,9 @@ internal sealed unsafe partial class MemApiDutyLoop(
     private bool _busyObserved;
     public bool CancelOnPause => _stage != Stage.Idle;
     private DutyLoopSnapshot _initial;
-    private bool UnsafeState => conditions.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty,
-        ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95, ConditionFlag.LoggingOut, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
+    private bool UnsafeState => NativeReadinessGuard.IsBetweenAreas(conditions)
+        || conditions.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty,
+            ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95, ConditionFlag.LoggingOut);
 
     public bool TryRead(out DutyLoopSnapshot snapshot) => TryReadInventory(0, out snapshot, out _, out _);
 

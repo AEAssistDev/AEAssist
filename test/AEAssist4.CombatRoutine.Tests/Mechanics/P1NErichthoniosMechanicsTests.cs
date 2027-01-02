@@ -256,7 +256,7 @@ public sealed class P1NErichthoniosMechanicsTests
 
             // Cold player sees 2 Cold tiles + 1 center cross seam = 3 hazards; Hot SW/SE are safe!
             Assert.Equal(3, sink.Hazards.Length);
-            var metas = sink.HazardMeta.ToArray();
+            var metas = sink.Hazards.ToArray();
             Assert.Equal(2, metas.Count(m => m.ActionId == AidColdSpell));
             Assert.Equal(1, metas.Count(m => m.ActionId == AidPainfulFlux));
 
@@ -271,7 +271,7 @@ public sealed class P1NErichthoniosMechanicsTests
             // Flip player debuff to Hot -> now Hot SW/SE are dangerous and Cold NW/NE are safe!
             var hotStatus = new StatusSnapshot[] { new(DpsId, SidHotSpell, BossEntityId, 12_000L, 1) };
             Step(module, tracker, sink, 10_500L, ref frameIdx, DpsId, JobId.Samurai, JobRole.MeleeDps, new Vector2(100f, 105f), helpers, party, hotStatus, Array.Empty<CombatEvent>());
-            var metasHot = sink.HazardMeta.ToArray();
+            var metasHot = sink.Hazards.ToArray();
             Assert.Equal(2, metasHot.Count(m => m.ActionId == AidHotSpell));
             var hazardsHot = sink.Hazards.ToArray();
             Assert.Contains(hazardsHot, h => h.SignedDistance(new Vector2(sw.X, sw.Z)) < 0f);
@@ -317,7 +317,7 @@ public sealed class P1NErichthoniosMechanicsTests
             ]);
             Assert.Equal(1, sink.Hazards.Length);
             Assert.Equal(HazardKind.Cone, sink.Hazards[0].Kind);
-            Assert.Equal(AidGaolersFlailA, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidGaolersFlailA, sink.Hazards[0].ActionId);
 
             Step(module, tracker, sink, 18_500L, ref frameIdx, DpsId, JobId.Samurai, JobRole.MeleeDps, new Vector2(100f, 108f), new EntitySnapshot[] { boss, helper }, party, Array.Empty<StatusSnapshot>(), Array.Empty<CombatEvent>());
             Assert.Equal(1, sink.Hazards.Length);
@@ -368,7 +368,7 @@ public sealed class P1NErichthoniosMechanicsTests
             ]);
             Assert.Equal(1, sink.Hazards.Length);
             Assert.Equal(HazardKind.Rect, sink.Hazards[0].Kind);
-            Assert.Equal(AidPitilessFlail, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidPitilessFlail, sink.Hazards[0].ActionId);
             Step(module, tracker, sink, 55_300L, ref frameIdx, TankId, JobId.Paladin, JobRole.Tank, new Vector2(100f, 92f), new EntitySnapshot[] { boss }, party, Array.Empty<StatusSnapshot>(),
             [
                 new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidPitilessFlail, 55_250L, 3, 11UL, TargetObjectId: DpsId)

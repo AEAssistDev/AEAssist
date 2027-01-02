@@ -317,7 +317,7 @@ public sealed class E02VoidwalkerMechanicsTests
             Assert.True(sink.Hazards.Length >= 1);
             Assert.Equal(HazardKind.Circle, sink.Hazards[0].Kind);
             Assert.Equal(8f, sink.Hazards[0].Param1, 2);
-            Assert.Equal(AidDarkFireResolve, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidDarkFireResolve, sink.Hazards[0].ActionId);
             Assert.True(sink.Hazards[0].EndSec - nowSpread <= 0.5f);
 
             // Resolve 15939 clears spread immediately.
@@ -516,7 +516,7 @@ public sealed class E02VoidwalkerMechanicsTests
             Assert.Equal(1, sink.Hazards.Length);
             Assert.Equal(HazardKind.Circle, sink.Hazards[0].Kind);
             Assert.Equal(8f, sink.Hazards[0].Param1, 2);
-            Assert.Equal(AidDarkFireResolve, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidDarkFireResolve, sink.Hazards[0].ActionId);
             Assert.True(sink.Hazards[0].EndSec - nowSpread <= 0.5f);
 
             // ResetRun clears all lingering state.

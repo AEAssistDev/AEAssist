@@ -624,9 +624,9 @@ public sealed class Ex73EncounterScriptRegressionTests
             var hasRect2With45185 = false;
             for (var i = 0; i < sink.Hazards.Length; i++)
             {
-                if (sink.HazardMeta[i].ActionId == 44555u && sink.Hazards[i].EndSec > world.NowSec + 0.01f)
+                if (sink.Hazards[i].ActionId == 44555u && sink.Hazards[i].EndSec > world.NowSec + 0.01f)
                     hasDread = true;
-                if (sink.HazardMeta[i].ActionId == 45185u && sink.Hazards[i].EndSec > world.NowSec + 0.01f)
+                if (sink.Hazards[i].ActionId == 45185u && sink.Hazards[i].EndSec > world.NowSec + 0.01f)
                     hasRect2With45185 = true;
             }
             Assert.True(hasDread, "ExistentialDread (44555) must remain active past cast.EndSec+0.3s.");

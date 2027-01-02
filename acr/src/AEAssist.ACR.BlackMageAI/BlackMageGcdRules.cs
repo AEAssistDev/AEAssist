@@ -835,7 +835,7 @@ internal static class BlackMageGcdRules
             var window = ctx.Frame.ExecutionWindow;
             if (transpose.Outcome == ResolverOutcome.Execute
                 && (window.CanSubmitOgcd
-                    || (transpose.Intent.AllowIdleOgcd && (window.CanSubmitIdleOgcd || window.GcdRemainingMs is > 0))))
+                    || (transpose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle && (window.CanSubmitIdleOgcd || window.GcdRemainingMs is > 0))))
                 return ResolverResult.NoDecision;
 
             if (ctx.Thunderhead && !ctx.DotBlacklisted && !ctx.SkipDotForDyingTrash

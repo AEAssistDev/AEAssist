@@ -1038,7 +1038,7 @@ public sealed class BlackMageCombatRunTests
         var transpose = frozen.ResolverHandlers["Pull:blackmage-pull"](afFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
         Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
-        Assert.True(transpose.Intent.AllowIdleOgcd);
+        Assert.True(transpose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         var partialIceGauge = new BlackMageGauge(0, 1, 0, 0, 0, 15_000, false, true, false, true);
         var partialIceFrame = BuildResolverFrame(frozen.ActionCatalog, partialIceGauge, mp: 5_000, inCombat: false,
@@ -1193,7 +1193,7 @@ public sealed class BlackMageCombatRunTests
         var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
         Assert.Equal("transpose", ogcdDecision.Intent.ActionKey.Value);
-        Assert.True(ogcdDecision.Intent.AllowIdleOgcd);
+        Assert.True(ogcdDecision.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         var idleFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 10_000, inCombat: true,
             canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, entities: pack);
@@ -1201,7 +1201,7 @@ public sealed class BlackMageCombatRunTests
         var idleDecision = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](idleFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, idleDecision.Outcome);
         Assert.Equal("transpose", idleDecision.Intent.ActionKey.Value);
-        Assert.True(idleDecision.Intent.AllowIdleOgcd);
+        Assert.True(idleDecision.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         var afGauge = new BlackMageGauge(0, 0, 3, 3, 0, 15_000, false, false, true, true);
         var afFrame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 10_000, inCombat: true,
@@ -1241,7 +1241,7 @@ public sealed class BlackMageCombatRunTests
         var ogcdTranspose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdAfFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, ogcdTranspose.Outcome);
         Assert.Equal("transpose", ogcdTranspose.Intent.ActionKey.Value);
-        Assert.True(ogcdTranspose.Intent.AllowIdleOgcd);
+        Assert.True(ogcdTranspose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         var tailAfFrame = gcdAfFrame with
         {
@@ -1258,8 +1258,8 @@ public sealed class BlackMageCombatRunTests
         var tailTranspose = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](tailAfFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, tailTranspose.Outcome);
         Assert.Equal("transpose", tailTranspose.Intent.ActionKey.Value);
-        Assert.True(tailTranspose.Intent.AllowIdleOgcd);
-        Assert.True(tailTranspose.Intent.AllowGcdTailOgcd);
+        Assert.True(tailTranspose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
+        Assert.True(tailTranspose.Intent.OgcdWeavePolicy == OgcdWeavePolicy.AllowGcdTail);
 
         // 2. 进入 UI1、MP=0、UH=0 -> 直接打玄冰（freeze），不读高冰冻。
         var ui1EmptyGauge = new BlackMageGauge(0, 1, 0, 0, 0, 20_000, false, true, false, true);
@@ -1306,7 +1306,7 @@ public sealed class BlackMageCombatRunTests
         var exitTranspose = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](ui1ReadyFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, exitTranspose.Outcome);
         Assert.Equal("transpose", exitTranspose.Intent.ActionKey.Value);
-        Assert.True(exitTranspose.Intent.AllowIdleOgcd);
+        Assert.True(exitTranspose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
     }
 
     [Fact]
@@ -1343,7 +1343,7 @@ public sealed class BlackMageCombatRunTests
         var tailRes = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, tailRes.Outcome);
         Assert.Equal("transpose", tailRes.Intent.ActionKey.Value);
-        Assert.True(tailRes.Intent.AllowIdleOgcd);
+        Assert.True(tailRes.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
         // 超过排队窗或存在回包栅栏时，Always 尾段入口不抢发。
         var outsideQueue = frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = 700 } };
@@ -3120,7 +3120,7 @@ public sealed class BlackMageCombatRunTests
         var slot1 = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](slot1Frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, slot1.Outcome);
         Assert.Equal("swiftcast", slot1.Intent.ActionKey.Value);
-        Assert.False(slot1.Intent.AllowIdleOgcd);
+        Assert.Equal(OgcdWeavePolicy.Standard, slot1.Intent.OgcdWeavePolicy);
 
         var slot2Frame = BuildResolverFrame(frozen.ActionCatalog, afZeroMp, mp: 0, inCombat: true,
             nowMs: 40_600, combatElapsedMs: 40_600, statuses: [new(1, 167, 1, 9_400, 1)],
@@ -3129,7 +3129,7 @@ public sealed class BlackMageCombatRunTests
         var slot2 = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](slot2Frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, slot2.Outcome);
         Assert.Equal("transpose", slot2.Intent.ActionKey.Value);
-        Assert.False(slot2.Intent.AllowIdleOgcd);
+        Assert.Equal(OgcdWeavePolicy.Standard, slot2.Intent.OgcdWeavePolicy);
 
         // 2. UI1 持即刻：先打冰三升 UI3，不先打冰四。
         var ui1Frame = BuildResolverFrame(frozen.ActionCatalog,
@@ -3333,7 +3333,7 @@ public sealed class BlackMageCombatRunTests
         var idle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, idle.Outcome);
         Assert.Equal("transpose", idle.Intent.ActionKey.Value);
-        Assert.True(idle.Intent.AllowIdleOgcd);
+        Assert.True(idle.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
     }
 
     [Fact]
@@ -3927,7 +3927,7 @@ public sealed class BlackMageCombatRunTests
         var af3Gauge = new BlackMageGauge(0, 0, 3, 3, 0, 20_000, false, false, true, true);
         var thunderFrame = BuildResolverFrame(frozen.ActionCatalog, af3Gauge, mp: 8_000, inCombat: true,
             level: 90,
-            statuses: [new(1, BlackMageJobFacts.ThunderheadStatus, 1, 0, 1)],
+            statuses: [new(1, BlackMageJobFacts.ThunderheadStatus, 1, 0, 1) { IsPermanent = true }],
             canSubmitGcd: true, canSubmitOgcd: false,
             actionOverride: WithLv90CastTimes);
         frozen.Update?.Invoke(thunderFrame, lifecycleCtx);
@@ -3938,7 +3938,7 @@ public sealed class BlackMageCombatRunTests
         // 2. Lv90 移动中：火苗 RemainingMs == 0 时应使用火苗爆炎 (fire-iii)，绝不回退崩溃 (scathe)。
         var firestarterFrame = BuildResolverFrame(frozen.ActionCatalog, af3Gauge, mp: 8_000, inCombat: true,
             level: 90, moving: true,
-            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1)],
+            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1) { IsPermanent = true }],
             canSubmitGcd: true, canSubmitOgcd: false,
             actionOverride: WithLv90CastTimes);
         frozen.Update?.Invoke(firestarterFrame, lifecycleCtx);
@@ -3954,7 +3954,7 @@ public sealed class BlackMageCombatRunTests
             statuses:
             [
                 new(1, BlackMageJobFacts.LeyLinesStatus, 1, 15_000, 1),
-                new(1, BlackMageJobFacts.CircleOfPowerStatus, 1, 0, 1),
+                new(1, BlackMageJobFacts.CircleOfPowerStatus, 1, 0, 1) { IsPermanent = true },
             ],
             actionOverride: WithLv90CastTimes);
         frozen.Update?.Invoke(circleFrame, factLifecycleCtx);
@@ -4086,6 +4086,9 @@ public sealed class BlackMageCombatRunTests
             {
                 new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("host.manual." + id), id,
                     1, 10, null, 50_100, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
+                {
+                    Origin = ExecutionOrigin.HostManual
+                }
             })
         };
         frozen.Update?.Invoke(frame, lifecycle);
@@ -4120,7 +4123,7 @@ public sealed class BlackMageCombatRunTests
         var af1BothFrame = BuildResolverFrame(frozen.ActionCatalog,
             new BlackMageGauge(0, 0, 1, 3, 0, 15_000, true, false, true, true),
             mp: 10_000, inCombat: true, level: 90, nowMs: 40_000, combatElapsedMs: 40_000,
-            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1)],
+            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1) { IsPermanent = true }],
             canSubmitGcd: true, canSubmitOgcd: false,
             actionOverride: WithCastTimes);
         frozen.Update?.Invoke(af1BothFrame, lifecycleCtx);
@@ -4162,7 +4165,7 @@ public sealed class BlackMageCombatRunTests
         var f3pLandedFrame = BuildResolverFrame(frozen.ActionCatalog,
             new BlackMageGauge(0, 0, 1, 3, 0, 13_800, false, false, true, true),
             mp: 8_400, inCombat: true, level: 90, nowMs: 51_000, combatElapsedMs: 51_000,
-            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1)],
+            statuses: [new(1, BlackMageJobFacts.FirestarterStatus, 1, 0, 1) { IsPermanent = true }],
             canSubmitGcd: true, canSubmitOgcd: false,
             actionOverride: WithCastTimes);
         frozen.Update?.Invoke(f3pLandedFrame, lifecycleCtx);

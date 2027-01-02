@@ -55,7 +55,7 @@ internal static class BlackMageOgcdRules
             var result = Rules[i].Evaluate(in ctx);
             if (result.Outcome == ResolverOutcome.NoDecision)
                 continue;
-            if (result.Outcome == ResolverOutcome.Execute && !result.Intent.AllowIdleOgcd)
+            if (result.Outcome == ResolverOutcome.Execute && result.Intent.OgcdWeavePolicy == OgcdWeavePolicy.Standard)
                 continue;
             matchedRuleId = Rules[i].Id;
             return result;
@@ -274,7 +274,7 @@ internal static class BlackMageOgcdRules
             IntentBuild.Ogcd(
                 AetherialManipulation.Key,
                 target: ActionTarget.ForObjectId(mob.RecommendedTeleportAllyObjectId)).Intent
-            with { AllowIdleOgcd = true });
+            with { OgcdWeavePolicy = OgcdWeavePolicy.AllowIdle });
     }
 
     private static bool IsStationaryInSafeSpot(in BlackMageContext ctx, in CasterMobilityHints mob) =>
@@ -450,7 +450,7 @@ internal static class BlackMageOgcdRules
             matchedRuleId = "blm.ogcd.transpose-aoe";
             return ResolverResult.Execute(
                 IntentBuild.Ogcd(Transpose.Key, target: ActionTarget.Self).Intent
-                with { AllowIdleOgcd = true, AllowGcdTailOgcd = true });
+                with { OgcdWeavePolicy = OgcdWeavePolicy.AllowGcdTail });
         }
 
         matchedRuleId = null;
@@ -1676,5 +1676,5 @@ internal static class BlackMageOgcdRules
     }
 
     private static ResolverResult SelfOgcd(ActionCatalogEntry action, bool allowIdle = false) =>
-        ResolverResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = allowIdle });
+        ResolverResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent with { OgcdWeavePolicy = allowIdle ? OgcdWeavePolicy.AllowIdle : OgcdWeavePolicy.Standard });
 }

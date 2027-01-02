@@ -335,7 +335,7 @@ public sealed class M07NBruteAbombinatorMechanicsTests
             Assert.Equal(HazardKind.Circle, sink.Hazards[0].Kind);
             Assert.Equal(6f, sink.Hazards[0].Param1, 2);
             Assert.True(sink.Hazards[0].StartSec >= sink.Hazards[0].EndSec - 0.5f);
-            Assert.Equal(AidBrutalSmash2, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidBrutalSmash2, sink.Hazards[0].ActionId);
 
             // Clears immediately on ActionEffect 42273 (or 42272).
             Step(module, tracker, sink, 31_000L, ref frameIdx, DpsId, JobId.Samurai, JobRole.MeleeDps, new Vector2(dpsPos.X, dpsPos.Z), [boss], party,
@@ -374,7 +374,7 @@ public sealed class M07NBruteAbombinatorMechanicsTests
 
             Assert.Equal(2, sink.Hazards.Length);
             Assert.Equal(new Vector2(100f, 5f), module.CurrentBounds.CenterXZ);
-            var metas = sink.HazardMeta.ToArray();
+            var metas = sink.Hazards.ToArray();
             Assert.Contains(metas, m => m.ActionId == AidLashingLariat1);
             Assert.Contains(metas, m => m.ActionId == AidBrutishSwingWallDonutSectorLong);
 
@@ -436,7 +436,7 @@ public sealed class M07NBruteAbombinatorMechanicsTests
             {
                 Assert.Equal(HazardKind.Circle, sink.Hazards[i].Kind);
                 Assert.Equal(25f, sink.Hazards[i].Param1, 2);
-                Assert.Equal(AidExplosion, sink.HazardMeta[i].ActionId);
+                Assert.Equal(AidExplosion, sink.Hazards[i].ActionId);
             }
 
             module.ResetRun();
@@ -491,7 +491,7 @@ public sealed class M07NBruteAbombinatorMechanicsTests
             Step(module, tracker, sink, 26_300L, ref frameIdx, DpsId, JobId.Samurai, JobRole.MeleeDps, new Vector2(dpsPos.X, dpsPos.Z), [boss], party, Array.Empty<CombatEvent>());
             Assert.Equal(1, sink.Hazards.Length);
             Assert.Equal(24f, sink.Hazards[0].Param1, 2);
-            Assert.Equal(AidAbominableBlink, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidAbominableBlink, sink.Hazards[0].ActionId);
             Step(module, tracker, sink, 26_400L, ref frameIdx, DpsId, JobId.Samurai, JobRole.MeleeDps, new Vector2(dpsPos.X, dpsPos.Z), [boss], party,
             [
                 new CombatEvent(CombatEventKind.ActionEffect, HelperEntityId, AidAbominableBlink, 26_400L, 3, 4UL, TargetObjectId: MainTankId)

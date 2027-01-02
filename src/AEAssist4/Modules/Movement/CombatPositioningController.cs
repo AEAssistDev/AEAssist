@@ -2,6 +2,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Jobs;
 using AEAssist4.Mechanics;
 
 namespace AEAssist4.Movement;
@@ -60,11 +61,6 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
     internal const float DefaultRangedStopRangeYalms = 17.0f;
     private const float RangedCloseAoeEnterRangeYalms = 11.0f;
     private const float RangedCloseAoeStopRangeYalms = 8.0f;
-    private const float DancerEnterRangeYalms = 14.0f;
-    private const float DancerStopRangeYalms = 11.5f;
-    private const float DancerAoeEnterRangeYalms = 4.2f;
-    private const float DancerAoeStopRangeYalms = 2.8f;
-    private const byte DancerWindmillLevel = 15;
     private const float HealerTankEnterRangeYalms = 20.0f;
     private const float HealerTankStopRangeYalms = 15.0f;
     private const float HazardSafetyMarginYalms = 0.35f;
@@ -670,45 +666,48 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
 
             case JobRole.RangedDps:
             {
-                if (jobId == JobId.Dancer)
+                var guardrails = jobId is { } rangedJob ? JobCatalog.For(rangedJob)?.Guardrails : null;
+                if (guardrails?.EffectiveRangedEngageMaxYalms is { } rangedEngageMax)
                 {
-                    var dancerAoe = !aoeDisabled
-                        && playerLevel is null or >= DancerWindmillLevel
-                        && CountClusterHostiles(liveHostiles, targetPos, PackClusterRadiusYalms) >= 2;
-                    if (dancerAoe)
+                    var rangedEngageStop = guardrails.EffectiveRangedEngageStopYalms ?? MathF.Max(1.0f, rangedEngageMax - 2.5f);
+                    if (guardrails.RangedAoeCloseEnterYalms is { } aoeEnter
+                        && guardrails.RangedAoeCloseStopYalms is { } aoeStop
+                        && !aoeDisabled
+                        && (playerLevel is null || playerLevel >= guardrails.RangedAoeMinLevel)
+                        && CountClusterHostiles(liveHostiles, targetPos, PackClusterRadiusYalms) >= 2)
                     {
                         var anchorPoint = targetPos;
                         var metricDist = targetHitboxDist;
                         if (TryComputeEngagedPackCentroid(liveHostiles, playerId, party, enemyListIds, targetPos, PackClusterRadiusYalms, minPackCount: 2, out var centroid))
                         {
-                            anchorPoint = CorridorNavexRouter.ClampToRadius(centroid, targetPos, combinedHitbox + DancerAoeStopRangeYalms);
+                            anchorPoint = CorridorNavexRouter.ClampToRadius(centroid, targetPos, combinedHitbox + aoeStop);
                             metricDist = MathF.Max(targetHitboxDist, MathF.Max(0f, CorridorNavexRouter.HorizontalDistance(playerPos, anchorPoint) - combinedHitbox));
                         }
 
                         var dest = CorridorNavexRouter.ClampToRadius(
-                            CorridorNavexRouter.ComputeStandPoint(playerPos, anchorPoint, combinedHitbox + MathF.Max(1.0f, DancerAoeStopRangeYalms - 0.8f)),
+                            CorridorNavexRouter.ComputeStandPoint(playerPos, anchorPoint, combinedHitbox + MathF.Max(1.0f, aoeStop - 0.8f)),
                             targetPos,
-                            combinedHitbox + DancerAoeStopRangeYalms);
+                            combinedHitbox + aoeStop);
                         return new RoleEngagementPlan(
-                            metricDist > DancerAoeEnterRangeYalms,
-                            metricDist <= DancerAoeStopRangeYalms,
+                            metricDist > aoeEnter,
+                            metricDist <= aoeStop,
                             dest,
                             anchorPoint,
                             0f,
-                            combinedHitbox + DancerAoeStopRangeYalms,
-                            DancerAoeStopRangeYalms,
+                            combinedHitbox + aoeStop,
+                            aoeStop,
                             false,
                             "ranged_aoe_engage");
                     }
 
                     return new RoleEngagementPlan(
-                        targetHitboxDist > DancerEnterRangeYalms,
-                        targetHitboxDist <= DancerStopRangeYalms,
-                        CorridorNavexRouter.ComputeStandPoint(playerPos, targetPos, combinedHitbox + MathF.Max(2.0f, DancerStopRangeYalms - 1.0f)),
+                        targetHitboxDist > rangedEngageMax,
+                        targetHitboxDist <= rangedEngageStop,
+                        CorridorNavexRouter.ComputeStandPoint(playerPos, targetPos, combinedHitbox + MathF.Max(2.0f, rangedEngageStop - 1.0f)),
                         targetPos,
                         0f,
-                        combinedHitbox + DancerStopRangeYalms,
-                        DancerStopRangeYalms,
+                        combinedHitbox + rangedEngageStop,
+                        rangedEngageStop,
                         false,
                         "ranged_engage");
                 }

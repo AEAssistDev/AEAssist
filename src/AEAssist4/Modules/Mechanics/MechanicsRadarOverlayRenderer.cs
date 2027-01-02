@@ -65,6 +65,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     private readonly MechanicsPluginConflictGuard? _conflictGuard;
 
     private readonly ArenaClipWorkspace _clipWorkspace = new();
+    private readonly RadarArenaClipCache _arenaClipCache = new();
     private string? _cachedTitleBase;
     private string _cachedWindowTitle = "Tactical Radar###ae4_mechanics_radar";
     private TraversalGuideTagCache _tags = TraversalGuideTagCache.CreateDefault();
@@ -341,7 +342,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
 
         _tags.RefreshIfNeeded(_localization);
         var drawList = ImGui.GetWindowDrawList();
-        DrawLayers(drawList, in transform, snapshot, _configuration.Mechanics.Debug, radarSettings, in _tags, effectiveTransparent, _clipWorkspace);
+        DrawLayers(drawList, in transform, snapshot, _configuration.Mechanics.Debug, radarSettings, in _tags, effectiveTransparent, _clipWorkspace, _arenaClipCache);
 
         // 透明无标题栏模式且允许移动时，保留整个画布区域的拖拽移动能力。
         if (ShouldEnableTransparentCanvasDrag(
@@ -541,7 +542,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         RadarUiSettings? radarSettings,
         in TraversalGuideTagCache tags,
         bool transparentBackground,
-        ArenaClipWorkspace? clipWorkspace = null)
+        ArenaClipWorkspace? clipWorkspace = null,
+        RadarArenaClipCache? arenaClipCache = null)
     {
         if (drawList.IsNull || !transform.IsValid)
             return;
@@ -584,7 +586,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         }
         else if (!snapshot.Arena.IsUnbounded)
         {
-            DrawRadarBoundsFill(drawList, in transform, snapshot.Arena, deckStyle.ArenaFillCol, clipWorkspace);
+            DrawRadarBoundsFill(drawList, in transform, snapshot.Arena, deckStyle.ArenaFillCol, clipWorkspace, arenaClipCache, snapshot.ArenaFingerprint);
         }
 
         if (!snapshot.LearnedDeathwall.IsUnbounded)

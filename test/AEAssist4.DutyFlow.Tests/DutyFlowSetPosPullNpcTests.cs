@@ -129,8 +129,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.WaitingTransition, r0.State);
         Assert.True(r0.MoveRequest.IsActive);
         Assert.Equal(expectedHover, r0.MoveRequest.TargetPosition);
-        Assert.True(r0.MoveRequest.BypassNavmesh);
-        Assert.True(r0.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.HoldPosition, r0.MoveRequest.TravelMode);
         Assert.False(port.LastCombatActive);
         Assert.True(port.LastSuspendAutoTarget);
         Assert.Equal(DutyFlowWaitPhase.SetPosPullNpc, engine.GetDebugSnapshot(new Vector3(0f, 10f, 0f), 0.5f).WaitPhase);
@@ -234,8 +233,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.RunningNode, rLanding.State);
         Assert.True(rLanding.MoveRequest.IsActive);
         Assert.Equal(target, rLanding.MoveRequest.TargetPosition);
-        Assert.True(rLanding.MoveRequest.BypassNavmesh);
-        Assert.False(rLanding.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.DirectWalkExplicit, rLanding.MoveRequest.TravelMode);
         Assert.False(rLanding.CombatAnchor.IsActive);
         Assert.False(port.LastCombatActive);
         Assert.True(port.LastSuspendAutoTarget);
@@ -308,7 +306,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.RunningNode, rStillAirborneCombat.State);
         Assert.True(rStillAirborneCombat.MoveRequest.IsActive);
         Assert.Equal(target, rStillAirborneCombat.MoveRequest.TargetPosition);
-        Assert.False(rStillAirborneCombat.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.DirectWalkExplicit, rStillAirborneCombat.MoveRequest.TravelMode);
         Assert.False(rStillAirborneCombat.CombatAnchor.IsActive);
 
         // 3. 若极端情况下一直无法落地，达到落地超时后仍须退回 CombatHold 避免永久死锁。
@@ -537,7 +535,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.RunningNode, rTimeout.State);
         Assert.True(rTimeout.MoveRequest.IsActive);
         Assert.Equal(target, rTimeout.MoveRequest.TargetPosition);
-        Assert.False(rTimeout.MoveRequest.HoldPosition);
+        Assert.NotEqual(DutyFlowTravelMode.HoldPosition, rTimeout.MoveRequest.TravelMode);
         Assert.True(portTimeout.LastCombatActive);
         Assert.False(portTimeout.LastSuspendAutoTarget);
 
@@ -587,7 +585,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.RunningNode, rLanding.State);
         Assert.True(rLanding.MoveRequest.IsActive);
         Assert.Equal(target, rLanding.MoveRequest.TargetPosition);
-        Assert.False(rLanding.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.DirectWalkExplicit, rLanding.MoveRequest.TravelMode);
         Assert.NotEqual(DutyFlowWaitPhase.SetPosPullNpc, pullEngine.GetDebugSnapshot(expectedHover, 1.0f).WaitPhase);
 
         var rCombat = pullEngine.Tick(CreateContext(1.05f, target, inCombat: true, party: farNpc));
@@ -627,7 +625,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.RunningNode, bLanding.State);
         Assert.True(bLanding.MoveRequest.IsActive);
         Assert.Equal(bossPos, bLanding.MoveRequest.TargetPosition);
-        Assert.False(bLanding.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.DirectWalkExplicit, bLanding.MoveRequest.TravelMode);
         Assert.NotEqual(DutyFlowWaitPhase.SetPosPullNpc, bossEngine.GetDebugSnapshot(bossHover, 1.0f).WaitPhase);
 
         var bCombat = bossEngine.Tick(CreateContext(1.05f, bossPos, inCombat: true, playerRole: DutyFlowRoleCategory.Tank, party: farNpc));
@@ -707,7 +705,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(DutyFlowState.WaitingTransition, rWaitHold.State);
         Assert.True(rWaitHold.MoveRequest.IsActive);
         Assert.Equal(skyWaitPos, rWaitHold.MoveRequest.TargetPosition);
-        Assert.True(rWaitHold.MoveRequest.HoldPosition);
+        Assert.Equal(DutyFlowTravelMode.HoldPosition, rWaitHold.MoveRequest.TravelMode);
 
         // 队友集合到 skyWaitPos 后推进到 pull_after_sky_wait：直接落回 groundAnchor，绝不再次抬到 Y=70！
         var npcsAtSky = new[] { NpcMember(2UL, skyWaitPos + new Vector3(1f, 0f, 0f), DutyFlowRoleCategory.Tank) };
@@ -716,7 +714,7 @@ public sealed class DutyFlowSetPosPullNpcTests
         Assert.Equal(1, rDrop.NodeIndex);
         Assert.Equal(DutyFlowState.RunningNode, rDrop.State);
         Assert.Equal(groundAnchor, rDrop.MoveRequest.TargetPosition);
-        Assert.False(rDrop.MoveRequest.HoldPosition);
+        Assert.NotEqual(DutyFlowTravelMode.HoldPosition, rDrop.MoveRequest.TravelMode);
 
         // 2. 外部流程无 Wait 节点且未标 RequiresDirectTeleport，但在 PullAnchor 放了高空路点 (6, 600, 0)：
         //    严禁在 Y=600 上二次叠高到 Y=660。

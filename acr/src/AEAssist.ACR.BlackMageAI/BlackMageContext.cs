@@ -238,7 +238,7 @@ internal readonly ref struct BlackMageContext
     public long? WorldMaxCastTimeMs => IgnoreWorldMaxCastTime ? null : ReadWorldMaxCastTimeMs(Frame);
 
     public long NowMs => TrackerSnapshot.TimelineNowMs(Frame);
-    public long FightRemainingMs => Timeline.FightRemainingMs(NowMs);
+    public long FightRemainingMs => Timeline.FightRemainingMs(Frame, NowMs);
 
     /// <summary>本帧唯一停手预算（时间轴与世界提示取较早、排除撤回/不同目标/不同阶段；未知为 long.MaxValue）。</summary>
     public BlackMageDowntimeBudget Downtime => _downtime;

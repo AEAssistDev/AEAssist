@@ -241,7 +241,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
                     [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, 25179u, 10_000L, seq++, 1UL) { EffectPositionYalms = new Vector3(decoyCastLoc.X, 0f, decoyCastLoc.Y) }],
                     out var mod);
                 Assert.Equal(1, sink.Hazards.Length);
-                Assert.Equal(25179u, sink.HazardMeta[0].ActionId);
+                Assert.Equal(25179u, sink.Hazards[0].ActionId);
                 Assert.Equal(pos, sink.Hazards[0].Origin);
                 Assert.Equal(3.0f, sink.Hazards[0].EndSec - t0, 2);
                 mod.ResetRun();
@@ -257,7 +257,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
                     [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, 25745u, 20_000L, seq++, 2UL) { EffectPositionYalms = new Vector3(decoyCastLoc.X, 0f, decoyCastLoc.Y) }],
                     out var mod);
                 Assert.Equal(1, sink.Hazards.Length);
-                Assert.Equal(25745u, sink.HazardMeta[0].ActionId);
+                Assert.Equal(25745u, sink.Hazards[0].ActionId);
                 Assert.Equal(HazardKind.Cross, sink.Hazards[0].Kind);
                 Assert.Equal(decoyCastLoc, sink.Hazards[0].Origin);
                 Assert.Equal(10.0f, sink.Hazards[0].EndSec - t0, 2);
@@ -283,7 +283,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
                 Assert.Equal(6, sink.Hazards.Length);
                 for (var i = 0; i < sink.Hazards.Length; i++)
                 {
-                    var aid = sink.HazardMeta[i].ActionId;
+                    var aid = sink.Hazards[i].ActionId;
                     var expectedOrigin = aid is 25906u or 25898u or 25901u
                         ? castLoc
                         : (aid is 27837u or 25889u ? decoyCastLoc : pos);
@@ -498,7 +498,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
             for (var i = 0; i < sink.Hazards.Length; i++)
             {
                 Assert.Equal(HazardKind.Rect, sink.Hazards[i].Kind);
-                Assert.Equal(25900u, sink.HazardMeta[i].ActionId);
+                Assert.Equal(25900u, sink.Hazards[i].ActionId);
             }
 
             // Clearing one caster leaves the other three lines intact.
@@ -660,7 +660,7 @@ public sealed class D04KtisisHyperboreiaMechanicsTests
             for (var i = 0; i < sink.Hazards.Length; i++)
             {
                 Assert.Equal(HazardKind.Rect, sink.Hazards[i].Kind);
-                Assert.Equal(25900u, sink.HazardMeta[i].ActionId);
+                Assert.Equal(25900u, sink.Hazards[i].ActionId);
                 Assert.Equal(0.35f, sink.Hazards[i].EndSec - sink.Hazards[i].StartSec, 2);
                 Assert.True(sink.Hazards[i].StartSec > world0.NowSec + 5.0f,
                     $"Expected delayed snapshot StartSec for 25900u, got StartSec={sink.Hazards[i].StartSec}, NowSec={world0.NowSec}.");

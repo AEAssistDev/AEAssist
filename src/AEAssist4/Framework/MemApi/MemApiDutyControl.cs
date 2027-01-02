@@ -70,16 +70,16 @@ internal sealed unsafe partial class MemApiDutyControl(
     private bool _disposed;
 
     /// <inheritdoc />
-    public void SetAutoCutsceneSkipModuleLease(bool active)
+    public bool SetAutoCutsceneSkipModuleLease(bool active)
     {
         if (_disposed)
-            return;
+            return true;
 
         if (active)
         {
             // 即使 DR 缺失、模块已启用或调用失败，本轮也只探测一次，尊重局内手动关闭。
             if (_cutsceneSkipRequested)
-                return;
+                return true;
 
             _cutsceneSkipRequested = true;
             _cutsceneSkipRestoreRetryFrames = 0;
@@ -88,33 +88,36 @@ internal sealed unsafe partial class MemApiDutyControl(
             // 退避期间恢复运行时沿用原租约，不重复加载。
             if (!_ownsAutoCutsceneSkipModule)
                 TryEnableAutoCutsceneSkip();
-            return;
+            return true;
         }
 
         _cutsceneSkipRequested = false;
         if (!_ownsAutoCutsceneSkipModule)
-            return;
+            return true;
         if (_cutsceneSkipRestoreRetryFrames > 0)
         {
             _cutsceneSkipRestoreRetryFrames--;
-            return;
+            return false;
         }
 
         if (TryRestoreAutoCutsceneSkip())
         {
             _ownsAutoCutsceneSkipModule = false;
             _lastRestoreFailure = null;
+            return true;
         }
         else if (_restoreRetriesRemaining > 0)
         {
             _restoreRetriesRemaining--;
             _cutsceneSkipRestoreRetryFrames = RestoreRetryDelayFrames;
+            return false;
         }
         else
         {
             _ownsAutoCutsceneSkipModule = false;
             CoreLogger.Warning($"[DutyFlow] DR AutoCutsceneSkip restore retries exhausted ({_lastRestoreFailure ?? "unknown"}). Check the module state in Daily Routines.");
             _lastRestoreFailure = null;
+            return true;
         }
     }
 
@@ -1426,8 +1429,7 @@ internal sealed unsafe partial class MemApiDutyControl(
     }
 
     private bool CanOpenDutyAgent() =>
-        !condition[ConditionFlag.BetweenAreas]
-        && !condition[ConditionFlag.BetweenAreas51]
+        !NativeReadinessGuard.IsBetweenAreas(condition)
         && !condition[ConditionFlag.BoundByDuty]
         && !condition[ConditionFlag.BoundByDuty56]
         && !condition[ConditionFlag.BoundByDuty95]

@@ -159,23 +159,23 @@ public sealed class DutyFlowIssue215And1063RegressionTests
 
         // 先在平地段触发 Navex 失败卡死 3.2s 进入 MicroDeflect。
         var s0 = engine.Tick(MakeContext(flatStart, nowSec: 0f, MacroNavigationBlockKind.NavexFailed, failures: 1));
-        Assert.False(s0.MoveRequest.BypassNavmesh);
+        Assert.Equal(DutyFlowTravelMode.NavexPath, s0.MoveRequest.TravelMode);
 
         var sDeflect = engine.Tick(MakeContext(flatStart, nowSec: 3.2f, MacroNavigationBlockKind.NavexFailed, failures: 1));
         Assert.Equal(StuckRecoveryStage.MicroDeflect, sDeflect.StuckDecision.Stage);
-        Assert.False(sDeflect.MoveRequest.BypassNavmesh);
+        Assert.Equal(DutyFlowTravelMode.NavexPath, sDeflect.MoveRequest.TravelMode);
 
         // 玩家被微偏推入斜坡直走区间（距目标 25y、ΔY=5y、坡度 0.20 >= 0.12），同时触发 MicroDeflect 恢复（ShouldReplan=true, Stage=Normal）：
-        // 由于上一帧并未在自动斜坡直走中，不得误置 _hasSuppressedAutoSlopeBypass=true。
+        // 由于上一帧并未在自动斜坡直走中，不得误置 HasSuppressedAutoSlopeBypass=true。
         var onSlope = new Vector3(0f, 0f, 45f);
         var sLatch = engine.Tick(MakeContext(onSlope, nowSec: 3.5f, MacroNavigationBlockKind.None, failures: 0));
         Assert.Equal(StuckRecoveryStage.Normal, sLatch.StuckDecision.Stage);
         Assert.True(sLatch.StuckDecision.ShouldReplan);
-        Assert.True(sLatch.MoveRequest.BypassNavmesh);
+        Assert.Equal(DutyFlowTravelMode.AutoSlopeDirect, sLatch.MoveRequest.TravelMode);
 
         // 后续帧仍保持斜坡直走，绝不被错误打回失败的 Navex。
         var sFollow = engine.Tick(MakeContext(new Vector3(0f, 0.4f, 43f), nowSec: 3.8f, MacroNavigationBlockKind.None, failures: 0));
-        Assert.True(sFollow.MoveRequest.BypassNavmesh);
+        Assert.Equal(DutyFlowTravelMode.AutoSlopeDirect, sFollow.MoveRequest.TravelMode);
     }
 
     [Fact]

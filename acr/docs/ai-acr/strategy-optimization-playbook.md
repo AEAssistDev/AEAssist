@@ -39,7 +39,7 @@
 | `GcdForecastMemo` / `GcdEvalMode` | `AEAssist4.ACR.Common` | 内联 4 槽位值类型单帧 GCD 前瞻缓存，按帧头、动作切片、目标键、`GcdEvalMode` 与附加标志隔离复用。 |
 | `MeleePositionalQuery` / `MeleePositionalPlanPublisher` | `AEAssist4.ACR.Common` | 基于前瞻 GCD 决策统一解析近战期望身位并零分配发布 4 步近战身位计划，内建真北状态豁免与全向目标排除。 |
 | `TankDungeonEnmity` / `HealerPartySnapshot` / `AoeTargetingHelper` | `AEAssist4.ACR.Common` | 迷宫拉怪补仇恨、小队治疗快照、AoE 几何命中计数、威力评分与 `TryResolveAdvice`。 |
-| `AcrResolverRouter` / `AcrCommonCommands` / `AcrStandardUiBuilder` | `AEAssist4.ACR.Common` | `FilterIdleOgcd` 过滤空闲窗口插入的 oGCD 决策（仅放行 `AllowIdleOgcd`）；标准化 `mit.*` / `util.*` 命令规格与流式 `RotationUi` 构建器。 |
+| `AcrResolverRouter` / `AcrCommonCommands` / `AcrStandardUiBuilder` | `AEAssist4.ACR.Common` | `FilterIdleOgcd` 过滤空闲窗口插入的 oGCD 决策（仅放行 `OgcdWeavePolicy.AllowIdle`）；标准化 `mit.*` / `util.*` 命令规格与流式 `RotationUi` 构建器。 |
 
 ---
 

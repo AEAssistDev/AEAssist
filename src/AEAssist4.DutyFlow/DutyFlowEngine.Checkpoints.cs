@@ -77,7 +77,7 @@ public sealed partial class DutyFlowEngine
     {
         _recoveringFromDeath = true;
         LastPreDeathNodeIndex = _nodeIndex;
-        _preDeathWaypointIndex = _node.WaypointIndex;
+        _preDeathWaypointIndex = _node.Pull.WaypointIndex;
     }
 
     private readonly record struct RecoveryAnchor(int RouteIndex, int WaypointIndex);

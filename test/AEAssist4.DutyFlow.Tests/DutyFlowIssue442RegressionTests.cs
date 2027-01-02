@@ -232,8 +232,7 @@ public sealed class DutyFlowIssue442RegressionTests
         Assert.Equal("trans_boat_disembark", jumpStart.NodeId);
         Assert.Equal(DutyFlowState.WaitingTransition, jumpStart.State);
         Assert.True(jumpStart.MoveRequest.IsActive);
-        Assert.True(jumpStart.MoveRequest.BypassNavmesh);
-        Assert.True(jumpStart.MoveRequest.AllowOffMeshTransition);
+        Assert.Equal(DutyFlowTravelMode.OffMeshTransitionDirect, jumpStart.MoveRequest.TravelMode);
         Assert.True(jumpStart.MoveRequest.DirectMoveDirectionXZ.X > 0.99f);
 
         // 落到河滩 (-52, -202.846, -31) 后立即推进到岸上 lgb_wp_5 并朝 (-35, -202.849, -33.5) 行进。

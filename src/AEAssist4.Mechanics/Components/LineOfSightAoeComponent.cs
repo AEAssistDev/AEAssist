@@ -200,9 +200,10 @@ public sealed class LineOfSightAoeComponent : EncounterComponent
 
             if (stillCastingSame)
             {
-                if (actor.CastRemainingSec > 0.05f)
+                var resolveRemainingSec = actor.ResolveRemainingSecOrCast;
+                if (resolveRemainingSec > 0.05f)
                 {
-                    var liveEnd = world.NowSec + actor.CastRemainingSec;
+                    var liveEnd = world.NowSec + resolveRemainingSec;
                     if (liveEnd > c.EndSec)
                     {
                         c.EndSec = liveEnd;

@@ -250,7 +250,7 @@ public sealed class M04NWickedThunderMechanicsTests
 
             Assert.Equal(1, sink.Hazards.Length);
             Assert.Equal(HazardKind.Rect, sink.Hazards[0].Kind);
-            Assert.Equal(AidStampedingCast, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidStampedingCast, sink.Hazards[0].ActionId);
             // Tick #1 arrives ~0.22s after 36150 starts, so StartSec must warn immediately (not wait until endSec - 0.35s).
             Assert.True(sink.Hazards[0].StartSec <= t0 + 0.5f);
             Assert.True(sink.Hazards[0].SignedDistance(new Vector2(105f, 100f)) < 0f);
@@ -267,7 +267,7 @@ public sealed class M04NWickedThunderMechanicsTests
                 Step(module, tracker, sink, 79_800L + i * 1_000L, ref frameIdx, new Vector2(85f, 100f), idle,
                     [new CombatEvent(CombatEventKind.ActionEffect, HelperId, AidStampedingTick, 79_800L + i * 1_000L, 3, (ulong)(1 + i))]);
                 Assert.Equal(1, sink.Hazards.Length);
-                Assert.Equal(AidStampedingTick, sink.HazardMeta[0].ActionId);
+                Assert.Equal(AidStampedingTick, sink.Hazards[0].ActionId);
             }
             // Finishing 36150 clears the beam hazard and collapses the East 3/4, shrinking the arena to the West 10y strip (x in [80, 90]).
             Step(module, tracker, sink, 86_500L, ref frameIdx, new Vector2(85f, 100f), idle,
@@ -375,7 +375,7 @@ public sealed class M04NWickedThunderMechanicsTests
             Assert.Equal(HazardKind.Circle, sink.Hazards[0].Kind);
             // SpreadFromCastComponent defaults includePlayerHitbox: true (5f + 0.5f player hitbox = 5.5f).
             Assert.Equal(5.5f, sink.Hazards[0].Param1);
-            Assert.Equal(AidLightningStorm, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidLightningStorm, sink.Hazards[0].ActionId);
         }
         finally
         {

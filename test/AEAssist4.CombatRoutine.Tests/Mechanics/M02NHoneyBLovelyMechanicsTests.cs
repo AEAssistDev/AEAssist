@@ -304,7 +304,7 @@ public sealed class M02NHoneyBLovelyMechanicsTests
             Assert.Equal(HazardKind.Donut, donut.Kind);
             Assert.Equal(30f, donut.Param1);
             Assert.Equal(7f, donut.Param2);
-            Assert.Equal(AidTemptingTwistAoe1, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidTemptingTwistAoe1, sink.Hazards[0].ActionId);
             Assert.True(donut.StartSec >= donut.EndSec - 0.5f, $"Expected delayed snapshot, got StartSec={donut.StartSec}, EndSec={donut.EndSec}");
 
             CombatEvent[] castFinish =
@@ -496,7 +496,7 @@ public sealed class M02NHoneyBLovelyMechanicsTests
             Assert.Equal(new Vector2(108f, 100f), orbHazard.Origin);
             Assert.Equal(1.5f, orbHazard.Param1);
             Assert.Equal(nowSec, orbHazard.StartSec);
-            Assert.Equal(AidSweetheartTouch, sink.HazardMeta[0].ActionId);
+            Assert.Equal(AidSweetheartTouch, sink.Hazards[0].ActionId);
 
             // Dead orb clears immediately.
             EntitySnapshot[] orbDead =

@@ -45,6 +45,19 @@ public enum KnockbackPreImageMode : byte
     SplitLeftRight = 4
 }
 
+/// <summary>危险原语来源分类。</summary>
+public enum HazardSourceKind : byte
+{
+    /// <summary>由纯 C# ECS 副本蓝图提交。</summary>
+    Declarative = 0,
+    /// <summary>由自定义 C# 副本脚本提交。</summary>
+    Script = 1,
+    /// <summary>由实体读条自动传感生成。</summary>
+    AutoCast = 2,
+    /// <summary>由通用战斗事件自动传感生成。</summary>
+    AutoEvent = 3
+}
+
 /// <summary>
 /// 零分配值类型危险原语。复用 Contracts 1-Lipschitz SDF 内核并支持真实 <see cref="HazardKind.Polygon"/>。
 /// </summary>
@@ -52,6 +65,15 @@ public readonly struct HazardPrimitive
 {
     /// <summary>原语稳定标识。</summary>
     public uint Id { get; init; }
+
+    /// <summary>关联技能 ActionId（0 表示未知或非技能来源）。</summary>
+    public uint ActionId { get; init; }
+
+    /// <summary>危险原语来源分类。</summary>
+    public HazardSourceKind SourceKind { get; init; }
+
+    /// <summary>该危险原语是否仅在击退实际生效时成立（Plan A 防击退或已免疫时自动抑制，确认窗超时自动回退恢复）。</summary>
+    public bool KnockbackDependent { get; init; }
 
     /// <summary>几何形状类别。</summary>
     public HazardKind Kind { get; init; }

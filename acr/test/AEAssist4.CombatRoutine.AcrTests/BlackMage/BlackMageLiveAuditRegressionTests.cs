@@ -191,7 +191,7 @@ public sealed class BlackMageLiveAuditRegressionTests
             var holdIdleOgcd = blm.InvokeIdleOgcd(blm.CreatePolicy(), holdFrame);
             Assert.Equal(ResolverOutcome.Execute, holdIdleOgcd.Outcome);
             Assert.Equal(BlackMageActions.Transpose.Key, holdIdleOgcd.Intent.ActionKey);
-            Assert.True(holdIdleOgcd.Intent.AllowIdleOgcd);
+            Assert.True(holdIdleOgcd.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
             // 2. With 1 Polyglot available and CanSubmitOgcd == false: IdleOgcd MUST yield (NoDecision) so SingleIce spends Xenoglossy zero-clip before Transpose.
             var fillerFrame = BuildFrame(
@@ -397,7 +397,7 @@ public sealed class BlackMageLiveAuditRegressionTests
             Assert.Equal(ResolverOutcome.Execute, pivotOgcd.Outcome);
             Assert.True(pivotOgcd.Intent.ActionKey == BlackMageActions.Swiftcast.Key
                 || pivotOgcd.Intent.ActionKey == BlackMageActions.Triplecast.Key);
-            Assert.True(pivotOgcd.Intent.AllowIdleOgcd);
+            Assert.True(pivotOgcd.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
             // 3. Single cancel emitted in BOTH Events (CastCancelled) and ExecutionHistory (Cancelled) must NOT double-count into reflex.
             var singlePolicy = blm.CreatePolicy();
@@ -705,7 +705,7 @@ public sealed class BlackMageLiveAuditRegressionTests
             var idleTranspose = blm.InvokeIdleOgcd(blm.CreatePolicy(), uiDeadlockFrame);
             Assert.Equal(ResolverOutcome.Execute, idleTranspose.Outcome);
             Assert.Equal(BlackMageActions.Transpose.Key, idleTranspose.Intent.ActionKey);
-            Assert.True(idleTranspose.Intent.AllowIdleOgcd);
+            Assert.True(idleTranspose.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
             // B. Weave-only Amplifier/LeyLines ready above Swiftcast must NOT shadow moving Swiftcast during IdleOgcd.
             var afMovingGauge = new BlackMageGauge(
@@ -725,7 +725,7 @@ public sealed class BlackMageLiveAuditRegressionTests
             var idleSwift = blm.InvokeIdleOgcd(blm.CreatePolicy(), shadowedMoveFrame);
             Assert.Equal(ResolverOutcome.Execute, idleSwift.Outcome);
             Assert.Equal(BlackMageActions.Swiftcast.Key, idleSwift.Intent.ActionKey);
-            Assert.True(idleSwift.Intent.AllowIdleOgcd);
+            Assert.True(idleSwift.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
         }
         finally
         {
@@ -916,7 +916,7 @@ public sealed class BlackMageLiveAuditRegressionTests
             var transposeIdle = blm.InvokeIdleOgcd(blm.CreatePolicy(), confirmedFrame);
             Assert.Equal(ResolverOutcome.Execute, transposeIdle.Outcome);
             Assert.Equal(BlackMageActions.Transpose.Key, transposeIdle.Intent.ActionKey);
-            Assert.True(transposeIdle.Intent.AllowIdleOgcd);
+            Assert.True(transposeIdle.Intent.OgcdWeavePolicy >= OgcdWeavePolicy.AllowIdle);
 
             var completeLoss = new EventLoss(EventLossKind.Complete, null);
             var b4Effect = new CombatEvent(

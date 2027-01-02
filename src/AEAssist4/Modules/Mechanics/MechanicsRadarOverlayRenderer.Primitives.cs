@@ -290,12 +290,115 @@ public sealed partial class MechanicsRadarOverlayRenderer
         }
     }
 
+    /// <summary>
+    /// 按 <c>ArenaFingerprint</c> 缓存的雷达场地底图凸多边形几何（预分配零堆分配缓冲，避免静态复杂场地每帧重复裁切）。
+    /// </summary>
+    internal sealed class RadarArenaClipCache
+    {
+        private const int MaxPolygons = 512;
+        private const int MaxVertices = 8192;
+
+        private readonly int[] _polyOffsets = new int[MaxPolygons];
+        private readonly int[] _polyCounts = new int[MaxPolygons];
+        private readonly Vector2[] _vertices = new Vector2[MaxVertices];
+        private int _polyCount;
+        private int _vertexCount;
+        private ulong _cachedFingerprint;
+        private bool _hasCache;
+        private bool _overflowed;
+
+        public long HitCount { get; private set; }
+        public long MissCount { get; private set; }
+        public ulong CachedFingerprint => _cachedFingerprint;
+        public int CachedPolygonCount => _polyCount;
+
+        public void Reset()
+        {
+            _polyCount = 0;
+            _vertexCount = 0;
+            _cachedFingerprint = 0UL;
+            _hasCache = false;
+            _overflowed = false;
+            HitCount = 0;
+            MissCount = 0;
+        }
+
+        public bool TryPrepare(in ArenaBounds bounds, ulong fingerprint, ArenaClipWorkspace clipWorkspace)
+        {
+            var key = fingerprint != 0UL ? fingerprint : ArenaTopologyResolver.ComputeArenaFingerprint(in bounds);
+            if (_hasCache && _cachedFingerprint == key)
+            {
+                if (_overflowed)
+                    return false;
+                HitCount++;
+                return true;
+            }
+
+            MissCount++;
+            _cachedFingerprint = key;
+            _hasCache = true;
+            _polyCount = 0;
+            _vertexCount = 0;
+            _overflowed = false;
+
+            var collector = new CachePolygonConsumer(this);
+            ArenaShapeClipper.EmitArenaDeckFill(in bounds, clipWorkspace, ref collector);
+            return !_overflowed;
+        }
+
+        public void ReplayFill(ImDrawListPtr drawList, in RadarCanvasTransform transform, uint fillCol)
+        {
+            Span<Vector2> pts = stackalloc Vector2[ArenaClipWorkspace.MaxPolygonVertices];
+            for (var p = 0; p < _polyCount; p++)
+            {
+                var offset = _polyOffsets[p];
+                var count = _polyCounts[p];
+                if (count < 3)
+                    continue;
+                var n = Math.Min(count, ArenaClipWorkspace.MaxPolygonVertices);
+                for (var i = 0; i < n; i++)
+                    pts[i] = transform.WorldToScreen(_vertices[offset + i]);
+                drawList.AddConvexPolyFilled(ref pts[0], n, fillCol);
+            }
+        }
+
+        public ReadOnlySpan<Vector2> GetPolygon(int index) =>
+            _vertices.AsSpan(_polyOffsets[index], _polyCounts[index]);
+
+        private void AddPolygon(ReadOnlySpan<Vector2> worldPolygon)
+        {
+            if (_overflowed || worldPolygon.Length < 3)
+                return;
+            if (_polyCount >= MaxPolygons || _vertexCount + worldPolygon.Length > MaxVertices)
+            {
+                _overflowed = true;
+                return;
+            }
+
+            _polyOffsets[_polyCount] = _vertexCount;
+            _polyCounts[_polyCount] = worldPolygon.Length;
+            worldPolygon.CopyTo(_vertices.AsSpan(_vertexCount, worldPolygon.Length));
+            _vertexCount += worldPolygon.Length;
+            _polyCount++;
+        }
+
+        private struct CachePolygonConsumer(RadarArenaClipCache owner) : IClippedGeometryConsumer
+        {
+            public readonly void AcceptConvexFill(ReadOnlySpan<Vector2> worldPolygon) =>
+                owner.AddPolygon(worldPolygon);
+
+            public readonly void AcceptStrokeSegment(Vector2 worldStart, Vector2 worldEnd) { }
+        }
+    }
+
     private static void DrawRadarBoundsFill(
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
         in ArenaBounds bounds,
         uint fillCol,
-        ArenaClipWorkspace? clipWorkspace)
+        ArenaClipWorkspace? clipWorkspace,
+        RadarArenaClipCache? arenaClipCache = null,
+        ulong arenaFingerprint = 0UL)
     {
         switch (bounds.Kind)
         {
@@ -336,8 +439,15 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 if (clipWorkspace is not null)
                 {
                     drawList.Flags &= ~ImDrawListFlags.AntiAliasedFill;
-                    var fillConsumer = new RadarDrawListGeometryConsumer(drawList, in transform, fillCol, 0u, 0f, drawFill: true, drawStroke: false);
-                    ArenaShapeClipper.EmitArenaDeckFill(in bounds, clipWorkspace, ref fillConsumer);
+                    if (arenaClipCache is not null && arenaClipCache.TryPrepare(in bounds, arenaFingerprint, clipWorkspace))
+                    {
+                        arenaClipCache.ReplayFill(drawList, in transform, fillCol);
+                    }
+                    else
+                    {
+                        var fillConsumer = new RadarDrawListGeometryConsumer(drawList, in transform, fillCol, 0u, 0f, drawFill: true, drawStroke: false);
+                        ArenaShapeClipper.EmitArenaDeckFill(in bounds, clipWorkspace, ref fillConsumer);
+                    }
                 }
                 else if (bounds.TryComputeAabb(out var min, out var max))
                 {
