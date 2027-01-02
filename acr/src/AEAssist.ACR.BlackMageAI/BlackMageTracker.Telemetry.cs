@@ -68,7 +68,9 @@ internal readonly record struct BlackMageTrackerSnapshot(
     uint AcceptedCandidateActualId = 0,
     bool AcceptedCandidateEffectApplied = false,
     long ManualLeyLinesExitSuppressUntilMs = long.MinValue,
-    long FirestarterPendingUntilMs = long.MinValue)
+    long FirestarterPendingUntilMs = long.MinValue,
+    byte ElementTransitionTargetStacks = 0,
+    long PostIceMpPendingUntilMs = long.MinValue)
 {
     internal const long TransposeEffectGraceMs = 1_200;
     internal const long StarSpiritEntryGraceMs = 4_000;
@@ -108,6 +110,12 @@ internal readonly record struct BlackMageTrackerSnapshot(
         && gauge.UmbralHearts < UmbralHeartCap
         && frame.Header.SampledAtMs <= IceHeartsPendingUntilMs;
 
+    /// <summary>判断刚在冰相完成冰四/玄冰并星灵移位切入星极火后，冰相回蓝是否仍在服务端回包宽限期内。</summary>
+    public bool IsPostIceMpPending(ICombatFrame frame, in BlackMageGauge gauge) =>
+        gauge.InAstralFire
+        && (frame.Player.CurrentMp ?? 0) < DespairMinMp
+        && frame.Header.SampledAtMs <= PostIceMpPendingUntilMs;
+
     /// <summary>获取冰相普通法术（冰结/冰冻/高冰冻/灵极魂）仍在途的预测回蓝增量。</summary>
     public uint GetPendingIceMpGain(ICombatFrame frame, in BlackMageGauge gauge)
     {
@@ -120,15 +128,52 @@ internal readonly record struct BlackMageTrackerSnapshot(
         return PendingIceMpGainAmount;
     }
 
-    /// <summary>判断当前是否处于刚完成切冰/切火长读条等待量谱翻转的宽限期内。</summary>
-    public bool IsElementTransitionPending(ICombatFrame frame, in BlackMageGauge gauge) =>
-        frame.Header.SampledAtMs <= ElementTransitionUntilMs
-        && ElementTransition switch
+    /// <summary>判断指定量谱状态下目标元素切态/升层是否仍未完成。</summary>
+    internal static bool IsTransitionPendingForGauge(
+        BlackMageElementTransition transition,
+        byte targetStacks,
+        in BlackMageGauge gauge) =>
+        transition switch
         {
-            BlackMageElementTransition.ToUmbralIce => gauge.InAstralFire,
-            BlackMageElementTransition.ToAstralFire => gauge.InUmbralIce,
+            BlackMageElementTransition.ToAstralFire =>
+                !(gauge.InAstralFire && gauge.AstralFireStacks >= Math.Max((byte)1, targetStacks)),
+            BlackMageElementTransition.ToUmbralIce =>
+                targetStacks == 0
+                    ? gauge.InAstralFire
+                    : !(gauge.InUmbralIce && gauge.UmbralIceStacks >= targetStacks),
             _ => false,
         };
+
+    private static bool IsCastingAspectTransition(ICombatFrame frame, in BlackMageGauge gauge)
+    {
+        if (frame.Player.IsCasting != true || frame.Player.CastActionId is not ({ } castId and > 0))
+            return false;
+
+        if ((castId == FireIII.CanonicalId || castId == HighFireII.CanonicalId)
+            && !(gauge.InAstralFire && gauge.AstralFireStacks >= ElementStackCap))
+            return true;
+        if ((castId == Fire.CanonicalId || castId == FireII.CanonicalId)
+            && !gauge.InAstralFire && !gauge.InUmbralIce)
+            return true;
+        if ((castId == BlizzardIII.CanonicalId || castId == HighBlizzardII.CanonicalId)
+            && !(gauge.InUmbralIce && gauge.UmbralIceStacks >= ElementStackCap))
+            return true;
+        if ((castId == Blizzard.CanonicalId || castId == BlizzardII.CanonicalId)
+            && !gauge.InAstralFire && !gauge.InUmbralIce)
+            return true;
+        if (castId == BlizzardII.CanonicalId
+            && gauge.InAstralFire
+            && (frame.Player.Level ?? 0) is >= FireIILevel and < BlizzardIIILevel)
+            return true;
+
+        return false;
+    }
+
+    /// <summary>判断当前是否处于正在读条或刚完成切冰/切火/升层等待量谱翻转的宽限期内。</summary>
+    public bool IsElementTransitionPending(ICombatFrame frame, in BlackMageGauge gauge) =>
+        IsCastingAspectTransition(frame, in gauge)
+        || (frame.Header.SampledAtMs <= ElementTransitionUntilMs
+            && IsTransitionPendingForGauge(ElementTransition, ElementTransitionTargetStacks, in gauge));
 
     /// <summary>判断星灵移位切火/切冰状态是否仍在服务端回包宽限期内。</summary>
     public bool IsTransposeEffectPending(ICombatFrame frame, byte level, in BlackMageGauge gauge, bool iceMpPending, uint? effectiveIceMp)
@@ -258,6 +303,8 @@ internal sealed partial class BlackMageTracker
             _acceptedCandidateActualId,
             _acceptedCandidateEffectApplied,
             _manualLeyLinesExitSuppressUntilMs,
-            _firestarterPendingUntilMs);
+            _firestarterPendingUntilMs,
+            _elementTransitionTargetStacks,
+            _postIceMpPendingUntilMs);
     }
 }

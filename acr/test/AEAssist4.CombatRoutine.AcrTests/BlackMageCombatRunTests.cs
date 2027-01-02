@@ -2207,12 +2207,13 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, fireIII.Outcome);
         Assert.Equal("fire-iii", fireIII.Intent.ActionKey.Value);
 
+        var aoeFrozen = LoadFrozenRotation();
         var pack = BuildHostilePack(3, inCombat: true);
-        var aoeAfterSwiftFrame = BuildResolverFrame(frozen.ActionCatalog, noneGauge, mp: 10_000, inCombat: false,
+        var aoeAfterSwiftFrame = BuildResolverFrame(aoeFrozen.ActionCatalog, noneGauge, mp: 10_000, inCombat: false,
             statuses: [new(1, 167, 1, 9_000, 1)], canSubmitGcd: true, canSubmitOgcd: false, moving: true,
             targetInCombat: true, entities: pack);
-        frozen.Update?.Invoke(aoeAfterSwiftFrame, lifecycleCtx);
-        var highFireII = frozen.ResolverHandlers["Gcd:blackmage-gcd"](aoeAfterSwiftFrame, resolverCtx);
+        aoeFrozen.Update?.Invoke(aoeAfterSwiftFrame, lifecycleCtx);
+        var highFireII = aoeFrozen.ResolverHandlers["Gcd:blackmage-gcd"](aoeAfterSwiftFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, highFireII.Outcome);
         Assert.Equal("high-fire-ii", highFireII.Intent.ActionKey.Value);
     }

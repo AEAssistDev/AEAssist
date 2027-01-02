@@ -163,7 +163,7 @@ internal sealed partial class BlackMageTracker
             nowMs,
             frame.Player.IsCasting == true,
             frame.Player.CastActionId ?? 0u,
-            isEmergency);
+            ShouldBypassCommitmentHysteresis(frame, in rawCommitment, isEmergency));
         _planUsesSlidecastChain = planEval.UsesSlidecastChain;
         _planSlidecastChainK = planEval.SlidecastChainK;
         _planSlidecastCastMs = planEval.PlannedSlidecastCastMs;

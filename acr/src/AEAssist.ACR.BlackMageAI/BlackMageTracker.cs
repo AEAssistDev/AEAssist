@@ -81,10 +81,12 @@ internal sealed partial class BlackMageTracker
     private bool _lastCastStartedInUmbralIce;
     private bool _lastCastStartedInAstralFire;
     private byte _lastCastStartUiStacks;
+    private byte _lastCastStartAfStacks;
     private uint _lastCastStartMp;
 
     private long _iceMpRestorePendingUntilMs = long.MinValue;
     private long _iceHeartsPendingUntilMs = long.MinValue;
+    private long _postIceMpPendingUntilMs = long.MinValue;
     private uint _icePendingActionId;
     private ActionCatalogKey _icePendingActionKey;
 
@@ -95,6 +97,7 @@ internal sealed partial class BlackMageTracker
     private ActionCatalogKey _pendingIceMpActionKey;
 
     private BlackMageElementTransition _elementTransition;
+    private byte _elementTransitionTargetStacks;
     private long _elementTransitionUntilMs = long.MinValue;
     private uint _elementTransitionActionId;
     private ActionCatalogKey _elementTransitionActionKey;
@@ -181,9 +184,11 @@ internal sealed partial class BlackMageTracker
         _lastCastStartedInUmbralIce = false;
         _lastCastStartedInAstralFire = false;
         _lastCastStartUiStacks = 0;
+        _lastCastStartAfStacks = 0;
         _lastCastStartMp = 0;
 
         ClearIceHeartAndMpPending();
+        _postIceMpPendingUntilMs = long.MinValue;
         ClearPendingIceMpGain();
         ClearElementTransition();
 
@@ -332,6 +337,7 @@ internal sealed partial class BlackMageTracker
         var inUi = gauge is { InUmbralIce: true };
         var inAf = gauge is { InAstralFire: true };
         var ui = gauge?.UmbralIceStacks ?? 0;
+        var af = gauge?.AstralFireStacks ?? 0;
         var uh = gauge?.UmbralHearts ?? 0;
 
         // The gauge can reach AF III before the opening hit sets the combat flag.
@@ -363,7 +369,13 @@ internal sealed partial class BlackMageTracker
         ReconcileAcceptedCandidate(frame, nowMs, inUi, inAf, ui, mp, uh);
 
         // 1. 清理已满足或失效的待生效窗口（离冰/离火、已回蓝/满心、超时或施法取消/拒绝）。
-        if (!inUi || (uh >= UmbralHeartCap && mp >= 9_000) || nowMs > Math.Max(_iceMpRestorePendingUntilMs, _iceHeartsPendingUntilMs))
+        var icePendingUntil = Math.Max(_iceMpRestorePendingUntilMs, _iceHeartsPendingUntilMs);
+        if (!inUi && inAf && mp < DespairMinMp && icePendingUntil != long.MinValue && nowMs <= icePendingUntil)
+            _postIceMpPendingUntilMs = Math.Min(icePendingUntil, nowMs + 800L);
+        if (!inAf || mp >= DespairMinMp || nowMs > _postIceMpPendingUntilMs)
+            _postIceMpPendingUntilMs = long.MinValue;
+
+        if (!inUi || (uh >= UmbralHeartCap && mp >= 9_000) || nowMs > icePendingUntil)
         {
             ClearIceHeartAndMpPending();
         }
@@ -391,8 +403,8 @@ internal sealed partial class BlackMageTracker
             ClearPendingIceMpGain();
         }
 
-        if ((_elementTransition == BlackMageElementTransition.ToUmbralIce && !inAf)
-            || (_elementTransition == BlackMageElementTransition.ToAstralFire && !inUi)
+        if ((gauge is { } transitionGauge
+                && !BlackMageTrackerSnapshot.IsTransitionPendingForGauge(_elementTransition, _elementTransitionTargetStacks, in transitionGauge))
             || nowMs > _elementTransitionUntilMs
             || (_elementTransitionActionId != 0
                 && (HasCastCancelledEvent(frame, _elementTransitionActionId)
@@ -432,6 +444,7 @@ internal sealed partial class BlackMageTracker
                     _lastCastStartedInUmbralIce,
                     _lastCastStartedInAstralFire,
                     _lastCastStartUiStacks > 0 ? _lastCastStartUiStacks : ui,
+                    _lastCastStartAfStacks > 0 ? _lastCastStartAfStacks : af,
                     _lastCastStartMp,
                     mp,
                     uh);
@@ -460,6 +473,7 @@ internal sealed partial class BlackMageTracker
                 _lastCastStartedInUmbralIce = inUi;
                 _lastCastStartedInAstralFire = inAf;
                 _lastCastStartUiStacks = ui;
+                _lastCastStartAfStacks = af;
                 _lastCastStartMp = mp;
             }
             _lastCastActionId = castingId;
@@ -472,6 +486,7 @@ internal sealed partial class BlackMageTracker
             _lastCastStartedInUmbralIce = false;
             _lastCastStartedInAstralFire = false;
             _lastCastStartUiStacks = 0;
+            _lastCastStartAfStacks = 0;
             _lastCastStartMp = 0;
         }
 

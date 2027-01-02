@@ -70,13 +70,20 @@ internal sealed partial class BlackMageTracker
             frame.Header.SampledAtMs,
             frame.Player.IsCasting == true,
             frame.Player.CastActionId ?? 0u,
-            isEmergency);
+            ShouldBypassCommitmentHysteresis(frame, in rawCommitment, isEmergency));
         _planUsesSlidecastChain = eval.UsesSlidecastChain;
         _planSlidecastChainK = eval.SlidecastChainK;
         _planSlidecastCastMs = eval.PlannedSlidecastCastMs;
         _planAllDowntime = eval.AllDowntime;
         return _latestCommitment;
     }
+
+    private bool ShouldBypassCommitmentHysteresis(ICombatFrame frame, in CasterMoveCommitment rawCommitment, bool isEmergency) =>
+        isEmergency
+        || (frame.Player.IsMoving == true
+            && !rawCommitment.NeedStopBeforeNextCast
+            && rawCommitment.PlannedNextCastMs == 0
+            && _lastCommittedHasPlannedCast);
 
     /// <summary>对移动承诺应用 220ms 滞回驻留并维护 <see cref="CasterMoveCommitment.PlanEpoch"/>。</summary>
     internal CasterMoveCommitment ApplyCommitmentHysteresis(
@@ -296,10 +303,34 @@ internal sealed partial class BlackMageTracker
         var preDtDemand = 0.0;
         var postDtDemand = 0.0;
 
+        var instantBuffActive = swiftActive || tripleActive;
+        var isMoving = frame.Player.IsMoving == true;
+        var mobility = frame.WorldHints.CasterMobility;
+        var hasUsableMovingInstant = instantBuffActive
+            || (hasValidTarget && (
+                (polyglot > 0 && level >= XenoglossyLevel)
+                || (paradoxReady > 0 && (gauge is not { InAstralFire: true } || (frame.Player.CurrentMp ?? 0) >= ParadoxAfMpCost))
+                || (f3pReady > 0
+                    && (gauge is not { InUmbralIce: true } || (gauge.Value.UmbralIceStacks >= ElementStackCap && (frame.Player.CurrentMp ?? 0) >= 9_000))
+                    && (gauge is not { InAstralFire: true } || (frame.Player.CurrentMp ?? 0) >= DespairMinMp))
+                || thunderhead
+                || despairReady > 0
+                || swiftReady
+                || tripleCharges > 0))
+            || (gauge is { InUmbralIce: true }
+                && level >= UmbralSoulLevel
+                && (gauge.Value.UmbralIceStacks < ElementStackCap
+                    || (level >= BlizzardIVLevel && gauge.Value.UmbralHearts < UmbralHeartCap)
+                    || (frame.Player.CurrentMp ?? 0) < MaxMp));
+        var movingWithInstant = isMoving
+            && (hasUsableMovingInstant
+                || (mobility.IsAvailable && mobility.Regime is CasterMovementRegime.PlannedInstant or CasterMovementRegime.EmergencyBreak));
+
         if (plan.IsAvailable && plan.SegmentCount > 0 && !plan.CurrentlyUntargetable)
         {
-            var mobility = frame.WorldHints.CasterMobility;
-            var canRelaxPlannedInstantStop = mobility.IsAvailable
+            var canRelaxPlannedInstantStop = !isMoving
+                && !instantBuffActive
+                && mobility.IsAvailable
                 && mobility.Regime == CasterMovementRegime.PlannedInstant
                 && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.Pyretic
                 && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.Freezing;
@@ -391,7 +422,7 @@ internal sealed partial class BlackMageTracker
         const int stopFlushMarginMs = 60;
         if (hasChosenSeg)
         {
-            if (chosenIsContinuous)
+            if (chosenIsContinuous || instantBuffActive || movingWithInstant)
             {
                 plannedNextCastMs = 0;
             }
@@ -412,12 +443,12 @@ internal sealed partial class BlackMageTracker
         }
         else
         {
-            plannedNextCastMs = (swiftActive || tripleActive) ? 0 : 2_000;
+            plannedNextCastMs = (instantBuffActive || movingWithInstant) ? 0 : 2_000;
             if (plannedNextCastMs > 0)
             {
-                var slidecastRegime = frame.WorldHints.CasterMobility.IsAvailable
-                    && frame.WorldHints.CasterMobility.Regime == CasterMovementRegime.SlidecastRatchet;
-                if (slidecastRegime || frame.Player.IsMoving == true)
+                var slidecastRegime = mobility.IsAvailable
+                    && mobility.Regime == CasterMovementRegime.SlidecastRatchet;
+                if (slidecastRegime || isMoving)
                     flags |= CasterMoveCommitmentFlags.NeedStopBeforeNextCast;
                 if (slidecastRegime)
                     flags |= CasterMoveCommitmentFlags.RequestSlidecastAdvance;

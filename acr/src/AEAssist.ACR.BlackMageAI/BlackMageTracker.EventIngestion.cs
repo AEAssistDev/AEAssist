@@ -76,15 +76,25 @@ internal sealed partial class BlackMageTracker
             var entry = key == Blizzard.Key ? Blizzard : key == BlizzardII.Key ? BlizzardII : HighBlizzardII;
             SetPendingIceMpGain(nowMs, entry.CanonicalId, entry.Key, g.UmbralIceStacks, mp);
         }
-        else if ((key == BlizzardIII.Key || key == HighBlizzardII.Key) && g.InAstralFire)
+        else if ((key == BlizzardIII.Key || key == HighBlizzardII.Key) && !(g.InUmbralIce && g.UmbralIceStacks >= ElementStackCap))
         {
             var entry = key == BlizzardIII.Key ? BlizzardIII : HighBlizzardII;
-            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, entry.CanonicalId, entry.Key);
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, entry.CanonicalId, entry.Key, ElementStackCap);
         }
-        else if ((key == FireIII.Key || key == HighFireII.Key) && g.InUmbralIce)
+        else if ((key == Blizzard.Key || key == BlizzardII.Key) && !g.InAstralFire && !g.InUmbralIce)
+        {
+            var entry = key == Blizzard.Key ? Blizzard : BlizzardII;
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, entry.CanonicalId, entry.Key, 1);
+        }
+        else if ((key == FireIII.Key || key == HighFireII.Key) && !(g.InAstralFire && g.AstralFireStacks >= ElementStackCap))
         {
             var entry = key == FireIII.Key ? FireIII : HighFireII;
-            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, entry.CanonicalId, entry.Key);
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, entry.CanonicalId, entry.Key, ElementStackCap);
+        }
+        else if ((key == Fire.Key || key == FireII.Key) && !g.InAstralFire && !g.InUmbralIce)
+        {
+            var entry = key == Fire.Key ? Fire : FireII;
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, entry.CanonicalId, entry.Key, 1);
         }
     }
 
@@ -170,7 +180,7 @@ internal sealed partial class BlackMageTracker
             return;
         }
 
-        if (_acceptedCandidateEffectApplied && IsAcceptedCandidateEffectObserved(inUi, inAf, mp, uh))
+        if (_acceptedCandidateEffectApplied && IsAcceptedCandidateEffectObserved(frame.JobGauge?.BlackMage, inUi, mp, uh))
         {
             // 量谱/状态实测已观测到对应切态/回蓝/灵极心变化（效果确认）：清理待生效窗口与受理记录。
             ClearAcceptedCandidatePendingEffect();
@@ -202,20 +212,13 @@ internal sealed partial class BlackMageTracker
     }
 
     /// <summary>受理后建立的待生效窗口是否已由量谱/状态实测确认（证据仅取对应状态变化，不凭请求凭据）。</summary>
-    private bool IsAcceptedCandidateEffectObserved(bool inUi, bool inAf, uint mp, byte uh)
+    private bool IsAcceptedCandidateEffectObserved(BlackMageGauge? gauge, bool inUi, uint mp, byte uh)
     {
         var actionId = _acceptedCandidateActualId;
         if (actionId == 0)
             return false;
         if (_elementTransitionActionId == actionId)
-        {
-            return _elementTransition switch
-            {
-                BlackMageElementTransition.ToUmbralIce => inUi,
-                BlackMageElementTransition.ToAstralFire => inAf,
-                _ => false,
-            };
-        }
+            return gauge is { } g && !BlackMageTrackerSnapshot.IsTransitionPendingForGauge(_elementTransition, _elementTransitionTargetStacks, in g);
         if (_pendingIceMpActionId == actionId)
             return !inUi || mp > _pendingIceMpBaseline || mp >= MaxMp;
         if (_icePendingActionId == actionId)
@@ -247,14 +250,19 @@ internal sealed partial class BlackMageTracker
         }
         if (!_acceptedCandidateWasInstant)
             return;
+        var afStacks = frame.JobGauge?.BlackMage?.AstralFireStacks ?? 0;
         if ((actionId == BlizzardIV.CanonicalId || actionId == Freeze.CanonicalId) && inUi)
             SetIceHeartAndMpPending(nowMs, actionId, key, uh, mp);
         else if ((actionId == Blizzard.CanonicalId || actionId == BlizzardII.CanonicalId || actionId == HighBlizzardII.CanonicalId) && inUi && mp < MaxMp)
             SetPendingIceMpGain(nowMs, actionId, key, uiStacks, mp);
-        else if ((actionId == BlizzardIII.CanonicalId || actionId == HighBlizzardII.CanonicalId) && inAf)
-            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key);
-        else if ((actionId == FireIII.CanonicalId || actionId == HighFireII.CanonicalId) && inUi)
-            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key);
+        else if ((actionId == BlizzardIII.CanonicalId || actionId == HighBlizzardII.CanonicalId) && !(inUi && uiStacks >= ElementStackCap))
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key, ElementStackCap);
+        else if ((actionId == Blizzard.CanonicalId || actionId == BlizzardII.CanonicalId) && !inAf && !inUi)
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key, 1);
+        else if ((actionId == FireIII.CanonicalId || actionId == HighFireII.CanonicalId) && !(inAf && afStacks >= ElementStackCap))
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key, ElementStackCap);
+        else if ((actionId == Fire.CanonicalId || actionId == FireII.CanonicalId) && !inAf && !inUi)
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key, 1);
     }
 
     /// <summary>拒绝/超时/回滚时仅清理与该受理实际动作绑定的待生效窗口，不误伤其它动作的既有观测状态。</summary>
@@ -312,7 +320,7 @@ internal sealed partial class BlackMageTracker
             return;
 
         _starSpiritEntryUntilMs = nowMs + BlackMageTrackerSnapshot.StarSpiritEntryGraceMs;
-        SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, Transpose.CanonicalId, Transpose.Key);
+        SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, Transpose.CanonicalId, Transpose.Key, 1);
     }
 
     private static bool HasRecentTransposeCooldown(ICombatFrame frame) =>
@@ -357,6 +365,7 @@ internal sealed partial class BlackMageTracker
                 startedInUi: inUi,
                 startedInAf: inAf,
                 uiStacks,
+                frame.JobGauge?.BlackMage?.AstralFireStacks ?? 0,
                 _pendingIceMpActionId == e.ActionId && nowMs <= _pendingIceMpGainUntilMs ? _pendingIceMpBaseline : mp,
                 mp,
                 uh);
@@ -424,6 +433,7 @@ internal sealed partial class BlackMageTracker
                 startedInUi: inUi,
                 startedInAf: inAf,
                 uiStacks,
+                frame.JobGauge?.BlackMage?.AstralFireStacks ?? 0,
                 mp,
                 mp,
                 uh);
@@ -439,11 +449,14 @@ internal sealed partial class BlackMageTracker
         bool startedInUi,
         bool startedInAf,
         byte uiStacks,
+        byte startedAfStacks,
         uint baselineMp,
         uint currentMp,
         byte currentUh)
     {
         var nowMs = frame.Header.SampledAtMs;
+        var currentUiStacks = frame.JobGauge?.BlackMage?.UmbralIceStacks ?? 0;
+        var currentAfStacks = frame.JobGauge?.BlackMage?.AstralFireStacks ?? 0;
         if ((actionId == BlizzardIV.CanonicalId || actionId == Freeze.CanonicalId) && inUi)
         {
             SetIceHeartAndMpPending(nowMs, actionId, key, currentUh, currentMp);
@@ -461,14 +474,34 @@ internal sealed partial class BlackMageTracker
 
         // Below Aspect Mastery III, Blizzard II ends in neutral. The pending state clears as soon as fire drops.
         if (inAf && startedInAf
-            && (actionId == BlizzardIII.CanonicalId || actionId == HighBlizzardII.CanonicalId
-                || (actionId == BlizzardII.CanonicalId && RoutineGuard.EffectiveLevel(frame) is >= FireIILevel and < BlizzardIIILevel)))
+            && actionId == BlizzardII.CanonicalId
+            && RoutineGuard.EffectiveLevel(frame) is >= FireIILevel and < BlizzardIIILevel)
         {
-            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key);
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key, 0);
         }
-        else if ((actionId == FireIII.CanonicalId || actionId == HighFireII.CanonicalId) && inUi && startedInUi)
+        else if ((actionId == BlizzardIII.CanonicalId || actionId == HighBlizzardII.CanonicalId)
+            && !(startedInUi && uiStacks >= ElementStackCap)
+            && !(inUi && currentUiStacks >= ElementStackCap))
         {
-            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key);
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key, ElementStackCap);
+        }
+        else if ((actionId == Blizzard.CanonicalId || actionId == BlizzardII.CanonicalId)
+            && !startedInAf && !startedInUi
+            && !inAf && !inUi)
+        {
+            SetElementTransition(nowMs, BlackMageElementTransition.ToUmbralIce, actionId, key, 1);
+        }
+        else if ((actionId == FireIII.CanonicalId || actionId == HighFireII.CanonicalId)
+            && !(startedInAf && startedAfStacks >= ElementStackCap)
+            && !(inAf && currentAfStacks >= ElementStackCap))
+        {
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key, ElementStackCap);
+        }
+        else if ((actionId == Fire.CanonicalId || actionId == FireII.CanonicalId)
+            && !startedInAf && !startedInUi
+            && !inAf && !inUi)
+        {
+            SetElementTransition(nowMs, BlackMageElementTransition.ToAstralFire, actionId, key, 1);
         }
         else if (actionId == Paradox.CanonicalId
             && inAf
@@ -501,9 +534,10 @@ internal sealed partial class BlackMageTracker
         _pendingIceMpActionKey = key;
     }
 
-    private void SetElementTransition(long nowMs, BlackMageElementTransition target, uint actionId, ActionCatalogKey key)
+    private void SetElementTransition(long nowMs, BlackMageElementTransition target, uint actionId, ActionCatalogKey key, byte targetStacks = ElementStackCap)
     {
         _elementTransition = target;
+        _elementTransitionTargetStacks = targetStacks;
         _elementTransitionUntilMs = nowMs + ElementTransitionGraceMs;
         _elementTransitionActionId = actionId;
         _elementTransitionActionKey = key;
@@ -529,6 +563,7 @@ internal sealed partial class BlackMageTracker
     private void ClearElementTransition()
     {
         _elementTransition = BlackMageElementTransition.None;
+        _elementTransitionTargetStacks = 0;
         _elementTransitionUntilMs = long.MinValue;
         _elementTransitionActionId = 0;
         _elementTransitionActionKey = default;
@@ -606,6 +641,8 @@ internal sealed partial class BlackMageTracker
         if (actionId == HighBlizzardII.CanonicalId) return HighBlizzardII.Key;
         if (actionId == UmbralSoul.CanonicalId) return UmbralSoul.Key;
         if (actionId == BlizzardIII.CanonicalId) return BlizzardIII.Key;
+        if (actionId == Fire.CanonicalId) return Fire.Key;
+        if (actionId == FireII.CanonicalId) return FireII.Key;
         if (actionId == FireIII.CanonicalId) return FireIII.Key;
         if (actionId == HighFireII.CanonicalId) return HighFireII.Key;
         if (actionId == Paradox.CanonicalId) return Paradox.Key;
@@ -785,6 +822,8 @@ internal sealed partial class BlackMageTracker
         if (key == HighBlizzardII.Key) return HighBlizzardII.CanonicalId;
         if (key == UmbralSoul.Key) return UmbralSoul.CanonicalId;
         if (key == BlizzardIII.Key) return BlizzardIII.CanonicalId;
+        if (key == Fire.Key) return Fire.CanonicalId;
+        if (key == FireII.Key) return FireII.CanonicalId;
         if (key == FireIII.Key) return FireIII.CanonicalId;
         if (key == HighFireII.Key) return HighFireII.CanonicalId;
         if (key == Paradox.Key) return Paradox.CanonicalId;

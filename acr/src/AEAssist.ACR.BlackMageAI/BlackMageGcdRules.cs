@@ -72,7 +72,8 @@ internal static class BlackMageGcdRules
                 ctx.HasCombatTarget
                 && !ctx.Gauge.InAstralFire
                 && !ctx.Gauge.InUmbralIce
-                && !ctx.IsHoldingForOgcdTransition,
+                && !ctx.IsHoldingForOgcdTransition
+                && !ctx.ElementTransitionPending,
             UnattributedRules),
         PriorityPhase<BlackMageContext>.Table(
             guard: static (in BlackMageContext ctx) =>
@@ -500,6 +501,8 @@ internal static class BlackMageGcdRules
                 ? Hit(Freeze)
                 : ResolverResult.NoDecision;
         }
+        if (ctx.PostIceMpPending)
+            return ResolverResult.NoDecision;
         if (level >= HighBlizzardIILevel && ctx.CanCast(HighBlizzardII))
             return ctx.ShouldWaitForManafont ? ResolverResult.NoDecision : Hit(HighBlizzardII);
         if (level < HighBlizzardIILevel && ctx.CanCast(BlizzardII))
@@ -608,8 +611,7 @@ internal static class BlackMageGcdRules
 
         // AF1/AF2 兜底升级：无火苗、无悖论、无可用瞬发但蓝量充足时优先升满 AF3，避免整轮 1 层火读火四；
         // 若身上残留临期即刻/三连（不足覆盖当前排队窗），短等其过期以避免临期排队误按瞬发硬读火三（#362）。
-        if (!ctx.PrecombatEngaging
-            && gauge.AstralFireStacks < ElementStackCap
+        if (gauge.AstralFireStacks < ElementStackCap
             && level >= FireIVLevel
             && mp is { } afUpgradeMp)
         {
@@ -696,7 +698,17 @@ internal static class BlackMageGcdRules
 
         // 读条受限（如移动或窄 MaxCastTimeMs 介于冰三 1.75s 半读条与炽炎 2.0s 之间）且火相仍有未完成工作时，
         // 绝不因冰三半读条落入窗内而提前切冰丢蓝/丢星极魂，交由移动瞬发兜底或即刻/三连处理。
+        var hasFireMpToSpend = mp is { } fireMp && (
+            level >= DespairLevel
+                ? fireMp >= DespairMinMp
+                : (level >= FireIVLevel
+                    ? fireMp >= Math.Min(ctx.NextFireIVCost, FireMpCost * 2)
+                    : fireMp >= FireMpCost * 2));
+        var hasUnfinishedFireWork = (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap)
+            || hasFireMpToSpend;
         var preserveAstralFire = ctx.PreserveFireMp
+            || hasUnfinishedFireWork
+            || ctx.PostIceMpPending
             || (ctx.CastConstrained
                 && !ctx.InstantReady
                 && !ctx.GcdDowntimeImminent
@@ -744,7 +756,9 @@ internal static class BlackMageGcdRules
                 && (gauge.UmbralHearts >= UmbralHeartCap || ctx.IceHeartsPending)
                 && (effectiveMp >= 9_000 || ctx.IceMpPending))
             {
-                if (level >= HighBlizzardIILevel && ctx.CanCast(HighBlizzardII))
+                if (ctx.PostIceMpPending)
+            return ResolverResult.NoDecision;
+        if (level >= HighBlizzardIILevel && ctx.CanCast(HighBlizzardII))
                     return Hit(HighBlizzardII);
                 if (level < HighBlizzardIILevel && ctx.CanCast(BlizzardII))
                     return Hit(BlizzardII);
@@ -1023,6 +1037,8 @@ internal static class BlackMageGcdRules
             return Hit(FireII);
         if (level is >= FireIILevel and < BlizzardIIILevel && mp < BlizzardIIMpCost)
             return mp >= BlizzardMpCost && ctx.CanCast(Blizzard) ? Hit(Blizzard) : ResolverResult.NoDecision;
+        if (ctx.PostIceMpPending)
+            return ResolverResult.NoDecision;
         if (level >= HighBlizzardIILevel && ctx.CanCast(HighBlizzardII))
             return Hit(HighBlizzardII);
         if (level < HighBlizzardIILevel && ctx.CanCast(BlizzardII))

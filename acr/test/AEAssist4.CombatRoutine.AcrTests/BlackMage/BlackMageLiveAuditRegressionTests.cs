@@ -1193,6 +1193,195 @@ public sealed class BlackMageLiveAuditRegressionTests
         }
     }
 
+    [Fact]
+    public void AspectTransitionHardcast_NeverDoubleQueuesFireIIIOrBlizzardIII()
+    {
+        var blm = LoadBlackMageReflective();
+        try
+        {
+            blm.ResetTuning();
+            var neutralGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
+            var af3Gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+            var ui1Gauge = new BlackMageGauge(0, 1, 0, 0, 0, 15_000, false, true, false, true);
+            var ui3Gauge = new BlackMageGauge(0, 3, 0, 0, 0, 15_000, false, true, false, true);
+
+            // 1. 无天语正在读爆炎（滑步排队窗内）以及刚读完未回包期间：绝不连读第二发爆炎；量谱升为 AF3 后立即正常接炽炎。
+            var firePolicy = blm.CreatePolicy();
+            var baseNeutral = BuildFrame(neutralGauge, mp: 10_000, moving: false, statuses: [], actionOverride: MarkInstantsZeroCast);
+            var castingFireIII = baseNeutral with
+            {
+                Player = baseNeutral.Player with
+                {
+                    IsCasting = true,
+                    CastActionId = BlackMageActions.FireIII.CanonicalId,
+                    CastRemainingMs = 450,
+                },
+                ExecutionWindow = baseNeutral.ExecutionWindow with { GcdRemainingMs = 450, CanSubmitGcd = true },
+            };
+            blm.InvokeObserve(firePolicy, castingFireIII);
+            Assert.Equal(ResolverOutcome.NoDecision, blm.InvokeGcd(firePolicy, castingFireIII).Outcome);
+
+            var staleNeutralAfterCast = baseNeutral with
+            {
+                Header = baseNeutral.Header with { SampledAtMs = baseNeutral.Header.SampledAtMs + 500 },
+                ExecutionWindow = baseNeutral.ExecutionWindow with { GcdRemainingMs = 0, CanSubmitGcd = true },
+            };
+            blm.InvokeObserve(firePolicy, staleNeutralAfterCast);
+            Assert.Equal(ResolverOutcome.NoDecision, blm.InvokeGcd(firePolicy, staleNeutralAfterCast).Outcome);
+
+            var settledAf3 = BuildFrame(af3Gauge, mp: 8_000, moving: false, statuses: [], actionOverride: MarkInstantsZeroCast) with
+            {
+                Header = baseNeutral.Header with { SampledAtMs = baseNeutral.Header.SampledAtMs + 700 },
+            };
+            blm.InvokeObserve(firePolicy, settledAf3);
+            var afterAf3Gcd = blm.InvokeGcd(firePolicy, settledAf3);
+            Assert.Equal(ResolverOutcome.Execute, afterAf3Gcd.Outcome);
+            Assert.Equal(BlackMageActions.FireIV.Key, afterAf3Gcd.Intent.ActionKey);
+
+            // 2. UI1 正在读冰封（滑步排队窗内）以及刚读完未升 UI3 期间：绝不连读第二发冰封。
+            var icePolicy = blm.CreatePolicy();
+            var baseUi1 = BuildFrame(ui1Gauge, mp: 2_000, moving: false, statuses: [], actionOverride: MarkInstantsZeroCast);
+            var castingBlizzardIII = baseUi1 with
+            {
+                Player = baseUi1.Player with
+                {
+                    IsCasting = true,
+                    CastActionId = BlackMageActions.BlizzardIII.CanonicalId,
+                    CastRemainingMs = 450,
+                },
+                ExecutionWindow = baseUi1.ExecutionWindow with { GcdRemainingMs = 450, CanSubmitGcd = true },
+            };
+            blm.InvokeObserve(icePolicy, castingBlizzardIII);
+            Assert.Equal(ResolverOutcome.NoDecision, blm.InvokeGcd(icePolicy, castingBlizzardIII).Outcome);
+
+            var staleUi1AfterCast = baseUi1 with
+            {
+                Header = baseUi1.Header with { SampledAtMs = baseUi1.Header.SampledAtMs + 500 },
+                ExecutionWindow = baseUi1.ExecutionWindow with { GcdRemainingMs = 0, CanSubmitGcd = true },
+            };
+            blm.InvokeObserve(icePolicy, staleUi1AfterCast);
+            Assert.Equal(ResolverOutcome.NoDecision, blm.InvokeGcd(icePolicy, staleUi1AfterCast).Outcome);
+
+            var settledUi3 = BuildFrame(ui3Gauge, mp: 2_000, moving: false, statuses: [], actionOverride: MarkInstantsZeroCast) with
+            {
+                Header = baseUi1.Header with { SampledAtMs = baseUi1.Header.SampledAtMs + 700 },
+            };
+            blm.InvokeObserve(icePolicy, settledUi3);
+            var afterUi3Gcd = blm.InvokeGcd(icePolicy, settledUi3);
+            Assert.Equal(ResolverOutcome.Execute, afterUi3Gcd.Outcome);
+            Assert.Equal(BlackMageActions.BlizzardIV.Key, afterUi3Gcd.Intent.ActionKey);
+        }
+        finally
+        {
+            blm.ResetTuning();
+        }
+    }
+
+    [Fact]
+    public void AstralFire1FullMpWithHearts_UpgradesViaFireIII_AndNeverFallsThroughToBlizzardIII()
+    {
+        var blm = LoadBlackMageReflective();
+        try
+        {
+            blm.ResetTuning();
+            var af1FullGauge = new BlackMageGauge(0, 0, 1, 3, 0, 15_000, false, false, true, true);
+
+            // 1. 战斗中 AF1 + UH3 + 10000 MP（无火苗无悖论）：必打爆炎升满 AF3。
+            var combatFrame = BuildFrame(af1FullGauge, mp: 10_000, moving: false, statuses: [], actionOverride: MarkInstantsZeroCast);
+            var combatRes = blm.InvokeGcd(blm.CreatePolicy(), combatFrame);
+            Assert.Equal(ResolverOutcome.Execute, combatRes.Outcome);
+            Assert.Equal(BlackMageActions.FireIII.Key, combatRes.Intent.ActionKey);
+
+            // 2. 接战预拉（PrecombatEngaging）AF1 + UH3 + 10000 MP：同样必打爆炎升满 AF3，绝不误读冰封。
+            var precombatFrame = combatFrame with
+            {
+                Encounter = combatFrame.Encounter with { InCombat = false },
+                Entities = new[]
+                {
+                    combatFrame.Entities.Span[0] with { InCombat = true },
+                },
+            };
+            var precombatRes = blm.InvokeGcd(blm.CreatePolicy(), precombatFrame);
+            Assert.Equal(ResolverOutcome.Execute, precombatRes.Outcome);
+            Assert.Equal(BlackMageActions.FireIII.Key, precombatRes.Intent.ActionKey);
+
+            // 3. 读条受限（如狭窄 MaxCastTimeMs 导致 FireIII 与 FireIV 均不可用，但半读条/其他条件下绝不误落入 BlizzardIII）。
+            var blockedFrame = BuildFrame(
+                af1FullGauge,
+                mp: 10_000,
+                moving: false,
+                statuses: [],
+                worldHints: new WorldHints { IsAvailable = true, IsPositionSafe = true, MaxCastTimeMs = 1_500 },
+                actionOverride: state => state.ActionKey == BlackMageActions.BlizzardIII.Key
+                    ? state with { CastTimeMs = 1_000 }
+                    : MarkInstantsZeroCast(state));
+            var blockedRes = blm.InvokeGcd(blm.CreatePolicy(), blockedFrame);
+            Assert.NotEqual(BlackMageActions.BlizzardIII.Key, blockedRes.Intent.ActionKey);
+        }
+        finally
+        {
+            blm.ResetTuning();
+        }
+    }
+
+    [Fact]
+    public void FreezeThenTransposeToAf1WithDelayedMp_WaitsForMpAndNeverCastsBlizzardIII()
+    {
+        var blm = LoadBlackMageReflective();
+        try
+        {
+            blm.ResetTuning();
+            var completeLoss = new EventLoss(EventLossKind.Complete, null);
+            var freezeEffect = new CombatEvent(
+                Kind: CombatEventKind.ActionEffect,
+                ActorObjectId: 1,
+                ActionId: BlackMageActions.Freeze.CanonicalId,
+                ObservedAtMs: 5_000,
+                SourceOrdinal: 0,
+                SourceSequence: 201,
+                TargetObjectId: BossId,
+                ErrorCode: ErrorCode.None);
+
+            // 1. UI3 下观测到 Freeze 的 ActionEffect（此时 UH=0, MP=0，建立冰相待回蓝/待灵极心宽限）。
+            var ui3EmptyGauge = new BlackMageGauge(0, 3, 0, 0, 0, 15_000, false, true, false, true);
+            var policy = blm.CreatePolicy();
+            var freezeFrame = BuildFrame(
+                ui3EmptyGauge, mp: 0, moving: false, statuses: [],
+                canSubmitOgcd: true, gcdRemainingMs: 350, actionOverride: MarkInstantsZeroCast) with
+            {
+                Events = new CombatEventBatch(4_900, 5_000, completeLoss, new[] { freezeEffect }),
+            };
+            blm.InvokeObserve(policy, freezeFrame);
+
+            // 2. 100ms 后已星灵移位切入 AF1，但客户端 MP 仍未到账（MP=0）：单目标 Gcd 返回 NoDecision，绝不误读冰封。
+            var af1DelayedGauge = new BlackMageGauge(0, 0, 1, 0, 0, 15_000, false, false, true, true);
+            var af1DelayedFrame = BuildFrame(
+                af1DelayedGauge, mp: 0, moving: false, statuses: [],
+                canSubmitOgcd: false, gcdRemainingMs: 0, actionOverride: MarkInstantsZeroCast) with
+            {
+                Header = freezeFrame.Header with { SampledAtMs = 5_100 },
+            };
+            blm.InvokeObserve(policy, af1DelayedFrame);
+            Assert.Equal(ResolverOutcome.NoDecision, blm.InvokeGcd(policy, af1DelayedFrame).Outcome);
+
+            // 3. 再过 100ms 回蓝 + 3 灵极心到账（AF1 + UH3 + 10000 MP）：单目标 Gcd 立即返回 FireIII 升满 AF3。
+            var af1ConfirmedFrame = BuildFrame(
+                af1DelayedGauge with { UmbralHearts = 3 }, mp: 10_000, moving: false, statuses: [],
+                canSubmitOgcd: false, gcdRemainingMs: 0, actionOverride: MarkInstantsZeroCast) with
+            {
+                Header = freezeFrame.Header with { SampledAtMs = 5_200 },
+            };
+            blm.InvokeObserve(policy, af1ConfirmedFrame);
+            var afterConfirmGcd = blm.InvokeGcd(policy, af1ConfirmedFrame);
+            Assert.Equal(ResolverOutcome.Execute, afterConfirmGcd.Outcome);
+            Assert.Equal(BlackMageActions.FireIII.Key, afterConfirmGcd.Intent.ActionKey);
+        }
+        finally
+        {
+            blm.ResetTuning();
+        }
+    }
+
     private static ActionStateSnapshot MarkInstantsZeroCast(ActionStateSnapshot state) =>
         state with
         {

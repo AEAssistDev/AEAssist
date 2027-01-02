@@ -382,6 +382,7 @@ internal readonly ref struct BlackMageContext
 
     public bool IceMpPending => TrackerSnapshot.IsIceMpPending(Frame, in _gauge);
     public bool IceHeartsPending => TrackerSnapshot.IsIceHeartsPending(Frame, in _gauge);
+    public bool PostIceMpPending => TrackerSnapshot.IsPostIceMpPending(Frame, in _gauge);
     public uint PendingIceMpGain => TrackerSnapshot.GetPendingIceMpGain(Frame, in _gauge);
     public uint? EffectiveIceMp => Mp is { } rawMp ? Math.Min(MaxMp, rawMp + PendingIceMpGain) : null;
     public bool ElementTransitionPending => TrackerSnapshot.IsElementTransitionPending(Frame, in _gauge);
@@ -476,6 +477,7 @@ internal readonly ref struct BlackMageContext
         && Mp < FlareMinMp
         && Gauge.AstralSoulStacks < AstralSoulCap
         && !ShouldWaitForManafont
+        && !PostIceMpPending
         && !ElementTransitionPending
         && !TransposePending
         && Level >= TransposeLevel

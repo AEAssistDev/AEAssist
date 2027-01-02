@@ -474,6 +474,124 @@ public sealed class BlackMageIntentCollabP1BTests
     }
 
     [Fact]
+    public void MovingWithInherentInstant_CommitsZeroStopAndBypassesHysteresisFromStationaryStop()
+    {
+        var blm = LoadBlackMageReflective();
+        var channel = new RecordingCommitmentChannel();
+        var policy = blm.CreatePolicy(null, channel);
+        var gauge = new BlackMageGauge(
+            PolyglotStacks: 1,
+            UmbralIceStacks: 0,
+            AstralFireStacks: 3,
+            UmbralHearts: 2,
+            AstralSoulStacks: 2,
+            EnochianRemainingMs: 12_000,
+            IsParadoxActive: false,
+            InUmbralIce: false,
+            InAstralFire: true,
+            IsEnochianActive: true);
+
+        // 1. 先静止无分段 + SlidecastRatchet 发布停步承诺（NeedStopBeforeNextCast = true, PlannedNextCastMs = 2000）。
+        var stationaryFrame = BuildFrame(
+            gauge,
+            mp: 10_000,
+            statuses: [],
+            worldHints: new WorldHints
+            {
+                IsAvailable = true,
+                IsPositionSafe = true,
+                CasterMobility = new CasterMobilityHints
+                {
+                    Flags = CasterMobilityFlags.IsAvailable,
+                    Regime = CasterMovementRegime.SlidecastRatchet,
+                },
+            },
+            gcdDurationMs: 2_500);
+        blm.InvokeObserve(policy, stationaryFrame);
+        Assert.True(channel.TryGetLatest(stationaryFrame.Header.SampledAtMs, out var stopCommit));
+        Assert.True(stopCommit.NeedStopBeforeNextCast);
+        Assert.Equal(2_000, stopCommit.PlannedNextCastMs);
+
+        // 2. 50ms 后跑机制移动（仍在 220ms 滞回窗内），分别验证无分段与可放松分段下：
+        //    持有固有瞬发（Xenoglossy / Paradox / HighThunder / Firestarter / Despair）时必须立刻穿透滞回并发布 0ms 不停步承诺。
+        var movingNoSegFrame = stationaryFrame with
+        {
+            Header = stationaryFrame.Header with { SampledAtMs = stationaryFrame.Header.SampledAtMs + 50 },
+            Player = stationaryFrame.Player with { IsMoving = true },
+            WorldHints = new WorldHints
+            {
+                IsAvailable = true,
+                IsPositionSafe = true,
+                CasterMobility = new CasterMobilityHints
+                {
+                    Flags = CasterMobilityFlags.IsAvailable,
+                    Regime = CasterMovementRegime.PlannedInstant,
+                },
+            },
+        };
+        blm.InvokeObserve(policy, movingNoSegFrame);
+        Assert.True(channel.TryGetLatest(movingNoSegFrame.Header.SampledAtMs, out var movingNoSegCommit));
+        Assert.Equal(0, movingNoSegCommit.PlannedNextCastMs);
+        Assert.False(movingNoSegCommit.NeedStopBeforeNextCast);
+        Assert.False(movingNoSegCommit.RequestSlidecastAdvance);
+
+        var planWithSlack = MovementPlanIntent.Create(
+            nextUntargetableInMs: -1,
+            nextUntargetableDurationMs: 0,
+            horizonMs: 15_000,
+            targetabilityFlags: TargetabilityFlags.HasValidTarget,
+            intentFlags: MovementIntentFlags.IsAvailable,
+            segments:
+            [
+                new MovementSegment
+                {
+                    StartEarliestMs = 0,
+                    DeadlineMs = 4_350,
+                    DistanceYalms = 8.5f,
+                    MaxSingleStopMs = 0,
+                    Probability = 1.0f,
+                    Flags = MovementSegmentFlags.ContinuousRequired,
+                },
+            ]);
+        var scenarios = new (BlackMageGauge Gauge, uint Mp, StatusSnapshot[] Statuses)[]
+        {
+            (gauge, 10_000, []), // Xenoglossy
+            (gauge with { PolyglotStacks = 0, IsParadoxActive = true }, 10_000, []), // Paradox
+            (gauge with { PolyglotStacks = 0 }, 10_000, [new StatusSnapshot(1, BlackMageJobFacts.ThunderheadStatus, 1, 20_000, 0)]), // HighThunder
+            (gauge with { PolyglotStacks = 0 }, 10_000, [new StatusSnapshot(1, BlackMageJobFacts.FirestarterStatus, 1, 20_000, 0)]), // Firestarter
+            (gauge with { PolyglotStacks = 0, UmbralHearts = 0 }, 800, []), // Despair
+        };
+
+        foreach (var (sGauge, sMp, sStatuses) in scenarios)
+        {
+            var sChannel = new RecordingCommitmentChannel();
+            var sPolicy = blm.CreatePolicy(null, sChannel);
+            var sFrame = BuildFrame(
+                sGauge,
+                mp: sMp,
+                statuses: sStatuses,
+                worldHints: new WorldHints
+                {
+                    IsAvailable = true,
+                    IsPositionSafe = true,
+                    MovementPlan = planWithSlack,
+                    CasterMobility = new CasterMobilityHints
+                    {
+                        Flags = CasterMobilityFlags.IsAvailable,
+                        Regime = CasterMovementRegime.PlannedInstant,
+                    },
+                },
+                gcdDurationMs: 2_500);
+            sFrame = sFrame with { Player = sFrame.Player with { IsMoving = true } };
+            blm.InvokeObserve(sPolicy, sFrame);
+            Assert.True(sChannel.TryGetLatest(sFrame.Header.SampledAtMs, out var sCommit));
+            Assert.Equal(0, sCommit.PlannedNextCastMs);
+            Assert.False(sCommit.NeedStopBeforeNextCast);
+            Assert.False(sCommit.RequestSlidecastAdvance);
+        }
+    }
+
+    [Fact]
     public void GcdOgcdAndCommitmentPublishing_AllocateZeroBytes()
     {
         var blm = LoadBlackMageReflective();
