@@ -264,6 +264,53 @@ public sealed class DutyFlowIssue215And1063RegressionTests
         Assert.Equal(StuckRecoveryStage.MicroDeflect, engine.WatchdogStage);
     }
 
+    [Fact]
+    public void AutoSlopeBypassIsSuppressedWhenMicroDeflectRecoversAfterDirectWalkStall()
+    {
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 974u,
+            DutyKey = "ktisis_opening_balcony_guard",
+            DisplayName = "Ktisis Opening Balcony Guard",
+            MinLevel = 87,
+            Nodes =
+            [
+                new DutyFlowNode
+                {
+                    Id = "pull_1",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = new DutyFlowVector3(0.125f, 500.0f, 218.113f),
+                    ToleranceYalms = 2.5f,
+                    NavigationMode = DutyFlowNavigationMode.Auto
+                }
+            ]
+        };
+
+        var engine = new DutyFlowEngine(new StubFlowPort());
+        var balconyEdge = new Vector3(3.2f, 506.0f, 235.0f);
+        Assert.True(engine.Start(doc, DutyFlowRoleCategory.Ranged, balconyEdge, nowSec: 0f).IsValid);
+
+        // 首帧水平 17.2y、高差 6.0y、坡度 0.35 触发自动斜坡直走。
+        var s0 = engine.Tick(MakeContext(balconyEdge, nowSec: 0f));
+        Assert.True(s0.MoveRequest.BypassNavmesh);
+
+        // 顶在二楼阳台栏杆原地停滞 3.2s 进入 MicroDeflect。
+        var sDeflect = engine.Tick(MakeContext(balconyEdge, nowSec: 3.2f));
+        Assert.Equal(StuckRecoveryStage.MicroDeflect, sDeflect.StuckDecision.Stage);
+
+        // 沿栏杆横移 1.6y 滑出气泡触发 MicroDeflect -> Normal（ShouldReplan=true）：
+        // 由于上一帧正处于自动斜坡直走中，必须立即解除并抑制自动直走，交回 Navex 绕楼梯寻路。
+        var slidAlongRailing = new Vector3(4.8f, 506.0f, 235.0f);
+        var sRecovered = engine.Tick(MakeContext(slidAlongRailing, nowSec: 3.6f));
+        Assert.Equal(StuckRecoveryStage.Normal, sRecovered.StuckDecision.Stage);
+        Assert.True(sRecovered.StuckDecision.ShouldReplan);
+        Assert.False(sRecovered.MoveRequest.BypassNavmesh);
+
+        // 后续帧仍保持回退 Navex，不再重新锁存自动斜坡直走撞栏杆。
+        var sFollow = engine.Tick(MakeContext(new Vector3(5.6f, 506.0f, 235.0f), nowSec: 4.0f));
+        Assert.False(sFollow.MoveRequest.BypassNavmesh);
+    }
+
     private static DutyFlowContext MakeContext(
         Vector3 pos,
         float nowSec,

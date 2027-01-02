@@ -47,13 +47,14 @@ public sealed partial class DutyFlowEngine
         if (stuck.ShouldAbortDuty)
             return Fail(DutyFlowFailureReason.StuckAbort, $"Watchdog aborted after {stuck.StuckDurationSec:F1}s stuck.", abortDuty: true, stuck: stuck);
 
-        // Auto 启发式斜坡直走若在直走本身执行期间被看门狗升阶至 NavexReplan（例如折返楼梯或带护栏坡道）：
-        // 解除当前目标段的自动直走锁存并回退至 Navex 寻路脱困（显式 DirectWalk / BypassNavmesh 节点不受影响）。
-        // 严禁在 Navex 失败触发的 MicroDeflect 恢复（Stage==Normal）首帧误置抑制标记，避免永久锁死回失败的 Navex。
+        // Auto 启发式斜坡直走若在直走本身执行期间（WasAutoSlopeBypassLastTick 且非 NavexFailed）触发了重算，
+        // 无论是升阶至 NavexReplan 还是 MicroDeflect 滑出恢复（Stage==Normal）发一次性 ShouldReplan，
+        // 都解除当前目标段的自动直走锁存并回退至 Navex 寻路脱困（显式 DirectWalk / BypassNavmesh 节点不受影响）。
+        // 非自动斜坡直走期间的 MicroDeflect 恢复不会进入该分支，避免误将斜坡永久锁死回失败的 Navex。
         var effectiveBypass = bypassNavmesh;
         if (effectiveBypass
             && stuck.ShouldReplan
-            && stuck.Stage == StuckRecoveryStage.NavexReplan
+            && (stuck.Stage == StuckRecoveryStage.NavexReplan || stuck.Stage == StuckRecoveryStage.Normal)
             && _node.WasAutoSlopeBypassLastTick
             && ctx.MacroBlockKind != MacroNavigationBlockKind.NavexFailed
             && _node.HasLatchedSlopeBypass
