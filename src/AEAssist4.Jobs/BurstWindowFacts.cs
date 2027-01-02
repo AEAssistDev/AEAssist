@@ -11,32 +11,32 @@ namespace AEAssist4.Jobs;
 public static class BurstWindowFacts
 {
     /// <summary>职业的爆发窗口事实：<see cref="BurstActionId"/> 是定时爆发技，<see cref="BurstStatusIds"/> 是对应增伤状态。</summary>
-    public readonly record struct BurstWindow(uint BurstActionId, uint[] BurstStatusIds);
+    public readonly record struct BurstWindow(uint BurstActionId, ReadOnlyMemory<uint> BurstStatusIds);
 
     private static readonly IReadOnlyDictionary<JobId, BurstWindow> Facts = new Dictionary<JobId, BurstWindow>
     {
         [JobId.Paladin] = new(Paladin.PaladinActions.FightOrFlight.CanonicalId,
-            [Paladin.PaladinJobFacts.FightOrFlightStatus]),
+            new uint[] { Paladin.PaladinJobFacts.FightOrFlightStatus }),
         [JobId.Gunbreaker] = new(Gunbreaker.GunbreakerActions.NoMercy.CanonicalId,
-            [Gunbreaker.GunbreakerJobFacts.NoMercyStatus]),
+            new uint[] { Gunbreaker.GunbreakerJobFacts.NoMercyStatus }),
         [JobId.Monk] = new(Monk.MonkActions.RiddleOfFire.CanonicalId,
-            [Monk.MonkJobFacts.RiddleOfFireStatus, Monk.MonkJobFacts.BrotherhoodStatus]),
+            new uint[] { Monk.MonkJobFacts.RiddleOfFireStatus, Monk.MonkJobFacts.BrotherhoodStatus }),
         [JobId.Dragoon] = new(Dragoon.DragoonActions.LanceCharge.CanonicalId,
-            [Dragoon.DragoonJobFacts.LanceChargeStatus, Dragoon.DragoonJobFacts.BattleLitanyStatus]),
+            new uint[] { Dragoon.DragoonJobFacts.LanceChargeStatus, Dragoon.DragoonJobFacts.BattleLitanyStatus }),
         [JobId.Reaper] = new(Reaper.ReaperActions.ArcaneCircle.CanonicalId,
-            [Reaper.ReaperJobFacts.ArcaneCircleStatus]),
+            new uint[] { Reaper.ReaperJobFacts.ArcaneCircleStatus }),
         [JobId.Bard] = new(Bard.BardActionIds.RagingStrikes,
-            [Bard.BardJobStatusIds.RagingStrikes, Bard.BardJobStatusIds.RadiantFinale]),
+            new uint[] { Bard.BardJobStatusIds.RagingStrikes, Bard.BardJobStatusIds.RadiantFinale }),
         [JobId.Dancer] = new(Dancer.DancerActions.TechnicalStep.CanonicalId,
-            [Dancer.DancerJobFacts.TechnicalFinishStatus, Dancer.DancerJobFacts.DevilmentStatus]),
+            new uint[] { Dancer.DancerJobFacts.TechnicalFinishStatus, Dancer.DancerJobFacts.DevilmentStatus }),
         [JobId.Summoner] = new(Summoner.SummonerActions.SearingLight.CanonicalId,
-            [Summoner.SummonerJobFacts.SearingLightStatus]),
+            new uint[] { Summoner.SummonerJobFacts.SearingLightStatus }),
         [JobId.RedMage] = new(RedMage.RedMageActions.Embolden.CanonicalId,
-            [RedMage.RedMageJobFacts.EmboldenSelfStatus, RedMage.RedMageJobFacts.EmboldenPartyStatus]),
+            new uint[] { RedMage.RedMageJobFacts.EmboldenSelfStatus, RedMage.RedMageJobFacts.EmboldenPartyStatus }),
         [JobId.Pictomancer] = new(Pictomancer.PictomancerActions.StarryMuse.CanonicalId,
-            [Pictomancer.PictomancerJobFacts.Starry]),
+            new uint[] { Pictomancer.PictomancerJobFacts.Starry }),
         [JobId.Astrologian] = new(Astrologian.AstrologianActions.Divination.CanonicalId,
-            [Astrologian.AstrologianJobFacts.DivinationStatus]),
+            new uint[] { Astrologian.AstrologianJobFacts.DivinationStatus }),
     };
 
     /// <summary>查询职业的定时爆发增伤窗口事实；没有定时爆发窗的职业（常驻增益、治疗等）返回 false。</summary>

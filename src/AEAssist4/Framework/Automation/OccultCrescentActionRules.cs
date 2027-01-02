@@ -197,9 +197,12 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
             return true;
         }
         var cooldownMs = actions.GetCooldownMs(window.BurstActionId);
-        // 爆发技冷却读不到（未知哨兵）时不做对齐假设，避免永远拦截。
+        // 爆发技冷却读不到（未知哨兵）时不做对齐假设，避免永远拦截；离开就绪态即清零就绪计时。
         if (float.IsPositiveInfinity(cooldownMs) || cooldownMs < 0f)
+        {
+            _burstReadySinceMs.Remove(window.BurstActionId);
             return true;
+        }
         if (cooldownMs > BurstAlignWindowMs)
         {
             _burstReadySinceMs.Remove(window.BurstActionId);
@@ -221,16 +224,17 @@ internal sealed class OccultCrescentActionRules(IMemApiAction actions, IMemApiDa
     }
 
     // 本职业定时爆发增伤状态任一处于生效期（事实表来自 BurstWindowFacts，不含常驻维护增益/减伤姿态/爆发药）。
-    private static bool OwnDamageBuffActive(in CombatFrame frame, ulong playerId, uint[] burstStatusIds)
+    private static bool OwnDamageBuffActive(in CombatFrame frame, ulong playerId, ReadOnlyMemory<uint> burstStatusIds)
     {
         var statuses = frame.Statuses.Span;
+        var ids = burstStatusIds.Span;
         for (var index = 0; index < statuses.Length; index++)
         {
             ref readonly var status = ref statuses[index];
             if (status.TargetObjectId != playerId || status.StatusId == 0)
                 continue;
-            for (var idIndex = 0; idIndex < burstStatusIds.Length; idIndex++)
-                if (burstStatusIds[idIndex] == status.StatusId)
+            for (var idIndex = 0; idIndex < ids.Length; idIndex++)
+                if (ids[idIndex] == status.StatusId)
                     return true;
         }
         return false;

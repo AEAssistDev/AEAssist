@@ -1344,6 +1344,27 @@ public sealed class DutyActionSchedulingTests
         Assert.False(scheduler.ExecuteFrame(waiting, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
     }
 
+    [Fact]
+    public void BurstAlignResetsReadyTimerAtCombatBoundaryForBackToBackFates()
+    {
+        // 同图连续 FATE：第一战就绪态留下计时后脱战，下一战起手仍须完整等待增伤先开。
+        const uint iainuki = 41605;
+        var scheduler = CreateScheduler(BurstAligned(iainuki), [iainuki], burstCooldownMs: 0f);
+        var combo = new ComboSnapshot(3539, 20_000);
+        var first = BurstAlignFrame(JobId.Paladin, null, elapsedMs: 60_000, combo: combo);
+        Assert.False(scheduler.ExecuteFrame(first, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+        // 同图脱战（战斗结束）：调度器清空自动化层战斗内状态（含辅助技就绪计时）。
+        var outOfCombat = first with
+        {
+            Encounter = first.Encounter with { InCombat = false },
+            Player = first.Player with { InCombat = false }
+        };
+        scheduler.ExecuteFrame(outOfCombat, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false);
+        // 30 秒后第二战开打（战斗时长重置）：若残留计时未清，起手等待会被立即截短跳过。
+        var second = BurstAlignFrame(JobId.Paladin, null, elapsedMs: 5_000, sampledAtMs: FirstFrameSampledAtMs + 30_000, combo: combo);
+        Assert.False(scheduler.ExecuteFrame(second, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
     private static EnemyListSnapshot ThreatList(params ulong[] ids) => new(
         Availability.Available,
         ids.Select(id => new EnemyListEntry(id, 10)).ToArray());
