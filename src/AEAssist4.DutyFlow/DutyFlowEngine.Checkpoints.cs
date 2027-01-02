@@ -116,7 +116,7 @@ public sealed partial class DutyFlowEngine
         for (var i = 0; i <= last; i++)
         {
             var node = _document.Nodes[_recoveryRoute[i]];
-            var count = node.Kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition
+            var count = node.Kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition or DutyFlowNodeKind.BossArena
                 ? node.Waypoints.Count : 0;
             var maxWaypoint = i == last ? Math.Min(count, _preDeathWaypointIndex) : count;
             for (var wp = 0; wp <= maxWaypoint; wp++)
@@ -156,7 +156,7 @@ public sealed partial class DutyFlowEngine
             for (var i = 0; i <= last; i++)
             {
                 var node = _document.Nodes[_recoveryRoute[i]];
-                var count = node.Kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition
+                var count = node.Kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition or DutyFlowNodeKind.BossArena
                     ? node.Waypoints.Count : 0;
                 var maxWaypoint = i == last ? Math.Min(count, _preDeathWaypointIndex) : count;
                 for (var wp = 0; wp <= maxWaypoint; wp++)

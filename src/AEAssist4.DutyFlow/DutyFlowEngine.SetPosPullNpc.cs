@@ -136,6 +136,14 @@ public sealed partial class DutyFlowEngine
 
             if (node.Kind == DutyFlowNodeKind.BossArena)
             {
+                target = _node.WaypointIndex < node.Waypoints.Count
+                    ? node.Waypoints[_node.WaypointIndex].ToVector3()
+                    : node.Position.ToVector3();
+                return true;
+            }
+
+            if (node.Kind == DutyFlowNodeKind.Interactable)
+            {
                 target = node.Position.ToVector3();
                 return true;
             }
@@ -666,12 +674,15 @@ public sealed partial class DutyFlowEngine
     /// </summary>
     private bool ShouldWaitAfterSetPosWaypointArrival(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
     {
+        var hostileRadius = node.Kind == DutyFlowNodeKind.BossArena
+            ? MathF.Max(node.ClearRadiusYalms, 15f)
+            : node.ClearRadiusYalms;
         if (!ShouldUseSetPosLandingSettle(in ctx, target)
             || node.IgnoreCombat
             || _node.HadCombatOnCurrentNode
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, target)
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, node.Position.ToVector3())
-            || HasHostileWithin(in ctx, target, node.ClearRadiusYalms))
+            || HasHostileWithin(in ctx, target, hostileRadius))
         {
             return false;
         }
