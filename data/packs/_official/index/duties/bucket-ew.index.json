@@ -428,7 +428,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/d03vanaspati/flow.json",
-      "sha256": "be45888eae1d83a51607763f0a5ee023836ca64e6fb24884cf429994a245e330",
+      "sha256": "ddfdc9c09f0306553bc069f7bc3e34698a13972eae7b184b89624a4b6f9ec79f",
       "sourceId": "_official",
       "territoryId": 970,
       "cfcId": 789
@@ -451,14 +451,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/d04ktisis_hyperboreia/scripts",
-      "sha256": "e3fe3b6ca8aff4d7e73157e5b383340e3a376dfdf423ef5bc9b17154cbb43bf1",
+      "sha256": "77c1aa32153f1efbd9f6c8791de8ac0bcaa90a80eeee61bea283a836fdacd9f5",
       "sourceId": "_official",
       "territoryId": 974,
       "scriptDirectory": "duties/d04ktisis_hyperboreia/scripts",
       "files": [
         {
           "path": "duties/d04ktisis_hyperboreia/scripts/D04ktisisHyperboreiaEncounterScript.cs",
-          "sha256": "80a4697346fb889be9fa01b851aafcf1a381affd4470c6fac8fcb18c00bae928"
+          "sha256": "72bf3d6d4e991697fcdacc85df74ca33b35cb514d4722de46fad8b05baafc67b"
         }
       ]
     },
@@ -468,7 +468,7 @@
       "variant": "default",
       "root": "bundle",
       "path": "duties/d04ktisis_hyperboreia/flow.json",
-      "sha256": "8ab06de41d8b34b9f275c302eda752f12287cb1979c78ca9a077078426282150",
+      "sha256": "8bfc4f42bfe3e3c62d0f9cf3560f206e3730682090ff399d1b429cd042908550",
       "sourceId": "_official",
       "territoryId": 974,
       "cfcId": 787
@@ -479,11 +479,11 @@
       "variant": "ecs-d04ktisis_hyperboreia",
       "root": "bundle",
       "path": "duties/d04ktisis_hyperboreia/timeline/forecast.json",
-      "sha256": "a014a4b5d4094d15d08fa509b0daec86902372dc3f657c249431ae8b4b6c0f0d",
+      "sha256": "a2bc1162019e711440cc32066ecbe98da18c033af32a02fdb747a4c95ff4acb1",
       "sourceId": "_official",
       "territoryId": 974,
       "encounterId": "ecs-d04ktisis_hyperboreia",
-      "encounterHash": "731b9f50fc61ca05"
+      "encounterHash": "27183e9fba26301d"
     },
     {
       "dutyKey": "d05aitiascope",

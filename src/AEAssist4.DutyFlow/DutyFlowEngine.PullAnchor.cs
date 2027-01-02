@@ -27,7 +27,10 @@ public sealed partial class DutyFlowEngine
         for (var wpStep = 0; wpStep < MaxSameTickAdvances; wpStep++)
         {
             // 战斗位移后跳过已经越过的旧路点，避免脱战后往回倒跑。
+            var prevWpIndex = _node.Pull.WaypointIndex;
             SkipPassedWaypoints(ctx.PlayerPosition, node);
+            if (_node.Pull.WaypointIndex != prevWpIndex)
+                _node.Pull.HadCombatOnCurrentNode = false;
 
             var isFinalAnchor = _node.Pull.WaypointIndex >= node.Waypoints.Count;
             var target = isFinalAnchor
@@ -58,7 +61,8 @@ public sealed partial class DutyFlowEngine
                     return combatLandingResult;
 
                 AbortActiveSetPosPullNpcIfNeeded();
-                _node.Pull.HadCombatOnCurrentNode = true;
+                if (IsWithinHeight(ctx.PlayerPosition, target, MathF.Max(node.ClearRadiusYalms, node.ToleranceYalms), CrossFloorDeltaYalms))
+                    _node.Pull.HadCombatOnCurrentNode = true;
                 ClearSetPosPullNpcPostLandingTimer();
                 ClearSetPosPullNpcWaypointSettleTimer();
                 _node.Pull.EngageWaitTimer.Reset();
@@ -139,6 +143,7 @@ public sealed partial class DutyFlowEngine
 
                     ClearSetPosPullNpcWaypointSettleTimer();
                     _node.Pull.WaypointIndex++;
+                    _node.Pull.HadCombatOnCurrentNode = false;
                     ResetAutoSlopeSegmentState();
                     continue;
                 }

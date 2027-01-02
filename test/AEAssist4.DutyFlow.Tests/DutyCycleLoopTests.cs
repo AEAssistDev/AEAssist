@@ -903,8 +903,13 @@ public sealed partial class DutyCycleLoopTests
         public bool IsLevelingDungeon(uint contentFinderConditionId) => true;
         public int DutyCalls { get; private set; }
         public DutyFlowPortResult OpenDutyPanel(DutyEntryMode entryMode) { DutyCalls++; return DutyFlowPortResult.Succeeded; }
+        public bool QueuePending { get; set; }
         public DutyFlowPortResult QueueDuty(DutyEntryMode mode, uint id, ReadOnlySpan<byte> members, in DutyQueueOptions options)
-        { DutyCalls++; return Record("queue"); }
+        {
+            DutyCalls++;
+            Events.Add("queue");
+            return QueuePending ? DutyFlowPortResult.Waiting() : DutyFlowPortResult.Succeeded;
+        }
         public DutyQueueState GetQueueState() { DutyCalls++; return DutyQueueState.Idle; }
         public void CancelQueue() => DutyCalls++;
         public DutyFlowPortResult ConfirmDutyEntry() { DutyCalls++; return DutyFlowPortResult.Succeeded; }

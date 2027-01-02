@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet("Debug", "Release")]
+    [ValidateSet("Release")]
     [string]$Configuration = "Release",
     # 兼容旧调用：源目录语义为官方内容包目录（默认 data/packs/_official）。
     [string]$SourceDir = "",

@@ -40,6 +40,7 @@ internal sealed partial class DutyFlowModule : IModule
 
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IPlayerState? _loopPlayer;
     private readonly ICommandManager? _commandManager;
     private readonly DutyFlowService _service;
     private readonly MovementArbiter _movementArbiter;
@@ -177,11 +178,13 @@ internal sealed partial class DutyFlowModule : IModule
         DutyFlowRepositoryService? repositoryService = null,
         MainWindow? mainWindow = null,
         ICommandManager? commandManager = null,
-        IContentPackInstallService? packInstaller = null)
+        IContentPackInstallService? packInstaller = null,
+        IPlayerState? loopPlayer = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
+        _loopPlayer = loopPlayer;
         _service = service;
         _movementArbiter = movementArbiter;
         _data = data;

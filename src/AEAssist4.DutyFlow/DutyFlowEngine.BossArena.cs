@@ -80,6 +80,7 @@ public sealed partial class DutyFlowEngine
                 return bossCombatLandingResult;
 
             AbortActiveSetPosPullNpcIfNeeded();
+            ClearSetPosPullNpcWaypointSettleTimer();
             _node.ArrivedAtNode = inArena;
             _node.Boss.GoneTimer.Reset();
             _node.Boss.EngageWaitTimer.Reset();
@@ -98,6 +99,51 @@ public sealed partial class DutyFlowEngine
 
         if (!_node.ArrivedAtNode)
         {
+            if (!_node.Boss.ArrivedAtStaging && !inArena && _node.Pull.WaypointIndex < node.Waypoints.Count)
+            {
+                for (var wpStep = 0; wpStep < MaxSameTickAdvances; wpStep++)
+                {
+                    SkipPassedWaypoints(ctx.PlayerPosition, node);
+                    if (_node.Pull.WaypointIndex >= node.Waypoints.Count)
+                        break;
+
+                    var wp = node.Waypoints[_node.Pull.WaypointIndex].ToVector3();
+                    if (IsWithin(ctx.PlayerPosition, wp, node.ToleranceYalms))
+                    {
+                        ClearSetPosPullNpcLandingState();
+                        _lastReachedAnchorPos = wp;
+                        _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                        if (!ctx.InCombat && ShouldWaitAfterSetPosWaypointArrival(in ctx, node, wp))
+                        {
+                            ApplyCombatState(active: true, suspendAutoTarget: false);
+                            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                            SetState(DutyFlowState.RunningNode);
+                            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+                        }
+
+                        ClearSetPosPullNpcWaypointSettleTimer();
+                        _node.Pull.WaypointIndex++;
+                        ResetAutoSlopeSegmentState();
+                        continue;
+                    }
+
+                    if (TryRunSetPosPullNpc(in ctx, node, _node.Pull.WaypointIndex, wp, isCombatTarget: false, out var wpPullNpcResult))
+                        return wpPullNpcResult;
+
+                    ApplyCombatState(active: true, suspendAutoTarget: false);
+                    SetState(DutyFlowState.RunningNode);
+                    var wpDistSq = HorizontalDistanceSquared(ctx.PlayerPosition, wp);
+                    var wpStopDist = Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f);
+                    var segOrigin = ResolveWaypointSegmentOrigin(node, _node.Pull.WaypointIndex);
+                    return IssueMoveWithWatchdog(
+                        in ctx,
+                        wp,
+                        wpStopDist,
+                        requestSprint: wpDistSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                        bypassNavmesh: ResolveBypassNavmesh(node, ctx.PlayerPosition, wp, segOrigin));
+                }
+            }
+
             var profile = _roleProfile ?? DutyFlowRoleProfile.CreateDefault(ctx.PlayerRole);
             var effectivePolicy = node.PullPolicy ?? profile.PullPolicy;
             var resolvedRole = profile.Role != DutyFlowRoleCategory.None ? profile.Role : ctx.PlayerRole;
@@ -114,6 +160,7 @@ public sealed partial class DutyFlowEngine
                     return npcTankCombatLandingResult;
 
                 AbortActiveSetPosPullNpcIfNeeded();
+                ClearSetPosPullNpcWaypointSettleTimer();
                 _node.Boss.NpcTankWaitTimer.Reset();
                 var bossBattleStarted = _node.Boss.Engaged || bossInCombat || ctx.EncounterInBossBattle;
                 var arrivedForBoss = inArena || (isUnboundedArena && _node.Boss.ArrivedAtStaging);
@@ -154,7 +201,7 @@ public sealed partial class DutyFlowEngine
 
                 if (!atStaging)
                 {
-                    if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: 0, stagingPos, isCombatTarget: true, out var stagingPullNpcResult))
+                    if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: node.Waypoints.Count, stagingPos, isCombatTarget: true, out var stagingPullNpcResult))
                         return stagingPullNpcResult;
 
                     ApplyCombatState(active: false, suspendAutoTarget: true);
@@ -202,7 +249,7 @@ public sealed partial class DutyFlowEngine
 
             if (!IsWithin(ctx.PlayerPosition, engagePos, node.ToleranceYalms))
             {
-                if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: 0, engagePos, isCombatTarget: true, out var engagePullNpcResult))
+                if (TryRunSetPosPullNpc(in ctx, node, waypointIndex: node.Waypoints.Count, engagePos, isCombatTarget: true, out var engagePullNpcResult))
                     return engagePullNpcResult;
 
                 ApplyCombatState(active: true, suspendAutoTarget: false);

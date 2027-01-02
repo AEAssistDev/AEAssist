@@ -13,4 +13,4 @@
 
 ## 验证
 
-`dotnet build src/AEAssist4.ContentPacks -c Debug -p:Platform=x64`。整包检查见 [内容包规范](../../docs/content-packs.md)。
+`dotnet build src/AEAssist4.ContentPacks -c Release -p:Platform=x64`。整包检查见 [内容包规范](../../docs/content-packs.md)。

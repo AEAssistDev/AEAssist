@@ -20,6 +20,10 @@ public sealed partial class DutyFlowEngine
 
         if (!node.AllowInCombat && ctx.InCombat)
         {
+            if (TryRunSetPosPullNpcCombatLanding(in ctx, out var interactCombatLanding))
+                return interactCombatLanding;
+            AbortActiveSetPosPullNpcIfNeeded();
+
             // 战斗会打断读条与确认框，战斗时长也不能计入交互超时。
             _node.Interact.ResetAttemptState();
             ApplyCombatState(active: true, suspendAutoTarget: false);
@@ -124,6 +128,13 @@ public sealed partial class DutyFlowEngine
 
             if (!blockedAtCollisionLimit)
             {
+                if (!_node.Interact.Submitted
+                    && !_node.Interact.AwaitingYesNoConfirm
+                    && TryRunSetPosPullNpc(in ctx, node, waypointIndex: 0, targetPos, isCombatTarget: false, out var interactPullNpcResult))
+                {
+                    return interactPullNpcResult;
+                }
+
                 _node.Interact.Approached = true;
                 _node.Interact.Settled = false;
                 _node.Interact.SettleTimer.Reset();

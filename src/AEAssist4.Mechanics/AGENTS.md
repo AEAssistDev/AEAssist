@@ -35,6 +35,6 @@
 - 生产热路径零堆分配；禁 Dalamud/Roslyn/全局黑板/`SetPos`；`data/packs/_official/` JSON 字段须与 `MechanicsJsonContext` 同步。
 
 ```powershell
-dotnet build src/AEAssist4.Mechanics -c Debug -p:Platform=x64
+dotnet build src/AEAssist4.Mechanics -c Release -p:Platform=x64
 dotnet Output/Tools/CombatReplay/AEAssist4.CombatReplay.dll four-axis-bench
 ```

@@ -286,6 +286,10 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
     {
         _partyCount = 0;
         var entities = frame.Entities.Span;
+        var inferredNpcTankId = CombatPositioningController.ResolveInferredNpcTankObjectId(
+            frame.Party.Span,
+            frame.Player.ObjectId,
+            CombatPositioningController.ResolveEffectiveRole(frame.Player.JobId, frame.Player.Role));
         foreach (var member in frame.Party.Span)
         {
             if (_partyCount >= _party.Length)
@@ -313,7 +317,9 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
             {
                 GameObjectId = member.ObjectId,
                 Kind = isSelf ? DutyFlowActorKind.Player : DutyFlowActorKind.PartyMember,
-                Role = ToRole(member.JobId, member.Role),
+                Role = inferredNpcTankId != 0UL && member.ObjectId == inferredNpcTankId
+                    ? DutyFlowRoleCategory.Tank
+                    : ToRole(member.JobId, member.Role),
                 Position = position,
                 HpRatio = Ratio(member.CurrentHp, member.MaxHp),
                 MpRatio = Ratio(member.CurrentMp, member.MaxMp),

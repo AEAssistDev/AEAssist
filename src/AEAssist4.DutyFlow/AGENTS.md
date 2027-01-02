@@ -38,7 +38,7 @@
 - `SelectYesno` 必须依赖 `IDutyFlowPort.TryConfirmSelectYesNo(bool)` 三态结果；无回调或失败显式进入 `Failed`，绝不静默跳过。
 
 ```powershell
-dotnet build src/AEAssist4.DutyFlow -c Debug -p:Platform=x64
+dotnet build src/AEAssist4.DutyFlow -c Release -p:Platform=x64
 ```
 
 ## 录制数据与离线生成职责

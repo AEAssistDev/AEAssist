@@ -557,8 +557,12 @@ internal sealed class DutyFlowCatalogCoordinator : IDisposable
     }
 
     /// <summary>在副本外选本阶段确保自动练级或指定副本目录就绪；返回 <c>true</c> 表示仍在等待后台全量加载。</summary>
-    public bool EnsureSelectingDutyCatalogReady(DutyCyclePlan plan, byte playerLevel)
+    public bool EnsureSelectingDutyCatalogReady(
+        DutyCyclePlan plan,
+        byte playerLevel,
+        out Func<DutyFlowCandidateSpec, DutyFlowDocument?>? pinnedSelection)
     {
+        pinnedSelection = null;
         if ((plan.SelectionMode is DutySelectionMode.AutoByLevel or DutySelectionMode.AutoLevelCandidates)
             && ((plan.AutoLevelCandidates.Count > 0 && !_previewCatalogFullLoaded)
                 || (plan.AutoLevelCandidates.Count == 0
@@ -584,7 +588,7 @@ internal sealed class DutyFlowCatalogCoordinator : IDisposable
         }
         else if (plan.SelectionMode == DutySelectionMode.SpecificDuty)
         {
-            EnsureSpecificDutyLoadedInCatalog(plan);
+            EnsureSpecificDutyLoadedInCatalog(plan, out pinnedSelection);
         }
 
         return false;
@@ -850,9 +854,12 @@ internal sealed class DutyFlowCatalogCoordinator : IDisposable
         _pendingAutoLevelFullLoad = true;
     }
 
-    /// <summary>确保指定副本已在运行期目录中加载。</summary>
-    public void EnsureSpecificDutyLoadedInCatalog(DutyCyclePlan plan)
+    /// <summary>确保指定副本已在运行期目录中加载；若尚未打开预览页且指定了来源，则输出仅匹配该来源的临时解析器。</summary>
+    public void EnsureSpecificDutyLoadedInCatalog(
+        DutyCyclePlan plan,
+        out Func<DutyFlowCandidateSpec, DutyFlowDocument?>? pinnedSelection)
     {
+        pinnedSelection = null;
         if (!string.IsNullOrWhiteSpace(plan.TargetSourceId))
         {
             if (TryResolveFlowFileForPinnedSource(
@@ -863,10 +870,22 @@ internal sealed class DutyFlowCatalogCoordinator : IDisposable
                     out var pinnedPath,
                     out var pinnedScriptRoot))
             {
-                _catalog.TryUpsertFile(pinnedPath, DutyFlowCatalog.UserPriority, out _, out _, keepLastValidOnError: true, replaceDifferentPath: true);
+                _catalog.TryUpsertFile(pinnedPath, DutyFlowCatalog.UserPriority, out var loaded, out _, keepLastValidOnError: true, replaceDifferentPath: true);
                 ApplyScriptRootOverride(pinnedScriptRoot);
-                return;
+                // 未打开预览页时，来源分组尚未构建。当前选本只认刚按指定来源读取的文件，
+                // 不回退到可能被其他仓库覆盖的合并目录，也不在运行帧加载整个预览。
+                if (_sourceGroups.Count == 0)
+                {
+                    var target = new DutyFlowCandidateSpec(plan.TargetSourceId, plan.TargetTerritoryId,
+                        plan.TargetConditionId, plan.TargetDutyKey ?? string.Empty);
+                    // 与预览一样优先按区域匹配，允许仓库改名和流程省略排本编号，仍拒绝冲突的数字标识。
+                    var matches = loaded != null && RepositorySourceArbiter.MatchesDuty(
+                        target.TerritoryId, target.TerritoryId == 0 ? target.DutyKey : null, target.ContentFinderConditionId,
+                        loaded.TerritoryId, loaded.DutyKey, loaded.ContentFinderConditionId);
+                    pinnedSelection = candidate => candidate == target && matches ? loaded : null;
+                }
             }
+            return;
         }
 
         if ((plan.TargetTerritoryId != 0u && _catalog.TryGetByTerritory(plan.TargetTerritoryId, out _))

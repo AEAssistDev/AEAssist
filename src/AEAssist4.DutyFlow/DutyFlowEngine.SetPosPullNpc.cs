@@ -130,6 +130,14 @@ public sealed partial class DutyFlowEngine
 
             if (node.Kind == DutyFlowNodeKind.BossArena)
             {
+                target = _node.Pull.WaypointIndex < node.Waypoints.Count
+                    ? node.Waypoints[_node.Pull.WaypointIndex].ToVector3()
+                    : node.Position.ToVector3();
+                return true;
+            }
+
+            if (node.Kind == DutyFlowNodeKind.Interactable)
+            {
                 target = node.Position.ToVector3();
                 return true;
             }
@@ -600,12 +608,15 @@ public sealed partial class DutyFlowEngine
     /// </summary>
     private bool ShouldWaitAfterSetPosWaypointArrival(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
     {
+        var hostileRadius = node.Kind == DutyFlowNodeKind.BossArena
+            ? MathF.Max(node.ClearRadiusYalms, 15f)
+            : node.ClearRadiusYalms;
         if (!ShouldUseSetPosLandingSettle(in ctx, target)
             || node.IgnoreCombat
             || _node.Pull.HadCombatOnCurrentNode
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, target)
             || IsWalkThroughTransitionApproachAnchor(in ctx, node, node.Position.ToVector3())
-            || HasHostileWithin(in ctx, target, node.ClearRadiusYalms))
+            || HasHostileWithin(in ctx, target, hostileRadius))
         {
             return false;
         }
@@ -637,7 +648,7 @@ public sealed partial class DutyFlowEngine
 
     /// <summary>
     /// SetPos 模式（含自动高空拉取、手动高空等待/直接传送流程与纯 SetPos 落地）首次抵达未战斗的 PullAnchor 终锚点后保留最短地面同步观察窗，
-    /// 防止落地 1 帧即跳走导致服务器未及时刷怪、客户端对象表未同步或高空亲信尚未落地接敌。
+    /// 防止落地 1 帧即跳走导致服务器未及时刷怪或客户端对象表未同步；若亲信 NPC 尚在高空或跨区远端未汇合至锚点，延长等待至 <see cref="SetPosPullNpcPostLandingMaxWaitSec"/>。
     /// </summary>
     private bool ShouldWaitAfterSetPosPullAnchorLanding(in DutyFlowContext ctx, DutyFlowNode node, Vector3 target)
     {
@@ -667,7 +678,8 @@ public sealed partial class DutyFlowEngine
             return true;
 
         return elapsed < SetPosPullNpcPostLandingMaxWaitSec
-            && HasAliveNpcBuddyElevatedAbove(in ctx, target);
+            && HasAnyAliveNpcBuddy(in ctx)
+            && !AreAliveNpcBuddiesWithin(target, in ctx, SetPosPullNpcGroundGatherRadiusYalms, MaxArrivalHeightDeltaYalms);
     }
 
     private static bool HasAliveNpcBuddyElevatedAbove(in DutyFlowContext ctx, Vector3 groundTarget)

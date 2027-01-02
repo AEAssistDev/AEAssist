@@ -1154,6 +1154,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         // 副本内延迟的第三方仓库变更：退出副本后首帧统一清理旧流程与脚本缓存，保证多轮刷本下一局生效。
         _catalogCoordinator.ApplyPendingRepoReloadIfExitedDuty(world.InDuty);
 
+        Func<DutyFlowCandidateSpec, DutyFlowDocument?>? pinnedSelection = null;
         // 运行期按需单区补载：进本或切入新副本时仅加载该 TerritoryId 的单份流程（单区缺失锁存避免每帧重复读盘）。
         if (world.InDuty && !betweenAreas && world.TerritoryId != 0u)
         {
@@ -1161,7 +1162,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         }
         else if (!world.InDuty && _cycle.State == DutyCycleState.SelectingDuty)
         {
-            if (_catalogCoordinator.EnsureSelectingDutyCatalogReady(_cycle.Plan, world.PlayerLevel))
+            if (_catalogCoordinator.EnsureSelectingDutyCatalogReady(_cycle.Plan, world.PlayerLevel, out pinnedSelection))
             {
                 // 后台线程仍在物化全量练级目录：等待收割，不阻塞 60fps 主线程，也不让状态机提前报错。
                 ClearPublishedOutputs();
@@ -1181,7 +1182,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             PlayerItemLevel = _dutyControl.ReadAverageItemLevel(),
             DutyItemLevelRequired = _dutyControl.GetDutyItemLevelRequired,
             IsDutyUnlocked = _dutyControl.IsDutyUnlocked,
-            ResolveCandidateFlow = ResolveCandidateFlowFromSources,
+            ResolveCandidateFlow = pinnedSelection ?? ResolveCandidateFlowFromSources,
             FlowContext = flowCtx,
             TrustCandidates = CollectTrustCandidates(),
             Consumables = new DutyConsumableSnapshot(

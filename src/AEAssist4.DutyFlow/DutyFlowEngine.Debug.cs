@@ -30,7 +30,7 @@ public sealed partial class DutyFlowEngine
                 totalWaypoints = node.Waypoints.Count;
                 tolerance = node.ToleranceYalms;
                 waitCond = node.WaitCondition;
-                targetPos = kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition && _node.Pull.WaypointIndex < totalWaypoints
+                targetPos = kind is DutyFlowNodeKind.PullAnchor or DutyFlowNodeKind.Transition or DutyFlowNodeKind.BossArena && _node.Pull.WaypointIndex < totalWaypoints
                     ? node.Waypoints[_node.Pull.WaypointIndex].ToVector3()
                     : node.Position.ToVector3();
             }
