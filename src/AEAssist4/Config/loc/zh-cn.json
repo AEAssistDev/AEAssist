@@ -25,6 +25,7 @@
   "automation.phantom_options.self_only": "只对自己施放",
   "automation.phantom_options.only_instant": "仅在瞬发时使用",
   "automation.phantom_options.only_boss": "只对首领使用",
+  "automation.phantom_options.own_buff_only": "爆发对齐：优先打进本职增伤窗口",
   "automation.phantom_job.0": "辅助自由人",
   "automation.phantom_job.1": "辅助骑士",
   "automation.phantom_job.2": "辅助狂战士",
