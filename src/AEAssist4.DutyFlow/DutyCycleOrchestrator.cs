@@ -452,6 +452,7 @@ public sealed partial class DutyCycleOrchestrator
     private float _lastLootTick;
     private bool _lootSuspended;
     private float _lastQueueAttemptSec = float.NegativeInfinity;
+    private (float Until, bool Blocked) _collectionWait;
     private float _lastConfirmAttemptSec = float.NegativeInfinity;
     private float _enteringIdleSinceSec = float.NegativeInfinity;
     private int _queueAttemptsWithoutQueue;
@@ -768,6 +769,7 @@ public sealed partial class DutyCycleOrchestrator
         _isPaused = false;
         _pausedAtSec = float.NegativeInfinity;
         _state = DutyCycleState.Stopped;
+        _collectionWait = default;
         ClearLevelJobs();
         MaintenanceOnly = false;
     }
@@ -1243,7 +1245,7 @@ public sealed partial class DutyCycleOrchestrator
                     return BuildResult(default);
                 }
 
-                if ((nowSec - _lastQueueAttemptSec) >= MathF.Max(1f, _plan.QueueRetryIntervalSec))
+                if (QueueAttemptDue(nowSec))
                 {
                     // 未解锁、职业不符或队伍不满足要求时，游戏不会给出可读取的原因，只表现为一直排不进去。
                     if (_queueAttemptsWithoutQueue >= MaxQueueAttemptsWithoutQueue)
@@ -1638,14 +1640,30 @@ public sealed partial class DutyCycleOrchestrator
     private uint StopConditionId => _selectedConditionId != 0 ? _selectedConditionId :
         _plan.SelectionMode == DutySelectionMode.SpecificDuty ? _plan.TargetConditionId : 0;
 
+    private bool QueueAttemptDue(float nowSec) =>
+        nowSec - _lastQueueAttemptSec >= MathF.Max(1f, _plan.QueueRetryIntervalSec);
+
     private bool CheckStopConditions(in DutyCycleContext ctx)
     {
-        var reached = _loop.ReachedGoal(_plan.LoopOptions, in ctx, StopConditionId);
-        if (reached == false) return false;
         var nowSec = ctx.FlowContext.NowSec;
+        var options = _plan.LoopOptions;
+        var conditionId = StopConditionId;
+        var goal = options.StopEnabled && options.StopCollectionComplete && conditionId != 0
+            ? options.CollectionGoal : null;
+        // 同一等待阶段内限制整本明细查询。数据未知时继续阻止排本，每次实际提交前必须重新检查。
+        if (goal != null && nowSec < _collectionWait.Until &&
+            (_collectionWait.Blocked || _state == DutyCycleState.OpeningPanel ||
+             _state == DutyCycleState.Queueing && !QueueAttemptDue(nowSec)))
+            return _collectionWait.Blocked;
+
+        var reached = _loop.ReachedGoal(options, in ctx, conditionId);
+        _collectionWait = goal == null ? default : (nowSec + 0.5f, reached == null);
+        if (reached == false) return false;
         if (reached == null)
         {
-            if (nowSec - _stateEnteredSec > 15f)
+            if (goal != null && !goal.IsValidFor(conditionId))
+                EnterError("Invalid collection goal. Select a job group or equipment for this duty.");
+            else if (nowSec - _stateEnteredSec > 15f)
                 EnterError("Could not verify duty stop conditions.");
             return true;
         }
@@ -1844,6 +1862,7 @@ public sealed partial class DutyCycleOrchestrator
 
     private void TransitionTo(DutyCycleState next, float nowSec)
     {
+        _collectionWait = default;
         _state = next;
         _stateEnteredSec = nowSec;
         if (next == DutyCycleState.RunningDuty)
