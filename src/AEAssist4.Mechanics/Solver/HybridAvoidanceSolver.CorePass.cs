@@ -54,6 +54,7 @@ public sealed partial class HybridAvoidanceSolver
         // L0 Stay：原地通过 Horizon-Safe 闸门且同时满足所有硬约束与输出价值要求。
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针否定玩家当前物理站位，避免贴墙/拐角时误触发避险抢占。
         var effectiveStayHorizonSec = ComputeEffectiveHorizonSec(workspace, player.Position, nowSec, in config, allowLongCastExpansion: allowWave0Relaxation);
+        var jointHorizonSec = allowWave0Relaxation ? effectiveStayHorizonSec : config.L0HorizonSafeSec;
         var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, effectiveStayHorizonSec, config, out var earliestThreatSec);
         var stage0RefEndSec = float.IsFinite(earliestThreatSec)
             ? earliestThreatSec + 0.15f
@@ -181,9 +182,9 @@ public sealed partial class HybridAvoidanceSolver
             if (IsInsideExpiredSnapshotHazard(workspace, occupiedStaticHazards, c, arriveSec))
                 continue;
 
-            // L0 候选至少须跨过迫使离场的 earliestThreatSec，且首轮/原地已安全时不得迁入 L0HorizonSafeSec 内会变危险的位置。
+            // L0 候选至少须跨过迫使离场的 earliestThreatSec，且首轮/原地已安全时不得迁入联合视界内会变危险的位置。
             var staySafetyFloorSec = enforceJointHorizon
-                ? MathF.Max(config.L0MinDwellSec, (nowSec + config.L0HorizonSafeSec) - arriveSec)
+                ? MathF.Max(config.L0MinDwellSec, (nowSec + jointHorizonSec) - arriveSec)
                 : config.L0MinDwellSec;
             var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
                 ? MathF.Max(staySafetyFloorSec, (earliestThreatSec - arriveSec) + 0.1f)
@@ -327,14 +328,17 @@ public sealed partial class HybridAvoidanceSolver
         if (shouldRunSipp)
         {
             // L1 Coarse SIPP + L2 Analytic Refine（最多 MaxNarrowGapRetries 次窄缝封边重搜），以同口径统一代价与 L0/Aftermath 竞价。
-            CoarseSippPlanner.BuildGrid(workspace, in domain, player.Position, nowSec, config);
+            var sippCfg = jointHorizonSec > config.L0HorizonSafeSec
+                ? config with { L0HorizonSafeSec = jointHorizonSec }
+                : config;
+            CoarseSippPlanner.BuildGrid(workspace, in domain, player.Position, nowSec, sippCfg);
             var maxRetries = Math.Clamp(config.MaxNarrowGapRetries, 0, 4);
 
             for (var attempt = 0; attempt <= maxRetries; attempt++)
             {
                 if (!CoarseSippPlanner.Search(
                     workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
-                    useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, config,
+                    useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, sippCfg,
                     out var goalNode, out var expanded, earliestThreatSec,
                     hasPrevTarget: useSafeHysteresis, prevTarget: _lastSafeTarget,
                     enforceJointHorizon: enforceJointHorizon))
@@ -347,9 +351,9 @@ public sealed partial class HybridAvoidanceSolver
 
                 var wpCount = AnalyticRefiner.RefineCorridor(
                     workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
-                    useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, config,
+                    useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, sippCfg,
                     out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec,
-                    minHorizonEndSec: enforceJointHorizon ? nowSec + config.L0HorizonSafeSec : float.NegativeInfinity,
+                    minHorizonEndSec: enforceJointHorizon ? nowSec + jointHorizonSec : float.NegativeInfinity,
                     allowPreActiveCrossing: hasUrgentUnsatisfiedHardGoal);
 
                 if (!failedNarrow && wpCount > 0)
@@ -373,7 +377,7 @@ public sealed partial class HybridAvoidanceSolver
                             MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], lastWpArriveRel),
                             totalWaitRel + (pathLen / speed)));
                     var l2FloorSec = enforceJointHorizon
-                        ? MathF.Max(MathF.Max(0.1f, config.TerminalDwellSec), (nowSec + config.L0HorizonSafeSec) - arriveSec)
+                        ? MathF.Max(MathF.Max(0.1f, config.TerminalDwellSec), (nowSec + jointHorizonSec) - arriveSec)
                         : MathF.Max(0.1f, config.TerminalDwellSec);
                     var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
                         ? MathF.Max(l2FloorSec, (earliestThreatSec - arriveSec) + 0.1f)
@@ -741,7 +745,7 @@ public sealed partial class HybridAvoidanceSolver
                     continue;
                 var arriveSec = nowSec + (dist / speed);
                 var staySafetyFloorSec = enforceJointHorizon
-                    ? MathF.Max(config.L0MinDwellSec, (nowSec + config.L0HorizonSafeSec) - arriveSec)
+                    ? MathF.Max(config.L0MinDwellSec, (nowSec + jointHorizonSec) - arriveSec)
                     : config.L0MinDwellSec;
                 var evalHorizon = MathF.Max(staySafetyFloorSec, (earliestThreatSec - arriveSec) + 0.1f);
                 var minSdf = EvaluateHorizonMinSdf(workspace, c, arriveSec, evalHorizon, config, out _);

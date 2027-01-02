@@ -268,7 +268,8 @@ public sealed class DG3d11145MechanicsTests
             foreach (var aid in new[] { 8336u, 7957u, 7958u, 7960u, 8184u })
                 Assert.True(ContainsId(sink.EngineOwnedActionIds, aid), $"Missing B1 owned actionId {aid}");
 
-            // Haywire charge line (7960) emits rect, directs players to cannon, requests interrupt hint, and clears on Fetters (1399).
+            // Haywire charge line (7960) emits rect, directs players to cannon (InteractActor affordance with SuppressTargetRestore),
+            // requests interrupt hint, and switches to direct cannon DutyAction (7962) once mounted.
             var t0 = Step(script, tracker, sink, 55_000L, ref frameIdx, MagnaRoaderCenter, MagnaRoaderCenter,
                 [boss, cannon],
                 [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, 7960u, 55_000L, seq++, evId++) { EffectPositionYalms = new Vector3(MagnaRoaderCenter.X, 0f, MagnaRoaderCenter.Y) }]);
@@ -276,11 +277,32 @@ public sealed class DG3d11145MechanicsTests
             Assert.True(HasHazard(sink, 8184u));
             Assert.True(sink.HasGoal);
             Assert.True(sink.NextInterruptInSec.HasValue);
+            Assert.True(sink.Affordances.Length >= 1);
+            var interactAff = sink.Affordances[0];
+            Assert.Equal(AffordanceTriggerKind.InteractActor, interactAff.TriggerKind);
+            Assert.True(interactAff.ForceExecute);
+            Assert.True(interactAff.SuppressTargetRestore);
+            Assert.Equal(OidMiniCannon, interactAff.TargetDataId);
+            Assert.Equal(AddEntityId1, interactAff.TargetEntityId);
+
+            // Once the cannon becomes untargetable (player mounted), emit direct target-area cannon fire (7962) at boss.
+            var mountedCannon = cannon with { IsTargetable = false };
+            Step(script, tracker, sink, 55_500L, ref frameIdx, cannon.PositionYalms is { } cp ? new Vector2(cp.X, cp.Z) : MagnaRoaderCenter, MagnaRoaderCenter,
+                [boss, mountedCannon], []);
+            Assert.True(sink.Affordances.Length >= 1);
+            var fireAff = sink.Affordances[0];
+            Assert.Equal(AffordanceTriggerKind.DutyAction, fireAff.TriggerKind);
+            Assert.True(fireAff.ForceExecute);
+            Assert.Equal(AffordanceSpec.DirectActionSlot, fireAff.DutyActionSlot);
+            Assert.Equal(7962u, fireAff.DutyActionId);
+            Assert.True(fireAff.HasLandingXZ);
+            Assert.Equal(MagnaRoaderCenter, fireAff.LandingXZ);
 
             Step(script, tracker, sink, 56_000L, ref frameIdx, MagnaRoaderCenter, MagnaRoaderCenter,
                 [boss, cannon],
                 [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 8184u, 56_000L, seq++, evId++)]);
             Assert.False(HasHazard(sink, 8184u));
+            Assert.Equal(0, sink.Affordances.Length);
 
             // Re-queue and verify Fetters status (1399) clears lines.
             Step(script, tracker, sink, 58_000L, ref frameIdx, MagnaRoaderCenter, MagnaRoaderCenter,
@@ -365,13 +387,40 @@ public sealed class DG3d11145MechanicsTests
                 [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 33462u, 67_000L, seq++, evId++, TargetObjectId: AllyPlayerId)]);
             Assert.False(sink.HasGoal);
 
-            // SparkingCurrentBait (33467 marker -> 33466 rect -> cleared by 33466 ActionEffect).
-            Step(script, tracker, sink, 70_000L, ref frameIdx, SubjectXXIVCenter, SubjectXXIVCenter + new Vector2(8f, 0f),
-                [boss, ally],
-                [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 33467u, 70_000L, seq++, evId++, TargetObjectId: AllyPlayerId)]);
+            // SparkingCurrentBait (33467 marker -> 33466 ally-owned rect with delayed snapshot; self bait emits NO hazard on self).
+            var ally2 = MakeEntity(0x10203UL, 0u, SubjectXXIVCenter + new Vector2(-8f, 0f), category: CombatEntityCategory.PartyMember, isHostile: false);
+            var playerBaitPos = SubjectXXIVCenter + new Vector2(0f, 8f);
+            var tBait = Step(script, tracker, sink, 70_000L, ref frameIdx, playerBaitPos, SubjectXXIVCenter + new Vector2(8f, 0f),
+                [boss, ally, ally2],
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 33467u, 70_000L, seq++, evId++, TargetObjectId: SelfPlayerId),
+                    new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 33467u, 70_000L, seq++, evId++, TargetObjectId: AllyPlayerId)
+                ]);
             Assert.True(HasHazard(sink, 33466u));
-            Step(script, tracker, sink, 72_000L, ref frameIdx, SubjectXXIVCenter, SubjectXXIVCenter + new Vector2(8f, 0f),
-                [boss, ally],
+            var baitCount = 0;
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                if (sink.Hazards[i].ActionId != 33466u)
+                    continue;
+                baitCount++;
+                Assert.NotEqual(SelfPlayerId, sink.Hazards[i].OwnerEntityId);
+                Assert.Equal(AllyPlayerId, sink.Hazards[i].OwnerEntityId);
+                Assert.Equal(HazardCertainty.AllyOwnedDynamic, sink.Hazards[i].Certainty);
+                Assert.True(sink.Hazards[i].StartSec >= tBait + 4.5f, $"Expected delayed snapshot start, got {sink.Hazards[i].StartSec} vs t={tBait}");
+            }
+            Assert.Equal(1, baitCount);
+            // Player is at north (0,+8), allies are east/west (+/-8,0) -> beam does not clip allies -> no forced/soft goal, caster stays still.
+            Assert.False(sink.HasGoal);
+
+            // When player stands directly between boss and ally, only a soft non-mandatory pull-away goal is emitted.
+            var alignedPlayerPos = SubjectXXIVCenter + new Vector2(4f, 0f);
+            Step(script, tracker, sink, 70_500L, ref frameIdx, alignedPlayerPos, SubjectXXIVCenter + new Vector2(8f, 0f),
+                [boss, ally, ally2], []);
+            Assert.True(sink.HasGoal);
+            Assert.False(sink.GoalIsMandatory);
+
+            Step(script, tracker, sink, 72_000L, ref frameIdx, playerBaitPos, SubjectXXIVCenter + new Vector2(8f, 0f),
+                [boss, ally, ally2],
                 [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, 33466u, 72_000L, seq++, evId++, TargetObjectId: AllyPlayerId)]);
             Assert.False(HasHazard(sink, 33466u));
         }

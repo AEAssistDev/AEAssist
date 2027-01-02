@@ -519,6 +519,18 @@
       "pullPolicy": "NpcTankLead"
     },
     {
+      "id": "pull_22b",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 76.5,
+        "y": 0,
+        "z": -278.5
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "wp_23",
       "kind": "PullAnchor",
       "position": {

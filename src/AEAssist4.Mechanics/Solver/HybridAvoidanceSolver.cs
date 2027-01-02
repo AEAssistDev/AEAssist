@@ -115,6 +115,11 @@ public sealed partial class HybridAvoidanceSolver
             return baseHorizon;
 
         var expanded = baseHorizon;
+        var hasImminentThreatAtPlayer = false;
+        var clusterCount = 0;
+        var clusterTotalWidth = 0f;
+        var clusterHitsPlayer = false;
+        var minClusterLeadSec = float.PositiveInfinity;
         for (var i = 0; i < ws.ActiveHazardCount; i++)
         {
             ref readonly var h = ref ws.Hazards[i];
@@ -129,13 +134,42 @@ public sealed partial class HybridAvoidanceSolver
             }
 
             var leadSec = h.StartSec - cfg.SnapshotCushionSec - nowSec;
-            if (leadSec <= expanded || leadSec > maxHorizon)
+            if (leadSec <= baseHorizon)
+            {
+                if (!hasImminentThreatAtPlayer)
+                {
+                    var immEvalSec = MathF.Max(nowSec, h.StartSec);
+                    var immSdf = h.SignedDistanceAt(playerPos, immEvalSec) - cfg.SafetyMarginYalms;
+                    if (float.IsNaN(immSdf) || immSdf < 0f)
+                        hasImminentThreatAtPlayer = true;
+                }
+                continue;
+            }
+
+            if (leadSec > maxHorizon)
                 continue;
 
             var evalSec = MathF.Max(nowSec, h.StartSec);
             var sdf = h.SignedDistanceAt(playerPos, evalSec) - cfg.SafetyMarginYalms;
-            if ((float.IsNaN(sdf) || sdf < 0f) && IsLargeOrDeepLongCastHazard(in h, sdf))
+            var hitsPlayer = float.IsNaN(sdf) || sdf < 0f;
+            if (hitsPlayer && IsLargeOrDeepLongCastHazard(in h, sdf))
                 expanded = MathF.Min(maxHorizon, MathF.Max(expanded, leadSec + 0.1f));
+
+            if (IsLongCastClusterMember(in h))
+            {
+                clusterCount++;
+                clusterTotalWidth += 2f * h.Param2;
+                if (hitsPlayer)
+                    clusterHitsPlayer = true;
+                if (leadSec < minClusterLeadSec)
+                    minClusterLeadSec = leadSec;
+            }
+        }
+
+        if (clusterCount >= 2 && clusterTotalWidth >= 12f && (clusterHitsPlayer || hasImminentThreatAtPlayer))
+        {
+            var clusterMaxLeadSec = ComputeLongCastClusterMaxLeadSec(ws, nowSec, baseHorizon, maxHorizon, cfg.SnapshotCushionSec, minClusterLeadSec);
+            expanded = MathF.Min(maxHorizon, MathF.Max(expanded, clusterMaxLeadSec + 0.1f));
         }
 
         return expanded;
@@ -162,6 +196,11 @@ public sealed partial class HybridAvoidanceSolver
             return baseHorizon;
 
         var expanded = baseHorizon;
+        var hasImminentThreatAtPlayer = false;
+        var clusterCount = 0;
+        var clusterTotalWidth = 0f;
+        var clusterHitsPlayer = false;
+        var minClusterLeadSec = float.PositiveInfinity;
         for (var i = 0; i < hazards.Length; i++)
         {
             if (!TryFilterHazardForState(in hazards[i], nowSec, in traversalState, out var h))
@@ -177,16 +216,101 @@ public sealed partial class HybridAvoidanceSolver
             }
 
             var leadSec = h.StartSec - snapshotCushionSec - nowSec;
-            if (leadSec <= expanded || leadSec > maxHorizon)
+            if (leadSec <= baseHorizon)
+            {
+                if (!hasImminentThreatAtPlayer)
+                {
+                    var immEvalSec = MathF.Max(nowSec, h.StartSec);
+                    var immSdf = h.SignedDistanceAt(playerPos, immEvalSec) - safetyMarginYalms;
+                    if (float.IsNaN(immSdf) || immSdf < 0f)
+                        hasImminentThreatAtPlayer = true;
+                }
+                continue;
+            }
+
+            if (leadSec > maxHorizon)
                 continue;
 
             var evalSec = MathF.Max(nowSec, h.StartSec);
             var sdf = h.SignedDistanceAt(playerPos, evalSec) - safetyMarginYalms;
-            if ((float.IsNaN(sdf) || sdf < 0f) && IsLargeOrDeepLongCastHazard(in h, sdf))
+            var hitsPlayer = float.IsNaN(sdf) || sdf < 0f;
+            if (hitsPlayer && IsLargeOrDeepLongCastHazard(in h, sdf))
                 expanded = MathF.Min(maxHorizon, MathF.Max(expanded, leadSec + 0.1f));
+
+            if (IsLongCastClusterMember(in h))
+            {
+                clusterCount++;
+                clusterTotalWidth += 2f * h.Param2;
+                if (hitsPlayer)
+                    clusterHitsPlayer = true;
+                if (leadSec < minClusterLeadSec)
+                    minClusterLeadSec = leadSec;
+            }
+        }
+
+        if (clusterCount >= 2 && clusterTotalWidth >= 12f && (clusterHitsPlayer || hasImminentThreatAtPlayer))
+        {
+            var clusterWindowEnd = minClusterLeadSec + 1.0f;
+            var clusterMaxLeadSec = minClusterLeadSec;
+            for (var i = 0; i < hazards.Length; i++)
+            {
+                if (!TryFilterHazardForState(in hazards[i], nowSec, in traversalState, out var h))
+                    continue;
+                if (h.Certainty != HazardCertainty.DeterministicStatic
+                    || h.Kind == HazardKind.KnockbackPreImage
+                    || h.IsInvertedSafeZone
+                    || h.IsMovingOrRotating
+                    || h.DangerWeight <= 0f
+                    || h.EndSec <= nowSec
+                    || !IsLongCastClusterMember(in h))
+                {
+                    continue;
+                }
+
+                var leadSec = h.StartSec - snapshotCushionSec - nowSec;
+                if (leadSec > baseHorizon && leadSec <= maxHorizon && leadSec <= clusterWindowEnd && leadSec > clusterMaxLeadSec)
+                    clusterMaxLeadSec = leadSec;
+            }
+            expanded = MathF.Min(maxHorizon, MathF.Max(expanded, clusterMaxLeadSec + 0.1f));
         }
 
         return expanded;
+    }
+
+    private static bool IsLongCastClusterMember(in HazardPrimitive h) =>
+        h.Kind is HazardKind.Cross or HazardKind.Rect
+        && h.Param1 >= 25f
+        && h.Param2 >= 2f;
+
+    private static float ComputeLongCastClusterMaxLeadSec(
+        SolverWorkspace ws,
+        float nowSec,
+        float baseHorizon,
+        float maxHorizon,
+        float snapshotCushionSec,
+        float minClusterLeadSec)
+    {
+        var clusterWindowEnd = minClusterLeadSec + 1.0f;
+        var clusterMaxLeadSec = minClusterLeadSec;
+        for (var i = 0; i < ws.ActiveHazardCount; i++)
+        {
+            ref readonly var h = ref ws.Hazards[i];
+            if (h.Certainty != HazardCertainty.DeterministicStatic
+                || h.Kind == HazardKind.KnockbackPreImage
+                || h.IsInvertedSafeZone
+                || h.IsMovingOrRotating
+                || h.DangerWeight <= 0f
+                || h.EndSec <= nowSec
+                || !IsLongCastClusterMember(in h))
+            {
+                continue;
+            }
+
+            var leadSec = h.StartSec - snapshotCushionSec - nowSec;
+            if (leadSec > baseHorizon && leadSec <= maxHorizon && leadSec <= clusterWindowEnd && leadSec > clusterMaxLeadSec)
+                clusterMaxLeadSec = leadSec;
+        }
+        return clusterMaxLeadSec;
     }
 
     // 仅对大尺度半场/全场 AoE 或已深陷其中（撤离深度 >= 12y）的静态长读条扩展视界，

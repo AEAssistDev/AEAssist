@@ -74,6 +74,77 @@ public sealed class DutyFlowIssue215And1063RegressionTests
     }
 
     [Fact]
+    public void OfficialFlow837HasPull22bBeforeBarrierAndBoundedStepBetweenBoss2AndBoss3()
+    {
+        var doc = LoadOfficialFlow("d01holminster");
+        var idx22 = -1;
+        var idx22b = -1;
+        var idx23 = -1;
+        for (var i = 0; i < doc.Nodes.Count; i++)
+        {
+            if (doc.Nodes[i].Id == "pull_22") idx22 = i;
+            else if (doc.Nodes[i].Id == "pull_22b") idx22b = i;
+            else if (doc.Nodes[i].Id == "wp_23") idx23 = i;
+        }
+
+        Assert.True(idx22 >= 0 && idx22b == idx22 + 1 && idx23 == idx22b + 1,
+            $"Expected pull_22 -> pull_22b -> wp_23 order, got {idx22}, {idx22b}, {idx23}.");
+
+        var p22 = doc.Nodes[idx22].Position.ToVector3();
+        var p22b = doc.Nodes[idx22b].Position.ToVector3();
+        var p23 = doc.Nodes[idx23].Position.ToVector3();
+        Assert.True(p22b.Z > -290f && p22b.Z < p22.Z, $"pull_22b must sit before gate z=-290, got z={p22b.Z:F2}.");
+
+        var d1 = Vector2.Distance(new Vector2(p22.X, p22.Z), new Vector2(p22b.X, p22b.Z));
+        var d2 = Vector2.Distance(new Vector2(p22b.X, p22b.Z), new Vector2(p23.X, p23.Z));
+        Assert.True(d1 <= 26f && d2 <= 26f, $"Expected pull_22->pull_22b->wp_23 steps <= 26y, got {d1:F2}y and {d2:F2}y.");
+    }
+
+    [Fact]
+    public void BossArena_NeverMarksCompletedOnGhostTrashCombatWhenBossNeverSpawned()
+    {
+        var engine = new DutyFlowEngine(new StubFlowPort());
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 837u,
+            DutyKey = "boss_not_spawned",
+            Nodes =
+            [
+                new DutyFlowNode
+                {
+                    Id = "boss_3",
+                    Kind = DutyFlowNodeKind.BossArena,
+                    PrimaryBossDataId = 10124u,
+                    Position = new DutyFlowVector3(134f, 23f, -464.5f),
+                    ToleranceYalms = 3f,
+                    ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new DutyFlowVector3(134f, 23f, -465f), Radius = 19.48f },
+                    WaitForParty = false
+                }
+            ]
+        };
+
+        Assert.True(engine.Start(doc, DutyFlowRoleCategory.Healer, new Vector3(134f, 23f, -455f), nowSec: 0f).IsValid);
+
+        // Player is inside boss arena while boss 10124 has never spawned; ghost combat flashes on and off.
+        var ctxCombat = MakeContext(new Vector3(134f, 23f, -455f), nowSec: 1.0f) with
+        {
+            TerritoryId = 837u,
+            PlayerRole = DutyFlowRoleCategory.Healer,
+            InCombat = true,
+            EncounterInBossBattle = false
+        };
+        engine.Tick(in ctxCombat);
+
+        var ctxOut = ctxCombat with { InCombat = false, NowSec = 2.0f };
+        engine.Tick(in ctxOut);
+        var ctxLater = ctxCombat with { InCombat = false, NowSec = 6.0f };
+        var res = engine.Tick(in ctxLater);
+
+        Assert.NotEqual(DutyFlowState.Completed, res.State);
+        Assert.Equal(0, engine.CurrentNodeIndex);
+    }
+
+    [Fact]
     public void OfficialFlow1063WaypointsProgressMonotonicallyWithoutBacktracking()
     {
         var doc = LoadOfficialFlow("d29keeper_of_the_lake");

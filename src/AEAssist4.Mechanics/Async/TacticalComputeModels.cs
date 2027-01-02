@@ -116,6 +116,10 @@ public readonly struct TrajectoryActionMeta
     public float FlightDurationSec { get; init; }
     /// <summary>动作触发僵直/锁定秒数。</summary>
     public float ActionLockoutSec { get; init; }
+    /// <summary>是否显式指定了动作/地面目标位置（来自 <see cref="AffordanceSpec.HasLandingXZ"/>）。</summary>
+    public bool HasExplicitTargetLocation { get; init; }
+    /// <summary>交互成功后是否禁止自动切回原战斗目标。</summary>
+    public bool SuppressTargetRestore { get; init; }
 }
 
 /// <summary>特殊机制即时护栏标记位。</summary>

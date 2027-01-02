@@ -899,6 +899,203 @@ public sealed class MechanicsActuationAndTransitTests
         Assert.Equal(MechanicsActuationState.CooldownSuppress, doneOut.State);
     }
 
+    [Fact]
+    public void InteractActor_SuppressTargetRestore_DoesNotRestoreBossTargetAfterMountingTurret()
+    {
+        var world = new SimulatedCombatWorld();
+        const uint bossDataId = 0x1AA9u;
+        const uint cannonDataId = 0x1AACu;
+        const ulong bossId = 0x4000_0100UL;
+        const ulong cannonId = 0x4000_0201UL;
+        var boss = new SimEntity(
+            new EntitySnapshot(
+                ObjectId: bossId,
+                DataId: bossDataId,
+                Category: CombatEntityCategory.Hostile,
+                PositionYalms: new Vector3(0f, 0f, 10f),
+                HitboxRadiusYalms: 3.2f,
+                FacingRadians: 0f,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: true,
+                IsHostile: true,
+                IsDead: false,
+                InCombat: true,
+                CurrentHp: 100_000,
+                MaxHp: 100_000,
+                CurrentMp: null,
+                MaxMp: null,
+                CurrentTargetObjectId: null),
+            "Magna Roader");
+        var cannon = new SimEntity(
+            new EntitySnapshot(
+                ObjectId: cannonId,
+                DataId: cannonDataId,
+                Category: CombatEntityCategory.Friendly,
+                PositionYalms: new Vector3(1.0f, 0f, 0f),
+                HitboxRadiusYalms: 2.0f,
+                FacingRadians: 0f,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: true,
+                IsHostile: false,
+                IsDead: false,
+                InCombat: false,
+                CurrentHp: 100,
+                MaxHp: 100,
+                CurrentMp: null,
+                MaxMp: null,
+                CurrentTargetObjectId: null),
+            "Mini Cannon")
+        {
+            ObjectKind = SimObjectKind.BattleNpc,
+            IsInteractable = true
+        };
+        world.SetEntities([boss, cannon]);
+        world.SetCurrentTarget(bossId);
+
+        using var dalamud = new MockDalamudHost(world);
+        var combat = new MockMemApiCombat(world);
+        var targetFacts = new MockTargetFacts(world);
+        var memTarget = new MemApiTarget(dalamud.TargetManager, dalamud.ObjectTable, targetFacts, combat);
+        var targetSelectorSpy = new SpyTargetSelector();
+        var snapshotSourceSpy = new SpySnapshotSource();
+        var interaction = new MockMemApiWorldInteraction(world) { SimulateTargetSwitchOnInteract = true };
+        var actuator = new MechanicsActuationCoordinator(
+            worldInteraction: interaction,
+            targets: memTarget,
+            targetSelector: targetSelectorSpy,
+            snapshotSource: snapshotSourceSpy);
+
+        var interactSeg = new TrajectorySegment
+        {
+            StartXZ = new Vector2(1.0f, 0f),
+            EndXZ = new Vector2(1.0f, 0f),
+            ArriveAtSec = 1.0f,
+            DepartAtSec = 2.0f,
+            MoveMode = TrajectoryMoveMode.Interact,
+            ActionMeta = new TrajectoryActionMeta
+            {
+                Tag = TraversalActionTag.Interact,
+                AffordanceId = 0x1AAC0001u,
+                TargetEntityId = cannonId,
+                TargetDataId = cannonDataId,
+                TriggerRadiusYalms = 3.0f,
+                SuppressTargetRestore = true
+            }
+        };
+
+        var out1 = actuator.Update(new MechanicsActuationFrameInput
+        {
+            NowMs = 1_000L,
+            NowSec = 1.0f,
+            EstimatedRttMs = 80f,
+            PlayerPos3D = Vector3.Zero,
+            PlayerObjectId = world.Player.ObjectId,
+            CurrentTargetObjectId = world.CurrentTargetObjectId,
+            CurrentTargetDataId = bossDataId,
+            AutoInteractInCombat = true,
+            HasActiveTransition = true,
+            ActiveTransitionSegment = interactSeg,
+            TraversalState = TraversalStateSnapshot.Default
+        });
+        Assert.True(out1.DidInteractThisFrame);
+        Assert.Equal(cannonId, world.CurrentTargetObjectId);
+
+        var out2 = actuator.Update(new MechanicsActuationFrameInput
+        {
+            NowMs = 1_050L,
+            NowSec = 1.05f,
+            EstimatedRttMs = 80f,
+            PlayerPos3D = Vector3.Zero,
+            PlayerObjectId = world.Player.ObjectId,
+            CurrentTargetObjectId = world.CurrentTargetObjectId,
+            CurrentTargetDataId = cannonDataId,
+            AutoInteractInCombat = true,
+            HasActiveTransition = true,
+            ActiveTransitionSegment = interactSeg,
+            TraversalState = TraversalStateSnapshot.Default
+        });
+        Assert.False(out2.DidRestoreTargetThisFrame);
+        Assert.Equal(cannonId, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void DirectActionSlot_PlansAndSchedulesTargetAreaActionWithoutActiveDutySlot()
+    {
+        var bossPos = new Vector2(-212.99f, 186.99f);
+        var playerPos = new Vector2(-205f, 187f);
+        var input = new TacticalInputSlot
+        {
+            NowSec = 1.0f,
+            MoveSpeedYalmsPerSec = 6.0f,
+            SelfPositionXZ = playerPos,
+            ExtrapolatedSelfXZ = playerPos,
+            ArenaSummary = new TacticalArenaSummary
+            {
+                Arena = ArenaBounds.CreateCircle(bossPos, 19.55f)
+            },
+            SolverConfig = SolverConfig.Default,
+            LatencyBudget = LatencyBudgetModel.Default,
+            TraversalState = TraversalStateSnapshot.Default
+        };
+        input.Affordances[0] = new AffordanceSpec
+        {
+            Id = 0x1AAC0002u,
+            TriggerKind = AffordanceTriggerKind.DutyAction,
+            ForceExecute = true,
+            DutyActionSlot = AffordanceSpec.DirectActionSlot,
+            DutyActionId = 7962u,
+            TriggerXZ = playerPos,
+            TriggerRadiusYalms = 3.5f,
+            LandingXZ = bossPos,
+            RequiresStillnessToTrigger = true,
+            ActionLockoutSec = 1.0f,
+            ValidFromSec = 1.0f,
+            ValidUntilSec = 7.0f
+        };
+        input.AffordanceCount = 1;
+
+        var plan = new CommittedTrajectoryPlan();
+        var kernel = new TacticalPipelineKernel();
+        var cancelSrc = new SolveCancellationSource();
+        var token = cancelSrc.CreateToken(cancelSrc.CurrentGeneration);
+        kernel.Solve(input, plan, ref token);
+
+        Assert.True(plan.IsValid);
+        Assert.True(plan.HasActiveTransitionAction);
+        var seg = plan.ActiveTransitionSegment;
+        Assert.Equal(TrajectoryMoveMode.DutyAction, seg.MoveMode);
+        Assert.Equal(AffordanceSpec.DirectActionSlot, seg.ActionMeta.DutyActionSlot);
+        Assert.Equal(7962u, seg.ActionMeta.DutyActionId);
+        Assert.True(seg.ActionMeta.HasExplicitTargetLocation);
+
+        var actuator = new MechanicsActuationCoordinator();
+        var outAct = actuator.Update(new MechanicsActuationFrameInput
+        {
+            NowMs = 1_000L,
+            NowSec = 1.0f,
+            EstimatedRttMs = 80f,
+            PlayerPos3D = new Vector3(playerPos.X, 0f, playerPos.Y),
+            PlayerObjectId = 1UL,
+            AutoUseMechanicDutyActions = true,
+            HasActiveTransition = true,
+            ActiveTransitionSegment = seg,
+            TraversalState = TraversalStateSnapshot.Default
+        });
+
+        Assert.True(outAct.HasPendingDutyAction);
+        Assert.Equal(7962u, outAct.DutyActionRequest.ActionId);
+        Assert.True(outAct.DutyActionRequest.IsTargetArea);
+        Assert.Equal(bossPos.X, outAct.DutyActionRequest.TargetLocation.X, precision: 2);
+        Assert.Equal(bossPos.Y, outAct.DutyActionRequest.TargetLocation.Z, precision: 2);
+        Assert.Equal(1000f, outAct.DutyActionRequest.CastTimeMs, precision: 1);
+    }
+
     private static TraversalStateSnapshot BuildDutyTraversalState(SimulatedCombatWorld world, MockMemApiAction actions)
     {
         Span<DutyActionSlotSnapshot> slots = stackalloc DutyActionSlotSnapshot[2];

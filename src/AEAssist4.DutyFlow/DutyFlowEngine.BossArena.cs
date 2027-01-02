@@ -29,6 +29,8 @@ public sealed partial class DutyFlowEngine
             out var aliveBossDataId,
             out var hasBossCorpse,
             out var corpseBossDataId);
+        if (bossAlive)
+            _node.Boss.SeenBossAlive = true;
 
         // 团灭回跑或热重载时，本局已确认击杀且当前无存活首领的房间直接跳过，避免空等 120s 超时。
         var alreadyDefeated = _completedNodeIds.Contains(node.Id)
@@ -60,7 +62,7 @@ public sealed partial class DutyFlowEngine
             if (effectiveBossDataId != 0u)
             {
                 if ((bossAlive && (bossInCombat || ctx.EncounterInBossBattle))
-                    || (inArena && (!bossAlive || ctx.EncounterInBossBattle)))
+                    || (inArena && (ctx.EncounterInBossBattle || (_node.Boss.SeenBossAlive && !bossAlive))))
                 {
                     _node.Boss.Engaged = true;
                 }

@@ -123,6 +123,7 @@ public sealed partial class DutyFlowEngine
 
         public bool ArrivedAtStaging;
         public bool Engaged;
+        public bool SeenBossAlive;
         public uint ObservedDataId;
         public bool NpcTankWaitTimedOut;
         public PausableTimer GoneTimer = PausableTimer.Inactive;

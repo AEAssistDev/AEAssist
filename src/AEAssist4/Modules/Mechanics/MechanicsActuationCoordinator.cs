@@ -857,7 +857,7 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
         }
 
         didInteract = true;
-        _awaitingTargetRestore = true;
+        _awaitingTargetRestore = !meta.SuppressTargetRestore;
 
         // 锁入在途确认期，直到状态翻转/续期或交互物消失，避免重复交互。
         var lockMs = ComputeInFlightLockDurationMs(input.EstimatedRttMs);
@@ -916,9 +916,12 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             return;
         }
 
-        var slot = input.TraversalState.GetDutyAction(meta.DutyActionSlot);
-        var actionId = meta.DutyActionId != 0u ? meta.DutyActionId : slot.EffectiveActionId;
-        if (actionId == 0u || (!slot.IsActive && meta.DutyActionId == 0u))
+        var isDirectAction = meta.DutyActionSlot == AffordanceSpec.DirectActionSlot && meta.DutyActionId != 0u;
+        var slot = isDirectAction ? default : input.TraversalState.GetDutyAction(meta.DutyActionSlot);
+        var actionId = isDirectAction
+            ? meta.DutyActionId
+            : (meta.DutyActionId != 0u ? meta.DutyActionId : slot.EffectiveActionId);
+        if (actionId == 0u || (!isDirectAction && !slot.IsActive && meta.DutyActionId == 0u))
         {
             _state = MechanicsActuationState.WaitingWindow;
             return;
@@ -942,9 +945,13 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             checked(input.NowMs + (long)MathF.Ceiling((deadlineSec - input.NowSec) * 1000f)));
         var ponrMs = Math.Max(earliestMs, checked(deadlineMs - 250L));
 
-        var castTimeMs = slot.CastTimeSec > 0f && float.IsFinite(slot.CastTimeSec)
-            ? slot.CastTimeSec * 1000f
-            : 0f;
+        var castTimeMs = isDirectAction
+            ? (meta.ActionLockoutSec > 0f && float.IsFinite(meta.ActionLockoutSec) ? meta.ActionLockoutSec * 1000f : 0f)
+            : (slot.CastTimeSec > 0f && float.IsFinite(slot.CastTimeSec) ? slot.CastTimeSec * 1000f : 0f);
+        var isGcd = !isDirectAction && slot.IsGcd;
+        var isTargetArea = isDirectAction
+            ? meta.HasExplicitTargetLocation
+            : (slot.IsTargetArea || (meta.DutyActionId != 0u && meta.HasExplicitTargetLocation));
         var targetY = float.IsFinite(seg.EndY) ? seg.EndY : input.PlayerPos3D.Y;
         var targetLoc = new Vector3(seg.EndXZ.X, targetY, seg.EndXZ.Y);
 
@@ -954,9 +961,9 @@ public sealed class MechanicsActuationCoordinator : IMobilityScheduleSource
             EarliestMs: earliestMs,
             PonrMs: ponrMs,
             DeadlineMs: deadlineMs,
-            IsGcd: slot.IsGcd,
+            IsGcd: isGcd,
             CastTimeMs: castTimeMs,
-            IsTargetArea: slot.IsTargetArea,
+            IsTargetArea: isTargetArea,
             TargetLocation: targetLoc,
             TargetObjectId: input.PlayerObjectId,
             Priority: SprintSchedulePriority.MandatoryHard,

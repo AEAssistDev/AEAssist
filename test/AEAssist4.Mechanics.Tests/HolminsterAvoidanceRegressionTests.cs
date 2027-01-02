@@ -263,4 +263,42 @@ public sealed class HolminsterAvoidanceRegressionTests
         var dec = guard.Evaluate(in guardInput, crosses, ReadOnlySpan<ForbiddenFacingArc>.Empty, plan);
         Assert.False(dec.GuardFallbackActive, $"Guard should keep short-walk mobility plan alive, got {dec.Reason}.");
     }
+
+    [Fact]
+    public void FourOverlapping8sCrossesBeyondDefaultHorizon_ExpandsHorizonAndMovesImmediatelyToNeSafeQuadrant()
+    {
+        var arena = CreateD011Arena();
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default with { SafetyMarginYalms = 0.25f, ArrivalDeadbandYalms = 0.25f };
+        var playerPos = new Vector2(-23.961f, 232.996f);
+        var player = SolverPlayerState.Standing(playerPos, 6.0f);
+
+        // 8.0s cast -> StartSec = 7.65s (leadSec = 7.30s > default L0HorizonSafeSec = 6.0s).
+        var crosses = CreateFourHereticCrosses(startSec: 7.65f, endSec: 8.00f);
+        var charge = HazardPrimitive.CreateRect(
+            new Vector2(-28.763f, 226.245f),
+            facingRadians: 0.786f,
+            lengthYalms: 38.8f,
+            halfWidthYalms: 4f,
+            backLengthYalms: 0f,
+            startSec: 4.45f,
+            endSec: 4.80f,
+            id: 15814u);
+
+        // Single normal 8.0s cross (half-width 3f, not a cluster) must NOT prematurely force movement beyond default 6s horizon.
+        ReadOnlySpan<HazardPrimitive> singleCross = [crosses[0]];
+        var singleRes = solver.Solve(ws, in domain, singleCross, GoalSpec.None(), in player, nowSec: 0f, in cfg);
+        Assert.False(singleRes.NeedsMove, $"Single normal 8s cross beyond 6s horizon should not force early move, got target={singleRes.TargetPoint}.");
+
+        solver.ResetHysteresis();
+        ReadOnlySpan<HazardPrimitive> combined = [crosses[0], crosses[1], crosses[2], crosses[3], charge];
+        var res = solver.Solve(ws, in domain, combined, GoalSpec.None(), in player, nowSec: 0f, in cfg);
+        Assert.NotEqual(SolveTier.Unavoidable, res.Tier);
+        Assert.True(res.NeedsMove);
+        Assert.True(
+            res.TargetPoint.X > -11.0f && res.TargetPoint.Y > 244.0f,
+            $"Expected immediate NE joint safe quadrant move (x>-11, z>244), got {res.TargetPoint} (tier={res.Tier}).");
+    }
 }

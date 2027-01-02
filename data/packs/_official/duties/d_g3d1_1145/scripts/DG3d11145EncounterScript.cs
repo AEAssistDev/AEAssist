@@ -73,6 +73,8 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
             {
                 sink.RegisterOwnedActionId(HaywireTelegraphActionId);
                 sink.RegisterOwnedActionId(WildSpeedActionId);
+                sink.RegisterOwnedActionId(8318u);
+                sink.RegisterOwnedActionId(7959u);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -132,37 +134,104 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
         {
             private const uint MiniCannonDataId = 0x1AACu;
             private const uint OptioDataId = 0x1AAAu;
+            private const uint MagitekPulseVisualActionId = 7961u;
+            private const uint MagitekPulseCannonActionId = 7962u;
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
                 if (haywire.HasActiveLines)
                 {
-                    var foundCannon = false;
+                    var playerPos = world.Player.PosXZ;
+                    var hasTargetable = false;
+                    var closestId = 0UL;
+                    var closestPos = Vector2.Zero;
+                    var closestDistSq = float.PositiveInfinity;
+                    var playerNearUntargetableCannon = false;
+                    var hasAnyCannon = false;
+
                     for (var i = 0; i < world.Actors.Length; i++)
                     {
                         ref readonly var cannon = ref world.Actors[i];
-                        if (cannon.DataId != MiniCannonDataId || !cannon.IsTargetable || cannon.IsDead)
+                        if (cannon.DataId != MiniCannonDataId || cannon.IsDead)
                             continue;
-                        foundCannon = true;
-                        sink.SubmitGoal(new GoalHintSpec
+
+                        hasAnyCannon = true;
+                        var distSq = Vector2.DistanceSquared(playerPos, cannon.PosXZ);
+                        if (cannon.IsTargetable)
                         {
-                            Kind = GoalHintKind.SoakDisk,
-                            TargetXZ = cannon.PosXZ,
-                            RadiusYalms = 3f,
-                            TargetPartyMask = PartyBitMask.All8,
-                            Weight = 7f,
-                            StartSec = world.NowSec,
-                            EndSec = world.NowSec + 6f,
-                            IsMandatory = true
-                        });
+                            hasTargetable = true;
+                            if (distSq < closestDistSq)
+                            {
+                                closestDistSq = distSq;
+                                closestId = cannon.EntityId;
+                                closestPos = cannon.PosXZ;
+                            }
+
+                            sink.SubmitGoal(new GoalHintSpec
+                            {
+                                Kind = GoalHintKind.SoakDisk,
+                                TargetXZ = cannon.PosXZ,
+                                RadiusYalms = 3f,
+                                TargetPartyMask = PartyBitMask.All8,
+                                Weight = 7f,
+                                StartSec = world.NowSec,
+                                EndSec = world.NowSec + 6f,
+                                IsMandatory = true
+                            });
+                        }
+                        else if (distSq <= 3.5f * 3.5f)
+                        {
+                            playerNearUntargetableCannon = true;
+                        }
                     }
 
-                    if (foundCannon)
+                    if (hasTargetable)
                     {
+                        sink.SubmitAffordance(new AffordanceSpec
+                        {
+                            Id = 0x1AAC0001u ^ (uint)(closestId & 0xFFFFUL),
+                            TriggerKind = AffordanceTriggerKind.InteractActor,
+                            ForceExecute = true,
+                            SuppressTargetRestore = true,
+                            TargetEntityId = closestId,
+                            TargetDataId = MiniCannonDataId,
+                            TriggerXZ = closestPos,
+                            TriggerRadiusYalms = 3.0f,
+                            ValidFromSec = world.NowSec,
+                            ValidUntilSec = world.NowSec + 6f
+                        });
                         sink.SubmitCombatHint(new CombatHintSpec
                         {
                             Kind = CombatHintKind.Interrupt,
-                            ActionOrStatusId = 7961u,
+                            ActionOrStatusId = MagitekPulseVisualActionId,
+                            TriggerAtSec = world.NowSec + 1f,
+                            Severity = 5,
+                            HintCode = "use_turret_stun"
+                        });
+                    }
+                    else if ((playerNearUntargetableCannon || hasAnyCannon)
+                        && world.HasPrimaryBoss
+                        && world.PrimaryBoss.IsAlive)
+                    {
+                        sink.SubmitAffordance(new AffordanceSpec
+                        {
+                            Id = 0x1AAC0002u,
+                            TriggerKind = AffordanceTriggerKind.DutyAction,
+                            ForceExecute = true,
+                            DutyActionSlot = AffordanceSpec.DirectActionSlot,
+                            DutyActionId = MagitekPulseCannonActionId,
+                            TriggerXZ = playerPos,
+                            TriggerRadiusYalms = 3.5f,
+                            LandingXZ = world.PrimaryBoss.PosXZ,
+                            RequiresStillnessToTrigger = true,
+                            ActionLockoutSec = 1.0f,
+                            ValidFromSec = world.NowSec,
+                            ValidUntilSec = world.NowSec + 6f
+                        });
+                        sink.SubmitCombatHint(new CombatHintSpec
+                        {
+                            Kind = CombatHintKind.Interrupt,
+                            ActionOrStatusId = MagitekPulseCannonActionId,
                             TriggerAtSec = world.NowSec + 1f,
                             Severity = 5,
                             HintCode = "use_turret_stun"
@@ -338,6 +407,10 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
         {
             private const uint MarkerActionId = 33467u;
             private const uint HitActionId = 33466u;
+            private const float SnapshotWindowSec = 0.35f;
+            private const float BeamLengthYalms = 20f;
+            private const float BeamHalfWidthYalms = 3f;
+
             private struct Bait
             {
                 public ulong CasterId;
@@ -358,10 +431,41 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId == MarkerActionId && _count < _baits.Length)
-                    _baits[_count++] = new Bait { CasterId = caster.EntityId, TargetId = cast.TargetEntityId, EndSec = nowSec + 5f };
+                if (cast.ActionId == MarkerActionId)
+                {
+                    var targetId = cast.TargetEntityId;
+                    if (targetId == 0UL)
+                        return;
+                    var endSec = nowSec + 5f;
+                    for (var i = 0; i < _count; i++)
+                    {
+                        if (_baits[i].CasterId == caster.EntityId && _baits[i].TargetId == targetId)
+                        {
+                            _baits[i].EndSec = endSec;
+                            return;
+                        }
+                    }
+
+                    if (_count < _baits.Length)
+                        _baits[_count++] = new Bait { CasterId = caster.EntityId, TargetId = targetId, EndSec = endSec };
+                }
                 else if (cast.ActionId == HitActionId)
+                {
                     _count = 0;
+                }
+            }
+
+            public override void OnActorDeath(in EncounterActor actor, float nowSec) => RemoveByActor(actor.EntityId);
+
+            public override void OnActorDestroyed(in EncounterActor actor, float nowSec) => RemoveByActor(actor.EntityId);
+
+            private void RemoveByActor(ulong actorId)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_baits[i].CasterId == actorId || _baits[i].TargetId == actorId)
+                        _baits[i] = _baits[--_count];
+                }
             }
 
             public override void Update(in EncounterWorldView world)
@@ -375,16 +479,142 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
+                var selfId = world.Player.EntityId;
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var b = ref _baits[i];
-                    if (!world.TryFindActor(b.CasterId, out var caster) || !world.TryFindActor(b.TargetId, out var target))
+                    if (!world.TryFindActor(b.CasterId, out var caster) || caster.IsDead)
+                        continue;
+
+                    if (b.TargetId == selfId)
+                    {
+                        TryEmitSelfPullAwayGoal(in world, sink, in caster, b.EndSec, selfId);
+                        continue;
+                    }
+
+                    if (!world.TryFindActor(b.TargetId, out var target) || target.IsDead)
                         continue;
                     var delta = target.PosXZ - caster.PosXZ;
                     if (delta.LengthSquared() < 0.01f)
                         continue;
-                    sink.SubmitHazard(HazardSpec.Rect(caster.PosXZ, MechanicsMath.FacingFromDirection(delta), 20f, 3f, world.NowSec, b.EndSec, id: HitActionId + (uint)i, dangerWeight: 1.5f, actionId: HitActionId));
+
+                    var startSec = MathF.Max(world.NowSec, b.EndSec - SnapshotWindowSec);
+                    var id = HazardSpec.InstanceId(HitActionId, b.TargetId) ^ unchecked((uint)caster.EntityId);
+                    sink.SubmitHazard(HazardSpec.Rect(
+                        caster.PosXZ,
+                        MechanicsMath.FacingFromDirection(delta),
+                        BeamLengthYalms,
+                        BeamHalfWidthYalms,
+                        startSec,
+                        b.EndSec,
+                        certainty: HazardCertainty.AllyOwnedDynamic,
+                        ownerEntityId: b.TargetId,
+                        id: id,
+                        dangerWeight: 1.5f,
+                        actionId: HitActionId));
                 }
+            }
+
+            private static void TryEmitSelfPullAwayGoal(
+                in EncounterWorldView world,
+                IMechanicSink sink,
+                in EncounterActor caster,
+                float endSec,
+                ulong selfId)
+            {
+                var selfPos = world.Player.PosXZ;
+                var origin = caster.PosXZ;
+                var distToSrc = Vector2.Distance(origin, selfPos);
+                if (distToSrc <= 1e-3f)
+                    return;
+
+                var currentHits = CountAlliesHitByBeam(in world, origin, selfPos, selfId);
+                if (currentHits == 0)
+                    return;
+
+                var arena = world.Arena.ToArenaBounds();
+                var minOrbit = MathF.Max(2.5f, caster.HitboxRadius + 1.5f);
+                var orbitRadius = Math.Clamp(distToSrc, minOrbit, MathF.Max(minOrbit, MathF.Min(distToSrc + 1.5f, 12f)));
+                var baseFacing = MechanicsMath.FacingBetween(origin, selfPos);
+
+                const int SampleCount = 12;
+                var bestHits = currentHits;
+                var bestMoveDist = float.PositiveInfinity;
+                var bestPoint = selfPos;
+                var foundBetter = false;
+
+                for (var k = 1; k < SampleCount; k++)
+                {
+                    var angle = baseFacing + (k * (MechanicsMath.TwoPi / SampleCount));
+                    var dir = MechanicsMath.DirectionFromFacing(angle);
+                    var rawCand = origin + (dir * orbitRadius);
+                    var cand = arena.IsUnbounded ? rawCand : arena.ClampInside(rawCand, applyPlayerInset: true, extraMargin: 0.5f);
+                    if (Vector2.DistanceSquared(origin, cand) <= 0.25f)
+                        continue;
+
+                    var hits = CountAlliesHitByBeam(in world, origin, cand, selfId);
+                    if (hits >= bestHits && (hits > bestHits || !foundBetter))
+                        continue;
+
+                    var moveDist = Vector2.Distance(selfPos, cand);
+                    if (hits < bestHits || moveDist < bestMoveDist - 0.1f)
+                    {
+                        bestHits = hits;
+                        bestMoveDist = moveDist;
+                        bestPoint = cand;
+                        foundBetter = true;
+                    }
+                }
+
+                if (!foundBetter || bestHits >= currentHits)
+                    return;
+
+                var selfMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8;
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.PointAnchor,
+                    TargetXZ = bestPoint,
+                    RadiusYalms = 1.5f,
+                    DeadbandYalms = 1.5f,
+                    TargetPartyMask = selfMask,
+                    Weight = 1.5f,
+                    StartSec = world.NowSec,
+                    EndSec = endSec,
+                    IsMandatory = false
+                });
+            }
+
+            private static int CountAlliesHitByBeam(
+                in EncounterWorldView world,
+                Vector2 origin,
+                Vector2 aimTarget,
+                ulong selfId)
+            {
+                var facing = MechanicsMath.FacingBetween(origin, aimTarget);
+                var forward = MechanicsMath.DirectionFromFacing(facing);
+                var halfWidthPad = BeamHalfWidthYalms + 1.0f;
+
+                var hits = 0;
+                var party = world.Party;
+                for (var i = 0; i < party.Length; i++)
+                {
+                    ref readonly var ally = ref party[i];
+                    if (ally.EntityId == 0UL || ally.EntityId == selfId || ally.IsDead)
+                        continue;
+
+                    var delta = ally.PosXZ - origin;
+                    if (delta.LengthSquared() <= 1e-6f)
+                        continue;
+
+                    var along = Vector2.Dot(delta, forward);
+                    if (along < 0f || along > BeamLengthYalms)
+                        continue;
+                    var perp = MathF.Abs((delta.X * forward.Y) - (delta.Y * forward.X));
+                    if (perp <= halfWidthPad)
+                        hits++;
+                }
+
+                return hits;
             }
         }
     }

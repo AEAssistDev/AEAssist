@@ -297,6 +297,9 @@ public enum AffordanceLaunchMode : byte
 /// </summary>
 public readonly struct AffordanceSpec
 {
+    /// <summary>表示直发显式机制/载具动作（不依赖 DutyAction 0/1 槽位）的哨兵槽位号。</summary>
+    public const byte DirectActionSlot = byte.MaxValue;
+
     /// <summary>交互物稳定标识 ID。</summary>
     public uint Id { get; init; }
 
@@ -401,6 +404,9 @@ public readonly struct AffordanceSpec
 
     /// <summary>是否强制执行该交互物或副本特殊技能（无需等待 <see cref="SolveTier.Unavoidable"/> 或状态/岛屿目标触发）。</summary>
     public bool ForceExecute { get; init; }
+
+    /// <summary>交互成功后是否禁止自动切回原战斗目标（用于炮台/载具等切回目标会导致退出的交互物）。</summary>
+    public bool SuppressTargetRestore { get; init; }
 
     /// <summary>是否为传送门类型（区分于抛物线弹跳垫）。</summary>
     public bool IsPortal { get; init; }

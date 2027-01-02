@@ -32,18 +32,27 @@ public static partial class TacticalTransitionPlanner
 
         if (aff.TriggerKind == AffordanceTriggerKind.DutyAction)
         {
-            var slot = rootTraversalState.GetDutyAction(aff.DutyActionSlot);
-            if (!slot.IsActive)
-                return false;
-            if (aff.DutyActionId != 0u && slot.ActionId != 0u
-                && slot.ActionId != aff.DutyActionId && slot.AdjustedActionId != aff.DutyActionId)
+            var isDirectAction = aff.DutyActionSlot == AffordanceSpec.DirectActionSlot && aff.DutyActionId != 0u;
+            float readyIn;
+            if (isDirectAction)
             {
-                return false;
+                readyIn = 0f;
             }
+            else
+            {
+                var slot = rootTraversalState.GetDutyAction(aff.DutyActionSlot);
+                if (!slot.IsActive)
+                    return false;
+                if (aff.DutyActionId != 0u && slot.ActionId != 0u
+                    && slot.ActionId != aff.DutyActionId && slot.AdjustedActionId != aff.DutyActionId)
+                {
+                    return false;
+                }
 
-            var readyIn = slot.ReadyInSec;
-            if (!float.IsFinite(readyIn))
-                return false;
+                readyIn = slot.ReadyInSec;
+                if (!float.IsFinite(readyIn))
+                    return false;
+            }
 
             var earliestTrig = MathF.Max(MathF.Max(u.TimeSec, u.TimeSec + readyIn), aff.ValidFromSec);
             var validUntil = aff.ValidUntilSec > 0f && float.IsFinite(aff.ValidUntilSec)
@@ -343,7 +352,9 @@ public static partial class TacticalTransitionPlanner
             TriggerRadiusYalms = aff.TriggerRadiusYalms,
             EarliestTriggerSec = earliestTriggerSec,
             FlightDurationSec = aff.FlightDurationSec,
-            ActionLockoutSec = aff.ActionLockoutSec
+            ActionLockoutSec = aff.ActionLockoutSec,
+            HasExplicitTargetLocation = aff.HasLandingXZ,
+            SuppressTargetRestore = aff.SuppressTargetRestore
         };
 
     internal static TraversalActionTag ResolveActionTag(
