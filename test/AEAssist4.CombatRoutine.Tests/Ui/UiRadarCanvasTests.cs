@@ -399,6 +399,29 @@ public sealed class UiRadarCanvasTests
     }
 
     [Fact]
+    public void HazardUrgencyBucketAndAlphaDecreaseMonotonicallyWithRemainingTime()
+    {
+        Assert.Equal(0, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(0.0f));
+        Assert.Equal(0, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(1.49f));
+        Assert.Equal(1, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(1.5f));
+        Assert.Equal(1, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(3.99f));
+        Assert.Equal(2, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(4.0f));
+        Assert.Equal(2, MechanicsRadarOverlayRenderer.ComputeHazardUrgencyBucket(12.0f));
+
+        var a0 = MechanicsRadarOverlayRenderer.ComputeHazardFillAlpha(0.5f);
+        var a1 = MechanicsRadarOverlayRenderer.ComputeHazardFillAlpha(2.5f);
+        var a2 = MechanicsRadarOverlayRenderer.ComputeHazardFillAlpha(6.0f);
+        Assert.Equal(0x9E / 255f, a0, Eps);
+        Assert.Equal(0x80 / 255f, a1, Eps);
+        Assert.Equal(0x40 / 255f, a2, Eps);
+        Assert.True(a0 > a1 && a1 > a2 && a2 > 0f);
+
+        Assert.Equal(0x9E008080u, MechanicsRadarOverlayRenderer.ComputeHazardFillColor(0.5f));
+        Assert.Equal(0x80008080u, MechanicsRadarOverlayRenderer.ComputeHazardFillColor(2.5f));
+        Assert.Equal(0x40008080u, MechanicsRadarOverlayRenderer.ComputeHazardFillColor(6.0f));
+    }
+
+    [Fact]
     public void CardinalLabelPositionsAlignToBorderMidpointsAndFollowRotation()
     {
         var canvasMin = new Vector2(20f, 40f);

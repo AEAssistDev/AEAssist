@@ -611,18 +611,141 @@ public sealed partial class MechanicsRadarOverlayRenderer
             drawList.AddCircleFilled(transform.WorldToScreen(ent.PositionXZ), 2.5f * scale, bossCenterCol, 8);
     }
 
-    private static void DrawHazardClipped(
+    /// <summary>按剩余结算时间划分危险区紧迫度分桶（0=最紧急、1=中等、2=远期）。</summary>
+    internal static int ComputeHazardUrgencyBucket(float remainingSec)
+        => remainingSec < 1.5f ? 0 : remainingSec < 4.0f ? 1 : 2;
+
+    /// <summary>纯平无描边危险区按紧迫度分桶计算的填充不透明度。</summary>
+    internal static float ComputeHazardFillAlpha(float remainingSec)
+        => ComputeHazardUrgencyBucket(remainingSec) switch
+        {
+            0 => 0x9E / 255f,
+            1 => 0x80 / 255f,
+            _ => 0x40 / 255f,
+        };
+
+    /// <summary>纯平无描边危险区按紧迫度分桶计算的填充颜色（ImGui ABGR）。</summary>
+    internal static uint ComputeHazardFillColor(float remainingSec)
+        => ComputeHazardUrgencyBucket(remainingSec) switch
+        {
+            0 => HazardFillUrgentCol,
+            1 => HazardFillNormalCol,
+            _ => HazardFillFutureCol,
+        };
+
+    private struct RadarUnionFillConsumer : IClippedGeometryConsumer
+    {
+        private readonly ImDrawListPtr _drawList;
+        private readonly RadarCanvasTransform _transform;
+        private readonly uint _fillCol;
+        private readonly int _groupId;
+        private readonly ArenaClipWorkspace _workspace;
+
+        public RadarUnionFillConsumer(
+            ImDrawListPtr drawList,
+            in RadarCanvasTransform transform,
+            uint fillCol,
+            int groupId,
+            ArenaClipWorkspace workspace)
+        {
+            _drawList = drawList;
+            _transform = transform;
+            _fillCol = fillCol;
+            _groupId = groupId;
+            _workspace = workspace;
+        }
+
+        public readonly void AcceptConvexFill(ReadOnlySpan<Vector2> worldPolygon)
+        {
+            var leafConsumer = new RadarDrawListGeometryConsumer(_drawList, in _transform, _fillCol, 0u, 0f, drawFill: true, drawStroke: false);
+            ArenaShapeClipper.EmitUnionConvexFill(worldPolygon, _groupId, _workspace, ref leafConsumer, _fillCol);
+        }
+
+        public readonly void AcceptStrokeSegment(Vector2 worldStart, Vector2 worldEnd) { }
+    }
+
+    private struct RadarOuterEdgeFringeConsumer : IOuterEdgeConsumer
+    {
+        private readonly ImDrawListPtr _drawList;
+        private readonly RadarCanvasTransform _transform;
+        private readonly Vector2 _whiteUv;
+        private readonly float _featherPx;
+
+        public RadarOuterEdgeFringeConsumer(
+            ImDrawListPtr drawList,
+            in RadarCanvasTransform transform,
+            Vector2 whiteUv,
+            float featherPx)
+        {
+            _drawList = drawList;
+            _transform = transform;
+            _whiteUv = whiteUv;
+            _featherPx = featherPx;
+        }
+
+        public readonly void AcceptOuterEdge(Vector2 worldStart, Vector2 worldEnd, uint color)
+        {
+            if ((color >> 24) == 0u)
+                return;
+
+            var s0 = _transform.WorldToScreen(worldStart);
+            var s1 = _transform.WorldToScreen(worldEnd);
+            var d = s1 - s0;
+            var lenSq = d.LengthSquared();
+            if (lenSq < 1e-4f)
+                return;
+
+            var invLen = 1f / MathF.Sqrt(lenSq);
+            // 世界 XZ CCW 与屏幕变换组合后，右侧法线 (d.Y, -d.X) 恒指向多边形外侧。
+            var sn = new Vector2(d.Y * invLen, -d.X * invLen);
+            var o0 = s0 + (sn * _featherPx);
+            var o1 = s1 + (sn * _featherPx);
+            var transparent = color & 0x00FFFFFFu;
+
+            _drawList.PrimReserve(6, 4);
+            var vtx = _drawList.VtxCurrentIdx;
+            _drawList.PrimWriteVtx(s0, _whiteUv, color);
+            _drawList.PrimWriteVtx(s1, _whiteUv, color);
+            _drawList.PrimWriteVtx(o1, _whiteUv, transparent);
+            _drawList.PrimWriteVtx(o0, _whiteUv, transparent);
+            _drawList.PrimWriteIdx((ushort)vtx);
+            _drawList.PrimWriteIdx((ushort)(vtx + 1));
+            _drawList.PrimWriteIdx((ushort)(vtx + 2));
+            _drawList.PrimWriteIdx((ushort)vtx);
+            _drawList.PrimWriteIdx((ushort)(vtx + 2));
+            _drawList.PrimWriteIdx((ushort)(vtx + 3));
+        }
+    }
+
+    private static void DrawCoveredOuterEdgeAntialias(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        ArenaClipWorkspace clipWorkspace)
+    {
+        var consumer = new RadarOuterEdgeFringeConsumer(drawList, in transform, ImGui.GetFontTexUvWhitePixel(), featherPx: 1.0f);
+        ArenaShapeClipper.EmitCoveredOuterEdgeSegments(clipWorkspace, ref consumer);
+    }
+
+    private static void DrawHazardFillMerged(
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
         in ArenaBounds arena,
         in HazardPrimitive prim,
+        int groupId,
         ArenaClipWorkspace clipWorkspace,
-        uint fillCol,
-        uint strokeCol)
+        uint fillCol)
     {
-        var hazardConsumer = new RadarDrawListGeometryConsumer(drawList, in transform, fillCol, strokeCol, 1.2f);
-        ArenaShapeClipper.ClipHazard(in arena, in prim, clipWorkspace, ref hazardConsumer);
+        var unionConsumer = new RadarUnionFillConsumer(drawList, in transform, fillCol, groupId, clipWorkspace);
+        ArenaShapeClipper.ClipHazard(in arena, in prim, clipWorkspace, ref unionConsumer, emitStroke: false);
+    }
 
+    private static void DrawLineOfSightBlockersClipped(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        in ArenaBounds arena,
+        in HazardPrimitive prim,
+        ArenaClipWorkspace clipWorkspace)
+    {
         if (prim.Kind != HazardKind.LineOfSight)
             return;
 
@@ -808,8 +931,7 @@ public sealed partial class MechanicsRadarOverlayRenderer
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
         in HazardPrimitive prim,
-        uint fillCol,
-        uint strokeCol)
+        uint fillCol)
     {
         if (!float.IsFinite(prim.Origin.X) || !float.IsFinite(prim.Origin.Y))
             return;
@@ -822,7 +944,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 var center = transform.WorldToScreen(prim.Origin);
                 var radiusPx = MathF.Max(2f, prim.Param1 * pxPerYalm);
                 drawList.AddCircleFilled(center, radiusPx, fillCol, 28);
-                drawList.AddCircle(center, radiusPx, strokeCol, 28, 1.2f);
                 break;
             }
             case HazardKind.Donut:
@@ -834,7 +955,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 if (inner <= 0.5f)
                 {
                     drawList.AddCircleFilled(center, outer, fillCol, segs);
-                    drawList.AddCircle(center, outer, strokeCol, segs, 1.2f);
                     break;
                 }
 
@@ -849,9 +969,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                     if (s > 0)
                         drawList.AddQuadFilled(innerPts[s - 1], outerPts[s - 1], outerPts[s], innerPts[s], fillCol);
                 }
-
-                drawList.AddCircle(center, outer, strokeCol, segs, 1.2f);
-                drawList.AddCircle(center, inner, strokeCol, segs, 1.2f);
                 break;
             }
             case HazardKind.Cone:
@@ -871,9 +988,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 if (innerR <= 0.1f)
                 {
                     var center = transform.WorldToScreen(prim.Origin);
-                    drawList.AddLine(center, outerPts[0], strokeCol, 1.2f);
-                    drawList.AddLine(center, outerPts[segs], strokeCol, 1.2f);
-                    drawList.AddPolyline(ref outerPts[0], segs + 1, strokeCol, ImDrawFlags.None, 1.2f);
                     for (var s = 0; s < segs; s++)
                         drawList.AddTriangleFilled(center, outerPts[s], outerPts[s + 1], fillCol);
                 }
@@ -887,10 +1001,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                         if (s > 0)
                             drawList.AddQuadFilled(innerPts[s - 1], outerPts[s - 1], outerPts[s], innerPts[s], fillCol);
                     }
-                    drawList.AddPolyline(ref outerPts[0], segs + 1, strokeCol, ImDrawFlags.None, 1.2f);
-                    drawList.AddPolyline(ref innerPts[0], segs + 1, strokeCol, ImDrawFlags.None, 1.2f);
-                    drawList.AddLine(innerPts[0], outerPts[0], strokeCol, 1.2f);
-                    drawList.AddLine(innerPts[segs], outerPts[segs], strokeCol, 1.2f);
                 }
                 break;
             }
@@ -898,15 +1008,7 @@ public sealed partial class MechanicsRadarOverlayRenderer
             {
                 var fwd = HazardPrimitive.DirectionFromFacing(prim.FacingRadians);
                 var right = new Vector2(fwd.Y, -fwd.X);
-                var hw = prim.Param2;
-                var front = prim.Origin + (fwd * prim.Param1);
-                var back = prim.Origin - (fwd * prim.Param3);
-                var p0 = transform.WorldToScreen(front - (right * hw));
-                var p1 = transform.WorldToScreen(front + (right * hw));
-                var p2 = transform.WorldToScreen(back + (right * hw));
-                var p3 = transform.WorldToScreen(back - (right * hw));
-                drawList.AddQuadFilled(p0, p1, p2, p3, fillCol);
-                drawList.AddQuad(p0, p1, p2, p3, strokeCol, 1.2f);
+                DrawRectQuad(drawList, in transform, prim.Origin, fwd, right, prim.Param1, prim.Param3, prim.Param2, fillCol, 0u, drawStroke: false);
                 break;
             }
             case HazardKind.Cross:
@@ -915,8 +1017,8 @@ public sealed partial class MechanicsRadarOverlayRenderer
                 var right = new Vector2(fwd.Y, -fwd.X);
                 var len = prim.Param1;
                 var hw = prim.Param2;
-                DrawRectQuad(drawList, in transform, prim.Origin, fwd, right, len, len, hw, fillCol, strokeCol);
-                DrawRectQuad(drawList, in transform, prim.Origin, right, fwd, len, len, hw, fillCol, strokeCol);
+                DrawRectQuad(drawList, in transform, prim.Origin, fwd, right, len, len, hw, fillCol, 0u, drawStroke: false);
+                DrawRectQuad(drawList, in transform, prim.Origin, right, fwd, len, len, hw, fillCol, 0u, drawStroke: false);
                 break;
             }
             case HazardKind.Capsule:
@@ -930,7 +1032,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                     var c = transform.WorldToScreen(prim.Origin);
                     var r = MathF.Max(2f, prim.Param1 * pxPerYalm);
                     drawList.AddCircleFilled(c, r, fillCol, 16);
-                    drawList.AddCircle(c, r, strokeCol, 16, 1.2f);
                     break;
                 }
                 const int capSegs = 8;
@@ -952,7 +1053,6 @@ public sealed partial class MechanicsRadarOverlayRenderer
                     contour[idx++] = transform.WorldToScreen(prim.Origin + offset);
                 }
                 drawList.AddConvexPolyFilled(ref contour[0], idx, fillCol);
-                drawList.AddPolyline(ref contour[0], idx, strokeCol, ImDrawFlags.Closed, 1.2f);
                 break;
             }
             case HazardKind.Polygon when prim.VertexCount >= 3:
@@ -971,10 +1071,7 @@ public sealed partial class MechanicsRadarOverlayRenderer
                     pts[v] = transform.WorldToScreen(pv);
                 }
                 if (valid)
-                {
                     drawList.AddConvexPolyFilled(ref pts[0], n, fillCol);
-                    drawList.AddPolyline(ref pts[0], n, strokeCol, ImDrawFlags.Closed, 1.2f);
-                }
                 break;
             }
             case HazardKind.LineOfSight:
@@ -985,14 +1082,13 @@ public sealed partial class MechanicsRadarOverlayRenderer
                     var fwd = HazardPrimitive.DirectionFromFacing(prim.FacingRadians);
                     var right = new Vector2(fwd.Y, -fwd.X);
                     var hw = prim.Param2 > 0f ? prim.Param2 : maxRange;
-                    DrawRectQuad(drawList, in transform, prim.Origin, fwd, right, maxRange, 0f, hw, fillCol, strokeCol);
+                    DrawRectQuad(drawList, in transform, prim.Origin, fwd, right, maxRange, 0f, hw, fillCol, 0u, drawStroke: false);
                 }
                 else
                 {
                     var center = transform.WorldToScreen(prim.Origin);
                     var radiusPx = MathF.Max(2f, maxRange * pxPerYalm);
                     drawList.AddCircleFilled(center, radiusPx, fillCol, 32);
-                    drawList.AddCircle(center, radiusPx, strokeCol, 32, 1.2f);
                 }
 
                 // 绘制存活遮挡体及其后方安全阴影区（青绿色半透明覆盖，便于 2D 雷达直观辨识掩体）。
@@ -1057,7 +1153,7 @@ public sealed partial class MechanicsRadarOverlayRenderer
             {
                 var center = transform.WorldToScreen(prim.Origin);
                 var radiusPx = MathF.Max(2f, prim.Param1 * pxPerYalm);
-                drawList.AddCircle(center, radiusPx, strokeCol, 20, 1.2f);
+                drawList.AddCircleFilled(center, radiusPx, fillCol, 20);
                 break;
             }
         }
@@ -1073,7 +1169,8 @@ public sealed partial class MechanicsRadarOverlayRenderer
         float backLen,
         float halfWidth,
         uint fillCol,
-        uint strokeCol)
+        uint strokeCol,
+        bool drawStroke = true)
     {
         var front = origin + (fwd * frontLen);
         var back = origin - (fwd * backLen);
@@ -1082,7 +1179,8 @@ public sealed partial class MechanicsRadarOverlayRenderer
         var p2 = transform.WorldToScreen(back + (right * halfWidth));
         var p3 = transform.WorldToScreen(back - (right * halfWidth));
         drawList.AddQuadFilled(p0, p1, p2, p3, fillCol);
-        drawList.AddQuad(p0, p1, p2, p3, strokeCol, 1.2f);
+        if (drawStroke)
+            drawList.AddQuad(p0, p1, p2, p3, strokeCol, 1.2f);
     }
 
     private static void DrawRadarKnockbacks(

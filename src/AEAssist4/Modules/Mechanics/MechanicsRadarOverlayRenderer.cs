@@ -48,6 +48,11 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     internal const uint ArenaDangerBorderCol = 0xFF2E2EFFu;
     internal const uint ArenaDangerBorderGlowCol = 0x4D2E2EFFu;
 
+    // 危险区填充采用琥珀金色系（ImGui ABGR：RGB 128, 128, 0），按紧迫度区分不透明度并与红/白场地边框拉开反差。
+    internal const uint HazardFillUrgentCol = 0x9E008080u;
+    internal const uint HazardFillNormalCol = 0x80008080u;
+    internal const uint HazardFillFutureCol = 0x40008080u;
+
     // 统一采用自绘浮岛标题栏（含暂停/运行自动移动切换按钮），固定为正方形且禁止拉伸变形。
     private const ImGuiWindowFlags RadarWindowFlags =
         ImGuiWindowFlags.NoTitleBar
@@ -701,41 +706,87 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
             }
         }
 
-        if (hasBoundedClip && clipWorkspace is not null && snapshot.HazardCount > 0)
+        if (clipWorkspace is not null && snapshot.HazardCount > 0)
         {
             var savedHazardFlags = drawList.Flags;
             drawList.Flags &= ~ImDrawListFlags.AntiAliasedFill;
             try
             {
-                for (var i = 0; i < snapshot.HazardCount; i++)
+                if (hasIslands)
                 {
-                    ref readonly var item = ref snapshot.Hazards[i];
-                    var alpha = item.RemainingSec < 1.5f ? 0.50f : item.RemainingSec < 4.0f ? 0.30f : 0.15f;
-                    var fillCol = ImGui.ColorConvertFloat4ToU32(UiColors.Error with { W = alpha });
-                    var strokeCol = ImGui.ColorConvertFloat4ToU32(UiColors.Error with { W = MathF.Min(0.95f, alpha + 0.35f) });
-                    var prim = item.Primitive;
-
-                    if (hasIslands)
+                    for (var k = 0; k < islandCount; k++)
                     {
-                        for (var k = 0; k < islandCount; k++)
+                        ref readonly var island = ref snapshot.Islands[k];
+                        if (anyWalkableIsland && !island.IsWalkableNow)
+                            continue;
+                        if (island.Bounds.IsUnbounded)
+                            continue;
+
+                        var islandBounds = island.Bounds;
+                        clipWorkspace.ResetCovered();
+                        for (var bucket = 0; bucket < 3; bucket++)
                         {
-                            ref readonly var island = ref snapshot.Islands[k];
-                            if (anyWalkableIsland && !island.IsWalkableNow)
-                                continue;
-                            if (!island.Bounds.IsUnbounded)
+                            for (var i = 0; i < snapshot.HazardCount; i++)
                             {
-                                var islandBounds = island.Bounds;
-                                DrawHazardClipped(drawList, in transform, in islandBounds, in prim, clipWorkspace, fillCol, strokeCol);
+                                ref readonly var item = ref snapshot.Hazards[i];
+                                if (ComputeHazardUrgencyBucket(item.RemainingSec) != bucket)
+                                    continue;
+
+                                var fillCol = ComputeHazardFillColor(item.RemainingSec);
+                                var prim = item.Primitive;
+                                var groupId = prim.Kind == HazardKind.Cross ? -1 : i;
+                                DrawHazardFillMerged(drawList, in transform, in islandBounds, in prim, groupId, clipWorkspace, fillCol);
                             }
                         }
+
+                        DrawCoveredOuterEdgeAntialias(drawList, in transform, clipWorkspace);
+
+                        for (var i = 0; i < snapshot.HazardCount; i++)
+                        {
+                            ref readonly var item = ref snapshot.Hazards[i];
+                            if (item.Primitive.Kind != HazardKind.LineOfSight)
+                                continue;
+                            var prim = item.Primitive;
+                            DrawLineOfSightBlockersClipped(drawList, in transform, in islandBounds, in prim, clipWorkspace);
+                        }
                     }
-                    else if (hasArena)
+                }
+                else
+                {
+                    var clipArena = hasArena
+                        ? arenaLocal
+                        : !learnedLocal.IsUnbounded
+                            ? learnedLocal
+                            : ArenaBounds.CreateRect(
+                                transform.WorldCenter,
+                                (transform.ScreenSize.Length() * 0.5f / transform.PixelsPerYalm) + 2f,
+                                (transform.ScreenSize.Length() * 0.5f / transform.PixelsPerYalm) + 2f);
+
+                    clipWorkspace.ResetCovered();
+                    for (var bucket = 0; bucket < 3; bucket++)
                     {
-                        DrawHazardClipped(drawList, in transform, in arenaLocal, in prim, clipWorkspace, fillCol, strokeCol);
+                        for (var i = 0; i < snapshot.HazardCount; i++)
+                        {
+                            ref readonly var item = ref snapshot.Hazards[i];
+                            if (ComputeHazardUrgencyBucket(item.RemainingSec) != bucket)
+                                continue;
+
+                            var fillCol = ComputeHazardFillColor(item.RemainingSec);
+                            var prim = item.Primitive;
+                            var groupId = prim.Kind == HazardKind.Cross ? -1 : i;
+                            DrawHazardFillMerged(drawList, in transform, in clipArena, in prim, groupId, clipWorkspace, fillCol);
+                        }
                     }
-                    else
+
+                    DrawCoveredOuterEdgeAntialias(drawList, in transform, clipWorkspace);
+
+                    for (var i = 0; i < snapshot.HazardCount; i++)
                     {
-                        DrawHazardClipped(drawList, in transform, in learnedLocal, in prim, clipWorkspace, fillCol, strokeCol);
+                        ref readonly var item = ref snapshot.Hazards[i];
+                        if (item.Primitive.Kind != HazardKind.LineOfSight)
+                            continue;
+                        var prim = item.Primitive;
+                        DrawLineOfSightBlockersClipped(drawList, in transform, in clipArena, in prim, clipWorkspace);
                     }
                 }
             }
@@ -744,16 +795,29 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
                 drawList.Flags = savedHazardFlags;
             }
         }
-        else
+        else if (snapshot.HazardCount > 0)
         {
-            for (var i = 0; i < snapshot.HazardCount; i++)
+            var savedHazardFlags = drawList.Flags;
+            drawList.Flags &= ~ImDrawListFlags.AntiAliasedFill;
+            try
             {
-                ref readonly var item = ref snapshot.Hazards[i];
-                var alpha = item.RemainingSec < 1.5f ? 0.50f : item.RemainingSec < 4.0f ? 0.30f : 0.15f;
-                var fillCol = ImGui.ColorConvertFloat4ToU32(UiColors.Error with { W = alpha });
-                var strokeCol = ImGui.ColorConvertFloat4ToU32(UiColors.Error with { W = MathF.Min(0.95f, alpha + 0.35f) });
-                var prim = item.Primitive;
-                DrawHazardShape(drawList, in transform, in prim, fillCol, strokeCol);
+                for (var bucket = 0; bucket < 3; bucket++)
+                {
+                    for (var i = 0; i < snapshot.HazardCount; i++)
+                    {
+                        ref readonly var item = ref snapshot.Hazards[i];
+                        if (ComputeHazardUrgencyBucket(item.RemainingSec) != bucket)
+                            continue;
+
+                        var fillCol = ComputeHazardFillColor(item.RemainingSec);
+                        var prim = item.Primitive;
+                        DrawHazardShape(drawList, in transform, in prim, fillCol);
+                    }
+                }
+            }
+            finally
+            {
+                drawList.Flags = savedHazardFlags;
             }
         }
 
