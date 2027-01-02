@@ -71,6 +71,9 @@ public sealed class MacroNavexController
     /// <summary>Minimum allowed arrival tolerance in yalms.</summary>
     public const float MinArrivalToleranceYalms = 0.25f;
 
+    // Navex 按半径截断的末点转回世界坐标后可能略超半径（佐特塔 2.4 → 2.4000041）。
+    private const float ArrivalRoundingEpsilonYalms = 0.0001f;
+
     /// <summary>Maximum allowed arrival tolerance in yalms (aligned with local MoveTowards clamp).</summary>
     public const float MaxArrivalToleranceYalms = 10.0f;
 
@@ -937,7 +940,8 @@ public sealed class MacroNavexController
             return wp;
 
         var distToWp = HorizontalDistance(currentPos, wp);
-        if (distToWp >= LookaheadDistanceYalms)
+        // AdvanceWaypoints 保留的近拐点必须先走到，不能再用可见的插值点绕过它。
+        if (distToWp <= IntermediateWaypointToleranceYalms || distToWp >= LookaheadDistanceYalms)
             return wp;
 
         // 发卡弯/门框大转角（> 45°）禁用前瞻，避免零半径 LOS 提前切内弯撞门框。
@@ -1037,6 +1041,12 @@ public sealed class MacroNavexController
             }
 
             var withinRadius = horizDistSq <= interTolSq;
+            // 靠近拐点不代表可以切角。下一段被遮挡时先走到当前拐点的实际停步范围。
+            if (withinRadius && navGroundReady
+                && horizDistSq > IntermediateWaypointMoveTowardsToleranceYalms * IntermediateWaypointMoveTowardsToleranceYalms
+                && !_navigation.QueryGroundHasLineOfSight(currentPos, _waypoints[_waypointIndex + 1]))
+                break;
+
             var sweptThrough = HorizontalDistanceToSegmentSquared(wp, prevPos, currentPos) <= interTolSq;
             var overshot = false;
             if (!withinRadius
@@ -1222,7 +1232,7 @@ public sealed class MacroNavexController
 
     /// <summary>Whether <paramref name="position"/> is close enough to <paramref name="destination"/> on the same floor.</summary>
     internal static bool IsWithinArrival(Vector3 position, Vector3 destination, float toleranceYalms) =>
-        HorizontalDistance(position, destination) <= toleranceYalms
+        HorizontalDistance(position, destination) <= toleranceYalms + ArrivalRoundingEpsilonYalms
         && MathF.Abs(position.Y - destination.Y) <= MaxArrivalHeightDeltaYalms;
 
     /// <summary>Computes the XZ-plane Euclidean distance between two world points.</summary>

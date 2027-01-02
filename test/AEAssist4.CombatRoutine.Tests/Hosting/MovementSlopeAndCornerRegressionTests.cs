@@ -692,8 +692,9 @@ public sealed class MovementSlopeAndCornerRegressionTests
     [InlineData(DutyFlowNavigationMode.Auto, true)]
     [InlineData(DutyFlowNavigationMode.Auto, false)]
     [InlineData(DutyFlowNavigationMode.DirectWalk, false)]
+    [InlineData(DutyFlowNavigationMode.Auto, false, true)]
     public void SlopeFloorHoldKeepsDutyWatchdogRunningWithoutUnverifiedMovement(
-        DutyFlowNavigationMode mode, bool hasVerifiedRoute)
+        DutyFlowNavigationMode mode, bool hasVerifiedRoute, bool idleFloorHold = false)
     {
         var start = new Vector3(0f, 48f, 0f);
         var goal = new Vector3(15f, 42f, 0f);
@@ -730,7 +731,13 @@ public sealed class MovementSlopeAndCornerRegressionTests
         };
         var controller = new MacroNavexController(navigation);
         var arbiter = new MovementArbiter(movement, navigation, controller);
-        var micro = MicroMovementRequest.None with { FloorConstraint = MicroFloorConstraint.RequireVerifiedPath };
+        var micro = idleFloorHold
+            ? MicroMovementRequest.None with
+            {
+                HoldPosition = true, IsTurretMode = true, IntentKind = MicroIntentKind.IdleFloorHold,
+                FloorConstraint = MicroFloorConstraint.IdleFloorOnlyHold
+            }
+            : MicroMovementRequest.None with { FloorConstraint = MicroFloorConstraint.RequireVerifiedPath };
         var switchedToNavex = false;
         var movedAlongRoute = false;
         var aborted = false;
@@ -799,7 +806,7 @@ public sealed class MovementSlopeAndCornerRegressionTests
 
             Assert.False(decision.LocalMovementActive);
             Assert.False(movement.IsOverrideActive);
-            if (macro.BypassesNavmesh && !macro.IsAutoSlopeDirect)
+            if (idleFloorHold || (macro.BypassesNavmesh && !macro.IsAutoSlopeDirect))
                 Assert.Equal(0, navigation.PlanCreateCount);
         }
 

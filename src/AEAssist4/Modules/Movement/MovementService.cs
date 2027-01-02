@@ -184,35 +184,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     internal static bool IsMacroMovementBlockedBy(MovementArbiter? arbiter, MacroNavexController? macroController)
     {
         _ = macroController;
-        if (arbiter is null)
-            return false;
-
-        if (arbiter.IsStopFlushActive)
-            return true;
-
-        if (arbiter.Owner is MovementOwner.UserManualOverride
-            or MovementOwner.TransitLockout
-            or MovementOwner.MicroSolver
-            or MovementOwner.CombatPositioning)
-        {
-            return true;
-        }
-
-        // MacroDirect 与 MacroSetPos 均属于宏观主动推进，不视为外部阻塞。
-
-        return arbiter.LastLockReason is MovementLockReason.ManualOverride
-            or MovementLockReason.ManualHysteresis
-            or MovementLockReason.AirborneOrTransit
-            or MovementLockReason.MicroHazard
-            or MovementLockReason.MicroFacing
-            or MovementLockReason.MicroHoldClear
-            or MovementLockReason.MicroStopFlush
-            or MovementLockReason.MacroCastHold
-            or MovementLockReason.CombatPositioningDirect
-            or MovementLockReason.CombatPositioningNavex
-            or MovementLockReason.CombatPositioningCastHold
-            or MovementLockReason.CombatPositioningHold
-            or MovementLockReason.ExternalFacing;
+        return arbiter?.MacroBlockKind == MovementMacroBlockKind.ExternalPreemption;
     }
 
     /// <inheritdoc />
