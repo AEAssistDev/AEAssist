@@ -208,32 +208,44 @@ public sealed partial class MechanicsRadarOverlayRenderer
         uint ArenaBorderCol,
         float BorderThickness,
         uint CollapsedFillCol,
-        uint CollapsedBorderCol);
+        uint CollapsedBorderCol,
+        uint ArenaBorderGlowCol = 0u,
+        float BorderGlowThickness = 0f);
 
-    /// <summary>计算 2D 战术雷达场地背景与轮廓配色；透明背景模式使用高对比黑底白框样式。</summary>
-    internal static ArenaDeckVisualStyle ComputeArenaDeckStyle(bool transparentBackground, bool hasIslands, float dpiScale)
+    /// <summary>计算 2D 战术雷达场地背景与轮廓配色；透明背景模式使用高对比黑底白框样式，危险态高亮场地边框为鲜红色。</summary>
+    internal static ArenaDeckVisualStyle ComputeArenaDeckStyle(
+        bool transparentBackground,
+        bool hasIslands,
+        float dpiScale,
+        bool dangerHighlight = false)
     {
         var safeScale = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
         if (transparentBackground)
         {
+            var baseThickness = MathF.Max(1.6f, 2.0f * safeScale);
             return new ArenaDeckVisualStyle(
                 ArenaFillCol: TransparentArenaBackgroundCol,
-                ArenaBorderCol: TransparentArenaBorderCol,
-                BorderThickness: MathF.Max(1.6f, 2.0f * safeScale),
+                ArenaBorderCol: dangerHighlight ? ArenaDangerBorderCol : TransparentArenaBorderCol,
+                BorderThickness: dangerHighlight ? MathF.Max(baseThickness, 2.6f * safeScale) : baseThickness,
                 CollapsedFillCol: TransparentCollapsedIslandFillCol,
-                CollapsedBorderCol: WorldDraw3D.PackColor(UiColors.Error with { W = 0.85f }));
+                CollapsedBorderCol: WorldDraw3D.PackColor(UiColors.Error with { W = 0.85f }),
+                ArenaBorderGlowCol: dangerHighlight ? ArenaDangerBorderGlowCol : 0u,
+                BorderGlowThickness: dangerHighlight ? 6.0f * safeScale : 0f);
         }
 
         var arenaOutline = WorldDraw3D.PackColor(UiColors.Mix(UiColors.IslandBorder, UiColors.Info, 0.25f) with { W = 0.85f });
         var arenaFill = WorldDraw3D.PackColor(new Vector4(0.11f, 0.14f, hasIslands ? 0.21f : 0.20f, hasIslands ? 0.92f : 0.36f));
         var collapsedFill = WorldDraw3D.PackColor(new Vector4(0.16f, 0.09f, 0.12f, 0.55f));
         var collapsedBorder = WorldDraw3D.PackColor(UiColors.Error with { W = 0.45f });
+        var opaqueBaseThickness = MathF.Max(1.4f, 1.5f * safeScale);
         return new ArenaDeckVisualStyle(
             ArenaFillCol: arenaFill,
-            ArenaBorderCol: arenaOutline,
-            BorderThickness: MathF.Max(1.4f, 1.5f * safeScale),
+            ArenaBorderCol: dangerHighlight ? ArenaDangerBorderCol : arenaOutline,
+            BorderThickness: dangerHighlight ? MathF.Max(opaqueBaseThickness, 2.6f * safeScale) : opaqueBaseThickness,
             CollapsedFillCol: collapsedFill,
-            CollapsedBorderCol: collapsedBorder);
+            CollapsedBorderCol: collapsedBorder,
+            ArenaBorderGlowCol: dangerHighlight ? ArenaDangerBorderGlowCol : 0u,
+            BorderGlowThickness: dangerHighlight ? 6.0f * safeScale : 0f);
     }
 
     private struct RadarDrawListGeometryConsumer : IClippedGeometryConsumer

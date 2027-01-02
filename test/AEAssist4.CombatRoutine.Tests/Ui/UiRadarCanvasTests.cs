@@ -376,6 +376,28 @@ public sealed class UiRadarCanvasTests
         Assert.NotEqual(0xFFFFFFFFu, opaque.ArenaBorderCol);
     }
 
+    [Theory]
+    [InlineData(true, false, 1f)]
+    [InlineData(true, true, 1.5f)]
+    [InlineData(false, false, 1f)]
+    [InlineData(false, true, 2f)]
+    public void ComputeArenaDeckStyleHighlightsArenaBorderRedWithGlowWhenDangerActive(
+        bool transparentBackground, bool hasIslands, float dpiScale)
+    {
+        var normal = MechanicsRadarOverlayRenderer.ComputeArenaDeckStyle(transparentBackground, hasIslands, dpiScale, dangerHighlight: false);
+        Assert.Equal(0u, normal.ArenaBorderGlowCol);
+        Assert.Equal(0f, normal.BorderGlowThickness);
+
+        var danger = MechanicsRadarOverlayRenderer.ComputeArenaDeckStyle(transparentBackground, hasIslands, dpiScale, dangerHighlight: true);
+        Assert.Equal(MechanicsRadarOverlayRenderer.ArenaDangerBorderCol, danger.ArenaBorderCol);
+        Assert.Equal(MechanicsRadarOverlayRenderer.ArenaDangerBorderGlowCol, danger.ArenaBorderGlowCol);
+        Assert.True(danger.BorderThickness >= normal.BorderThickness);
+        Assert.True(danger.BorderGlowThickness > danger.BorderThickness);
+        Assert.Equal(normal.ArenaFillCol, danger.ArenaFillCol);
+        Assert.Equal(normal.CollapsedFillCol, danger.CollapsedFillCol);
+        Assert.Equal(normal.CollapsedBorderCol, danger.CollapsedBorderCol);
+    }
+
     [Fact]
     public void CardinalLabelPositionsAlignToBorderMidpointsAndFollowRotation()
     {

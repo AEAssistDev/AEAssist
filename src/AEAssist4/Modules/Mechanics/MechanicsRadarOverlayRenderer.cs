@@ -44,6 +44,10 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
     // 正北方位标尺的鲜红色（ImGui ABGR：RGBA 255, 56, 56, 255）。
     internal const uint CardinalNorthCol = 0xFF3838FFu;
 
+    // 危险态场地范围边框鲜红色及柔和红光晕（ImGui ABGR）。
+    internal const uint ArenaDangerBorderCol = 0xFF2E2EFFu;
+    internal const uint ArenaDangerBorderGlowCol = 0x4D2E2EFFu;
+
     // 统一采用自绘浮岛标题栏（含暂停/运行自动移动切换按钮），固定为正方形且禁止拉伸变形。
     private const ImGuiWindowFlags RadarWindowFlags =
         ImGuiWindowFlags.NoTitleBar
@@ -342,14 +346,22 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
 
         _tags.RefreshIfNeeded(_localization);
         var drawList = ImGui.GetWindowDrawList();
-        DrawLayers(drawList, in transform, snapshot, _configuration.Mechanics.Debug, radarSettings, in _tags, effectiveTransparent, _clipWorkspace, _arenaClipCache);
+        var dangerActive = radarSettings.ShowDangerHighlight && RadarDangerAlertEvaluator.Evaluate(snapshot).IsActive;
+        var hasBoundedArenaBorder = RadarDangerAlertEvaluator.HasBoundedArenaBorder(snapshot);
+        DrawLayers(
+            drawList,
+            in transform,
+            snapshot,
+            _configuration.Mechanics.Debug,
+            radarSettings,
+            in _tags,
+            effectiveTransparent,
+            _clipWorkspace,
+            _arenaClipCache,
+            dangerHighlight: dangerActive && hasBoundedArenaBorder);
 
-        if (radarSettings.ShowDangerHighlight)
-        {
-            var alert = RadarDangerAlertEvaluator.Evaluate(snapshot);
-            if (alert.IsActive)
-                DrawDangerHighlight(drawList, transform, effectiveTransparent, scale);
-        }
+        if (dangerActive && !hasBoundedArenaBorder)
+            DrawDangerHighlight(drawList, transform, effectiveTransparent, scale);
 
         // 透明无标题栏模式且允许移动时，保留整个画布区域的拖拽移动能力。
         if (ShouldEnableTransparentCanvasDrag(
@@ -585,7 +597,8 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         in TraversalGuideTagCache tags,
         bool transparentBackground,
         ArenaClipWorkspace? clipWorkspace = null,
-        RadarArenaClipCache? arenaClipCache = null)
+        RadarArenaClipCache? arenaClipCache = null,
+        bool dangerHighlight = false)
     {
         if (drawList.IsNull || !transform.IsValid)
             return;
@@ -611,7 +624,7 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
         }
 
         var borderCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandBorder);
-        var deckStyle = ComputeArenaDeckStyle(transparentBackground, hasIslands, scale);
+        var deckStyle = ComputeArenaDeckStyle(transparentBackground, hasIslands, scale, dangerHighlight);
         var learnedFillCol = WorldDraw3D.PackColor(new Vector4(0.95f, 0.42f, 0.18f, transparentBackground ? 0.16f : 0.08f));
         var learnedOutlineCol = WorldDraw3D.PackColor(new Vector4(0.98f, 0.48f, 0.20f, 0.92f));
         var islandCount = hasIslands ? Math.Clamp(snapshot.IslandCount, 0, RadarRenderSnapshot.MaxIslands) : 0;
@@ -744,23 +757,49 @@ public sealed partial class MechanicsRadarOverlayRenderer : IUiOverlayRenderer, 
             }
         }
 
-        // 场地边框后绘制于危险图形之上，保证贴边 AoE 下纯白/高对比轮廓依然清晰可读。
+        // 场地边框后绘制于危险图形之上，保证贴边 AoE 下纯白/高对比轮廓依然清晰可读；危险态改为场地范围边框鲜红高亮。
+        var hasBorderGlow = deckStyle.BorderGlowThickness > 0f && (deckStyle.ArenaBorderGlowCol >> 24) != 0u;
+        var collapsedThickness = MathF.Max(transparentBackground ? 1.6f : 1.4f, (transparentBackground ? 2.0f : 1.5f) * scale);
         if (hasIslands)
         {
+            if (hasBorderGlow)
+            {
+                for (var i = 0; i < islandCount; i++)
+                {
+                    ref readonly var island = ref snapshot.Islands[i];
+                    if (island.IsWalkableNow)
+                        DrawRadarBoundsStroke(drawList, in transform, island.Bounds, deckStyle.ArenaBorderGlowCol, deckStyle.BorderGlowThickness);
+                }
+            }
+
             for (var i = 0; i < islandCount; i++)
             {
                 ref readonly var island = ref snapshot.Islands[i];
                 var stroke = island.IsWalkableNow ? deckStyle.ArenaBorderCol : deckStyle.CollapsedBorderCol;
-                DrawRadarBoundsStroke(drawList, in transform, island.Bounds, stroke, deckStyle.BorderThickness);
+                var thickness = island.IsWalkableNow ? deckStyle.BorderThickness : collapsedThickness;
+                DrawRadarBoundsStroke(drawList, in transform, island.Bounds, stroke, thickness);
             }
         }
         else if (!snapshot.Arena.IsUnbounded)
         {
+            if (hasBorderGlow)
+                DrawRadarBoundsStroke(drawList, in transform, snapshot.Arena, deckStyle.ArenaBorderGlowCol, deckStyle.BorderGlowThickness);
             DrawRadarBoundsStroke(drawList, in transform, snapshot.Arena, deckStyle.ArenaBorderCol, deckStyle.BorderThickness);
         }
 
         if (!snapshot.LearnedDeathwall.IsUnbounded)
-            DrawRadarBoundsStroke(drawList, in transform, snapshot.LearnedDeathwall, learnedOutlineCol, MathF.Max(1.4f, 1.5f * scale));
+        {
+            if (!hasIslands && snapshot.Arena.IsUnbounded && dangerHighlight)
+            {
+                if (hasBorderGlow)
+                    DrawRadarBoundsStroke(drawList, in transform, snapshot.LearnedDeathwall, deckStyle.ArenaBorderGlowCol, deckStyle.BorderGlowThickness);
+                DrawRadarBoundsStroke(drawList, in transform, snapshot.LearnedDeathwall, deckStyle.ArenaBorderCol, deckStyle.BorderThickness);
+            }
+            else
+            {
+                DrawRadarBoundsStroke(drawList, in transform, snapshot.LearnedDeathwall, learnedOutlineCol, MathF.Max(1.4f, 1.5f * scale));
+            }
+        }
 
         // Layer 2: Stage-0 path (prefer TrajectorySegments, fallback Waypoints), traversal guides, future preview, knockbacks, and slot anchors.
         channels.SetCurrentChannel(2);
