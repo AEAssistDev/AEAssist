@@ -1104,14 +1104,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ex72/scripts",
-      "sha256": "8a3dd23c0d8d3537ce3aa2bb28f8c71a4b28234c403b83c39c7f912111ee27dd",
+      "sha256": "18a4fe19d29dddb8965c1eb3bfdc7f78835dadd08e30708b2679126ef53b2a6e",
       "sourceId": "_official",
       "territoryId": 1271,
       "scriptDirectory": "duties/ex72/scripts",
       "files": [
         {
           "path": "duties/ex72/scripts/Ex72EncounterScript.cs",
-          "sha256": "fbb5f0ea9e30c0f1b6f18433eef61f72f08a1c5a4d7d130a74f19479525335fd"
+          "sha256": "20565b7ca6419fa2c4ac14c5af2b2df74854924d62ded8270a247cf52be8a674"
         }
       ]
     },
@@ -1121,11 +1121,11 @@
       "variant": "ecs-ex72",
       "root": "bundle",
       "path": "duties/ex72/timeline/forecast.json",
-      "sha256": "2631d864d3ccacdb5bbbd633037bcf1b8b974178d5ab4086f867ee25d42019ce",
+      "sha256": "a073dd3e083ec29e55abbb4c3da8a3ee08d0a569743e7bfaa8be643228650542",
       "sourceId": "_official",
       "territoryId": 1271,
       "encounterId": "ecs-ex72",
-      "encounterHash": "8a3dd23c0d8d3537"
+      "encounterHash": "18a4fe19d29dddb8"
     },
     {
       "dutyKey": "ex72",

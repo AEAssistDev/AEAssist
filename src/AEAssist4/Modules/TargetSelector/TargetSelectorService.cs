@@ -1037,11 +1037,15 @@ internal sealed class TargetSelectorService(
         var currentId = frame.CurrentTarget.ObjectId ?? 0UL;
         var hasBest = false;
         var bestPriority = int.MinValue;
+        var bestIsCurrent = false;
+        var bestDistance = float.PositiveInfinity;
         PriorityTargetSpec bestSpec = default;
         EntitySnapshot bestEntity = default;
 
         var hasParriedFallback = false;
         var bestParriedPriority = int.MinValue;
+        var bestParriedIsCurrent = false;
+        var bestParriedDistance = float.PositiveInfinity;
         PriorityTargetSpec parriedFallbackSpec = default;
         EntitySnapshot parriedFallbackEntity = default;
 
@@ -1057,36 +1061,68 @@ internal sealed class TargetSelectorService(
             {
                 if (!hasBest && hasParried)
                 {
+                    var parriedIsCurrent = currentId != 0UL && parriedCandidate.ObjectId == currentId;
+                    var parriedDist = FrameQuery.HitboxDistanceYalms(frame.Player, parriedCandidate) is { } pd && float.IsFinite(pd)
+                        ? pd
+                        : float.PositiveInfinity;
                     if (!hasParriedFallback || spec.Priority > bestParriedPriority)
                     {
                         hasParriedFallback = true;
                         bestParriedPriority = spec.Priority;
+                        bestParriedIsCurrent = parriedIsCurrent;
+                        bestParriedDistance = parriedDist;
                         parriedFallbackSpec = spec;
                         parriedFallbackEntity = parriedCandidate;
                     }
-                    else if (spec.Priority == bestParriedPriority && currentId != 0UL && parriedCandidate.ObjectId == currentId)
+                    else if (spec.Priority == bestParriedPriority)
                     {
-                        parriedFallbackSpec = spec;
-                        parriedFallbackEntity = parriedCandidate;
+                        if (parriedIsCurrent)
+                        {
+                            bestParriedIsCurrent = true;
+                            bestParriedDistance = parriedDist;
+                            parriedFallbackSpec = spec;
+                            parriedFallbackEntity = parriedCandidate;
+                        }
+                        else if (!bestParriedIsCurrent && parriedDist < bestParriedDistance)
+                        {
+                            bestParriedDistance = parriedDist;
+                            parriedFallbackSpec = spec;
+                            parriedFallbackEntity = parriedCandidate;
+                        }
                     }
                 }
                 continue;
             }
 
+            var isCurrent = currentId != 0UL && resolved.ObjectId == currentId;
+            var dist = FrameQuery.HitboxDistanceYalms(frame.Player, resolved) is { } d && float.IsFinite(d)
+                ? d
+                : float.PositiveInfinity;
+
             if (!hasBest || spec.Priority > bestPriority)
             {
                 hasBest = true;
                 bestPriority = spec.Priority;
+                bestIsCurrent = isCurrent;
+                bestDistance = dist;
                 bestSpec = spec;
                 bestEntity = resolved;
-                if (currentId != 0UL && resolved.ObjectId == currentId)
-                    break;
             }
-            else if (spec.Priority == bestPriority && currentId != 0UL && resolved.ObjectId == currentId)
+            else if (spec.Priority == bestPriority)
             {
-                bestSpec = spec;
-                bestEntity = resolved;
-                break;
+                if (isCurrent)
+                {
+                    bestIsCurrent = true;
+                    bestDistance = dist;
+                    bestSpec = spec;
+                    bestEntity = resolved;
+                }
+                else if (!bestIsCurrent && dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    bestSpec = spec;
+                    bestEntity = resolved;
+                }
             }
         }
 
