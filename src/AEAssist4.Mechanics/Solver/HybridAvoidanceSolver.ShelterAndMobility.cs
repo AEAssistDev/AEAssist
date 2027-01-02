@@ -123,6 +123,7 @@ public sealed partial class HybridAvoidanceSolver
         }
 
         var preHazardCount = count;
+        var l0 = cfg.EffectiveTuning.L0;
         var hasPrimaryAnchor = player.ValueZones.TryGetPrimarySelfAnchor(out var primaryAnchor);
         Span<Vector2> tightProjBuf = stackalloc Vector2[8];
         for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
@@ -130,7 +131,16 @@ public sealed partial class HybridAvoidanceSolver
             var hz = ws.Hazards[i].AtTime(nowSec);
             if (hz.SignedDistance(selfPos) < cfg.SafetyMarginYalms + 0.5f)
             {
+                var beforeProj = count;
                 count += hz.EmitEscapeProjections(selfPos, escapeMargin, dest[count..]);
+                if (count > beforeProj
+                    && count < dest.Length
+                    && NeedsWallBlockedCircleExits(in hz, in domain, dest[beforeProj], nowSec, cfg.SafetyMarginYalms))
+                {
+                    var rayCount = Math.Clamp(l0.CircleExitRayCount, 1, CircleExitRayCountCapacity);
+                    count += EmitAlternateCircleExits(
+                        in hz, domain.Arena, selfPos, escapeMargin, dest[count..], rayCount, l0.CircleExitBoundarySlackYalms);
+                }
                 if (combatValue.IsActive && count < dest.Length)
                 {
                     if (cfg.TurretModeEnabled)
@@ -827,8 +837,19 @@ public sealed partial class HybridAvoidanceSolver
         return best;
     }
 
+    internal static bool NeedsWallBlockedCircleExits(
+        in HazardPrimitive circle,
+        in WalkableDomain domain,
+        Vector2 radialProj,
+        float evalSec,
+        float minSafeSdf) =>
+        circle.Kind == HazardKind.Circle
+        && !circle.IsInvertedSafeZone
+        && !domain.Arena.IsUnbounded
+        && circle.SignedDistance(domain.ClampWalkable(radialProj, evalSec)) < minSafeSdf;
+
     // 径向出口被场地边界挡住时，求左右切向和向外 45° 射线与安全圆的交点。
-    private static int EmitAlternateCircleExits(
+    internal static int EmitAlternateCircleExits(
         in HazardPrimitive circle, in ArenaBounds arena, Vector2 player, float margin, Span<Vector2> dest,
         int rayCount, float boundarySlackYalms)
     {

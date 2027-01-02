@@ -382,7 +382,9 @@ public sealed partial class HybridAvoidanceSolver
         out float heldDist,
         out float heldSdf,
         out float heldCtg,
-        out float heldCvCost)
+        out float heldCvCost,
+        bool deferredWavePrePosition = false,
+        float postWave0ReachYalms = float.PositiveInfinity)
     {
         heldPt = candTarget;
         heldDist = 0f;
@@ -474,14 +476,17 @@ public sealed partial class HybridAvoidanceSolver
         }
 
         heldCtg = workspace.ActiveFutureHazardCount > 0
-            ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, prevClamped, arrivePrevSec, stage0RefEndSec, in combatValue, in config)
+            ? MultiWaveLookahead.ComputeTwoStepCostToGo(
+                workspace, in domain, prevClamped, arrivePrevSec, stage0RefEndSec, in combatValue, in config,
+                stage2DiscountOverride: deferredWavePrePosition ? 1.0f : -1f)
             : 0f;
         var prevHystBonus = ComputeSafeTargetHysteresisBonus(prevClamped, player.Position, _lastSafeTarget, useSafeHysteresis: true, in hyst);
         var prevCost = MultiWaveLookahead.EvaluateUnifiedCost(
             prevClamped, player.Position, heldDist, waitDurationSec: 0f, heldSdf, heldCtg,
             in goal, in hardConstraints, in combatValue, useLayeredObjective,
             in domain, in player, in config, nowSec, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
-            hysteresisBonus: prevHystBonus, out heldCvCost);
+            hysteresisBonus: prevHystBonus, out heldCvCost)
+            + (deferredWavePrePosition ? ComputeDeferredPrePositionPenalty(heldCtg, postWave0ReachYalms) : 0f);
 
         // 若旧目标仍落入 Stage +1 未来波次而新候选能显著降低前瞻逃生代价，
         // 放开跨层/承诺窗高阈值（仍要求统一总代价严格更优，避免牺牲读条或攻击距离）。

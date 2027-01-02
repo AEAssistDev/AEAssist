@@ -26,7 +26,9 @@ public sealed partial class HybridAvoidanceSolver
         bool hasResolvedBranch,
         float goalDeadlineSec,
         in LatencyBudgetModel latencyBudget,
-        bool allowWave0Relaxation = true)
+        bool allowWave0Relaxation = true,
+        float deferredThreatDeadlineSec = float.PositiveInfinity,
+        float wave0MaxEndSec = float.PositiveInfinity)
     {
         workspace.BeginFrame();
         var traversalState = player.TraversalState;
@@ -61,6 +63,25 @@ public sealed partial class HybridAvoidanceSolver
             : nowSec + MathF.Min(config.L0MinDwellSec, 2.0f);
         MultiWaveLookahead.LoadFutureHazards(workspace, futureHazards, nowSec, stage0RefEndSec + 0.25f, in traversalState, in config);
         var stayWithinArena = IsWithinStayBounds(in domain, player.Position);
+        var hasDeferredThreatAtSelf = !allowWave0Relaxation
+            && float.IsFinite(deferredThreatDeadlineSec)
+            && workspace.ActiveFutureHazardCount > 0;
+        var stage2DiscountOverride = hasDeferredThreatAtSelf ? 1.0f : -1f;
+        var deferredBudgetSec = MathF.Max(config.SnapshotCushionSec, latencyBudget.ComputeExitMarginSec(willStopAtGoal: true));
+        var postWave0ReachYalms = hasDeferredThreatAtSelf && float.IsFinite(wave0MaxEndSec)
+            ? speed * MathF.Max(0f, deferredThreatDeadlineSec - wave0MaxEndSec - deferredBudgetSec)
+            : float.PositiveInfinity;
+        var stayCtgForDeferred = hasDeferredThreatAtSelf && stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf
+            ? MultiWaveLookahead.ComputeTwoStepCostToGo(
+                workspace, in domain, player.Position, nowSec, stage0RefEndSec, in combatValue, in config, stage2DiscountOverride)
+            : 0f;
+        var needsDeferredWavePrePosition = hasDeferredThreatAtSelf
+            && stayMinSdf >= 0f
+            && stayWithinArena
+            && goalSatisfiedAtSelf
+            && stayCtgForDeferred > 0.5f
+            && (stayCtgForDeferred > postWave0ReachYalms - 1.5f
+                || (deferredThreatDeadlineSec - nowSec) <= (stayCtgForDeferred / speed) + deferredBudgetSec + 1.5f);
         var continuingSoakPullIn = stayMinSdf >= 0f
             && stayWithinArena
             && goalSatisfiedAtSelf
@@ -70,7 +91,7 @@ public sealed partial class HybridAvoidanceSolver
                 in goal, in hardConstraints, useLayeredObjective,
                 player.Position, _lastSafeTarget, player.HasActiveStationAnchor, nowSec, config.ArrivalDeadbandYalms);
 
-        if (stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && combatValueSatisfiedAtSelf && !continuingSoakPullIn)
+        if (stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && combatValueSatisfiedAtSelf && !continuingSoakPullIn && !needsDeferredWavePrePosition)
         {
             evaluated++;
             // Tier D 极小极大预站位：当 >=2 个未排除随机分支且无即时致死危险时，优化最差/CVaR 加权滑步超额损失。
@@ -138,7 +159,7 @@ public sealed partial class HybridAvoidanceSolver
         var candCount = CollectL0Candidates(
             workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
             nowSec, config, candidates,
-            includeSelfStayCandidate: stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && (combatValue.IsActive || continuingSoakPullIn),
+            includeSelfStayCandidate: stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && (combatValue.IsActive || continuingSoakPullIn || needsDeferredWavePrePosition),
             useSafeHysteresis, _lastSafeTarget);
         Span<Vector2> feasiblePts = stackalloc Vector2[MaxL0CandidatesCapacity];
         Span<float> feasibleSdfs = stackalloc float[MaxL0CandidatesCapacity];
@@ -234,24 +255,29 @@ public sealed partial class HybridAvoidanceSolver
         if (workspace.ActiveFutureHazardCount > 0 && feasibleCount > 0)
         {
             // 对 Stage 0 Top-K 安全候选点做 2-step Cost-to-Go 前瞻评分（同时保留直接落入下一波安全区的候选以防被裁剪）。
+            // 处于延迟波次生存预站位时评估全部可行点，避免远端安全象限交集被按 Stage 0 距离裁剪。
             var topKBudget = Math.Clamp(l0.TopKLookaheadBudget, 1, TopKLookaheadBudgetCapacity);
             Span<int> topIndices = stackalloc int[TopKLookaheadBudgetCapacity];
             topIndices = topIndices[..topKBudget];
-            var topCount = SelectTopKForLookahead(workspace, feasiblePts, feasibleBaseCosts, feasibleCount, stage0RefEndSec, in config, topIndices);
-            for (var ti = 0; ti < topCount; ti++)
+            var evalCount = needsDeferredWavePrePosition
+                ? feasibleCount
+                : SelectTopKForLookahead(workspace, feasiblePts, feasibleBaseCosts, feasibleCount, stage0RefEndSec, in config, topIndices);
+            for (var ti = 0; ti < evalCount; ti++)
             {
-                var idx = topIndices[ti];
+                var idx = needsDeferredWavePrePosition ? ti : topIndices[ti];
                 var c = feasiblePts[idx];
                 var minSdf = feasibleSdfs[idx];
                 var dist = feasibleDists[idx];
                 var arriveSec = nowSec + (dist / speed);
-                var ctg = MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, c, arriveSec, stage0RefEndSec, in combatValue, in config);
+                var ctg = MultiWaveLookahead.ComputeTwoStepCostToGo(
+                    workspace, in domain, c, arriveSec, stage0RefEndSec, in combatValue, in config, stage2DiscountOverride);
                 var hystBonus = ComputeSafeTargetHysteresisBonus(c, player.Position, _lastSafeTarget, useSafeHysteresis, in hyst);
                 var cost = MultiWaveLookahead.EvaluateUnifiedCost(
                     c, player.Position, dist, waitDurationSec: 0f, minSdf, ctg,
                     in goal, in hardConstraints, in combatValue, useLayeredObjective,
                     in domain, in player, in config, nowSec, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
-                    hysteresisBonus: hystBonus, out var cvCost);
+                    hysteresisBonus: hystBonus, out var cvCost)
+                    + (needsDeferredWavePrePosition ? ComputeDeferredPrePositionPenalty(ctg, postWave0ReachYalms) : 0f);
                 if (cost < bestCost)
                 {
                     bestValid = true;
@@ -288,8 +314,9 @@ public sealed partial class HybridAvoidanceSolver
         }
 
         // 火中取栗（Aftermath）时空候选：对短时间内结算（<= 2.2s）且腾出高价值近战/极短移动区域的威胁，生成“等待至结算后立刻跨入”候选同口径竞价。
+        // 处于延迟波次生存预站位（已证明等 Wave 0 结束将无足够时间逃离 Wave +1）时跳过 Aftermath 等待竞价。
         var isStaggeredOrMultiWave = MultiWaveLookahead.AnalyzeStaggeredWaves(workspace, nowSec, out var hasExpiringAftermath, in config);
-        if (hasExpiringAftermath && stayWithinArena)
+        if (hasExpiringAftermath && stayWithinArena && !needsDeferredWavePrePosition)
         {
             EvaluateAftermathCandidates(
                 workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
@@ -412,14 +439,16 @@ public sealed partial class HybridAvoidanceSolver
                             break;
 
                         var l2Ctg = workspace.ActiveFutureHazardCount > 0
-                            ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, finalPt, arriveSec, stage0RefEndSec, in combatValue, in config)
+                            ? MultiWaveLookahead.ComputeTwoStepCostToGo(
+                                workspace, in domain, finalPt, arriveSec, stage0RefEndSec, in combatValue, in config, stage2DiscountOverride)
                             : 0f;
                         var l2HystBonus = ComputeSafeTargetHysteresisBonus(finalPt, player.Position, _lastSafeTarget, useSafeHysteresis, in hyst);
                         var l2Cost = MultiWaveLookahead.EvaluateUnifiedCost(
                             finalPt, player.Position, pathLen, waitDur, finalSdf, l2Ctg,
                             in goal, in hardConstraints, in combatValue, useLayeredObjective,
                             in domain, in player, in config, nowSec, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
-                            hysteresisBonus: l2HystBonus, out var l2CombatCost);
+                            hysteresisBonus: l2HystBonus, out var l2CombatCost)
+                            + (needsDeferredWavePrePosition ? ComputeDeferredPrePositionPenalty(l2Ctg, postWave0ReachYalms) : 0f);
 
                         // 跨层迟滞防抖：抑制 L0Analytic 与 L2AnalyticRefined 在代价与前瞻风险接近的边界帧间高频来回切换；
                         // 若胜出方向能显著降低 Stage +1 未来波次逃生代价，则不叠加跨层大阈值。
@@ -465,6 +494,8 @@ public sealed partial class HybridAvoidanceSolver
                                 goalSatisfiedAtSelf, useLayeredObjective, in goal, in hardConstraints,
                                 config.ArrivalDeadbandYalms);
                             var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
+                            if (needsDeferredWavePrePosition && planNeedsMove && combatValueSatisfiedAtSelf && !continuingSoakPullIn && l2Ctg >= stayCtgForDeferred - 1.0f)
+                                planNeedsMove = false;
                             var l2Tier = alreadyMissedSnapshot && planNeedsMove
                                 ? SolveTier.Unavoidable
                                 : (!planNeedsMove && stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf ? SolveTier.L0Stay : SolveTier.L2AnalyticRefined);
@@ -496,30 +527,38 @@ public sealed partial class HybridAvoidanceSolver
                                     in config, in latencyBudget, nowSec, speed, earliestThreatSec, stage0RefEndSec,
                                     enforceJointHorizon, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
                                     candTarget: finalPt, candTier: l2Tier, candCost: l2Cost, candCtg: l2Ctg, candHasWait: hasWait,
-                                    out var heldPt, out var heldDist, out var heldSdf, out var heldCtg, out var heldCvCost))
+                                    out var heldPt, out var heldDist, out var heldSdf, out var heldCtg, out var heldCvCost,
+                                    deferredWavePrePosition: needsDeferredWavePrePosition, postWave0ReachYalms: postWave0ReachYalms))
                             {
                                 var heldArrRel = heldDist / speed;
                                 workspace.SetSingleWaypoint(heldPt, heldArrRel, heldArrRel, TrajectoryMoveMode.Run);
                                 var heldStoch = ComputeStochasticSummary(heldPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
                                 var heldTier = _lastSafeTier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined ? _lastSafeTier : SolveTier.L0Analytic;
+                                var heldDeadline = ResolveEffectivePlanDeadline(earliestThreatSec, deferredThreatDeadlineSec, wave0MaxEndSec, heldCtg, speed, needsDeferredWavePrePosition);
                                 return BuildResult(
                                     workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
                                     planNeedsMove: true, target: heldPt, nextWp: heldPt, wpCount: 1,
                                     hasWait: false, waitPt: heldPt, waitDur: 0f,
-                                    deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                                    deadlineSec: heldDeadline, goalDeadlineSec: goalDeadlineSec,
                                     goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: heldTier, minSdf: heldSdf, evaluated: evaluated,
                                     expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in heldStoch,
                                     in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: heldCtg, combatValueCost: heldCvCost);
                             }
                             var l2Stoch = ComputeStochasticSummary(finalPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+                            if (!planNeedsMove)
+                                workspace.WaypointCount = 0;
+                            var l2Deadline = ResolveEffectivePlanDeadline(earliestThreatSec, deferredThreatDeadlineSec, wave0MaxEndSec, l2Ctg, speed, needsDeferredWavePrePosition && planNeedsMove);
+                            var l2Target = planNeedsMove ? finalPt : (needsDeferredWavePrePosition ? player.Position : finalPt);
+                            var l2MinSdf = planNeedsMove ? finalSdf : (needsDeferredWavePrePosition ? stayMinSdf : finalSdf);
+                            var l2ResultCtg = planNeedsMove ? l2Ctg : (needsDeferredWavePrePosition ? stayCtgForDeferred : l2Ctg);
                             return BuildResult(
                                 workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
-                                planNeedsMove: planNeedsMove, target: finalPt, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: wpCount,
-                                hasWait: hasWait, waitPt: waitPt, waitDur: waitDur,
-                                deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
-                                goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l2Tier, minSdf: finalSdf, evaluated: evaluated,
+                                planNeedsMove: planNeedsMove, target: l2Target, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: planNeedsMove ? wpCount : 0,
+                                hasWait: planNeedsMove && hasWait, waitPt: planNeedsMove ? waitPt : player.Position, waitDur: planNeedsMove ? waitDur : 0f,
+                                deadlineSec: l2Deadline, goalDeadlineSec: goalDeadlineSec,
+                                goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l2Tier, minSdf: l2MinSdf, evaluated: evaluated,
                                 expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in l2Stoch,
-                                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: l2Ctg, combatValueCost: l2CombatCost);
+                                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: l2ResultCtg, combatValueCost: l2CombatCost);
                         }
                     }
 
@@ -548,6 +587,8 @@ public sealed partial class HybridAvoidanceSolver
                 goalSatisfiedAtSelf, useLayeredObjective, in goal, in hardConstraints,
                 config.ArrivalDeadbandYalms);
             var planNeedsMove = dist > moveThreshold;
+            if (needsDeferredWavePrePosition && planNeedsMove && combatValueSatisfiedAtSelf && !continuingSoakPullIn && bestCtg >= stayCtgForDeferred - 1.0f)
+                planNeedsMove = false;
             var alreadyMissedSnapshot = stayMinSdf < 0f
                 && float.IsFinite(earliestThreatSec)
                 && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
@@ -635,17 +676,19 @@ public sealed partial class HybridAvoidanceSolver
                     in config, in latencyBudget, nowSec, speed, earliestThreatSec, stage0RefEndSec,
                     enforceJointHorizon, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
                     candTarget: bestPt, candTier: l0Tier, candCost: bestCost, candCtg: bestCtg, candHasWait: false,
-                    out var heldPt, out var heldDist, out var heldSdf, out var heldCtg, out var heldCvCost))
+                    out var heldPt, out var heldDist, out var heldSdf, out var heldCtg, out var heldCvCost,
+                    deferredWavePrePosition: needsDeferredWavePrePosition, postWave0ReachYalms: postWave0ReachYalms))
             {
                 var heldArrRel = heldDist / speed;
                 workspace.SetSingleWaypoint(heldPt, heldArrRel, heldArrRel, TrajectoryMoveMode.Run);
                 var heldStoch = ComputeStochasticSummary(heldPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
                 var heldTier = _lastSafeTier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined ? _lastSafeTier : SolveTier.L0Analytic;
+                var heldDeadline = ResolveEffectivePlanDeadline(earliestThreatSec, deferredThreatDeadlineSec, wave0MaxEndSec, heldCtg, speed, needsDeferredWavePrePosition);
                 return BuildResult(
                     workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
                     planNeedsMove: true, target: heldPt, nextWp: heldPt, wpCount: 1,
                     hasWait: false, waitPt: heldPt, waitDur: 0f,
-                    deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                    deadlineSec: heldDeadline, goalDeadlineSec: goalDeadlineSec,
                     goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: heldTier, minSdf: heldSdf, evaluated: evaluated,
                     expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in heldStoch,
                     in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: heldCtg, combatValueCost: heldCvCost);
@@ -659,14 +702,18 @@ public sealed partial class HybridAvoidanceSolver
             {
                 workspace.WaypointCount = 0;
             }
+            var l0Deadline = ResolveEffectivePlanDeadline(earliestThreatSec, deferredThreatDeadlineSec, wave0MaxEndSec, bestCtg, speed, needsDeferredWavePrePosition && planNeedsMove);
+            var l0Target = planNeedsMove ? bestPt : (needsDeferredWavePrePosition ? player.Position : bestPt);
+            var l0MinSdf = planNeedsMove ? bestSdf : (needsDeferredWavePrePosition ? stayMinSdf : bestSdf);
+            var l0ResultCtg = planNeedsMove ? bestCtg : (needsDeferredWavePrePosition ? stayCtgForDeferred : bestCtg);
             return BuildResult(
                 workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
-                planNeedsMove: planNeedsMove, target: bestPt, nextWp: planNeedsMove ? bestPt : player.Position, wpCount: planNeedsMove ? 1 : 0,
-                hasWait: false, waitPt: bestPt, waitDur: 0f,
-                deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
-                goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l0Tier, minSdf: bestSdf, evaluated: evaluated,
+                planNeedsMove: planNeedsMove, target: l0Target, nextWp: planNeedsMove ? bestPt : player.Position, wpCount: planNeedsMove ? 1 : 0,
+                hasWait: false, waitPt: l0Target, waitDur: 0f,
+                deadlineSec: l0Deadline, goalDeadlineSec: goalDeadlineSec,
+                goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l0Tier, minSdf: l0MinSdf, evaluated: evaluated,
                 expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in stoch,
-                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: bestCtg, combatValueCost: bestCombatCost);
+                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: l0ResultCtg, combatValueCost: bestCombatCost);
         }
 
         // 玩家已在完整联合视界、场地与硬约束上全部满足（仅因软输出价值如近战攻击环进入 L0/L1 寻优）时，
@@ -707,13 +754,24 @@ public sealed partial class HybridAvoidanceSolver
                 TerminalDwellSec = MathF.Min(config.TerminalDwellSec, 0.5f),
                 ExtraSafetyClearanceYalms = 0f
             };
+            var wave0LatestEndSec = nowSec;
+            for (var wi = 0; wi < wave0Count; wi++)
+            {
+                if (_wave0Hazards[wi].EndSec > wave0LatestEndSec)
+                    wave0LatestEndSec = _wave0Hazards[wi].EndSec;
+            }
+            var deferredDeadline = stayMinSdf < 0f && float.IsFinite(earliestThreatSec)
+                ? earliestThreatSec
+                : float.PositiveInfinity;
             var wave0Res = SolveWithEffectiveConfig(
                 workspace, in domain, _wave0Hazards.AsSpan(0, wave0Count),
                 in goal, in hardConstraints, in combatValue, useLayeredObjective,
                 _wave0FutureHazards.AsSpan(0, wave0FutureCount),
                 in player, nowSec, in wave0Cfg,
                 computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
-                goalDeadlineSec, in latencyBudget, allowWave0Relaxation: false);
+                goalDeadlineSec, in latencyBudget, allowWave0Relaxation: false,
+                deferredThreatDeadlineSec: deferredDeadline,
+                wave0MaxEndSec: wave0LatestEndSec);
             if (wave0Res.Tier != SolveTier.Unavoidable || wave0Res.TargetMinHazardSdf >= 0f)
                 return wave0Res;
 
@@ -860,5 +918,34 @@ public sealed partial class HybridAvoidanceSolver
         }
 
         return found;
+    }
+
+    private static float ComputeDeferredPrePositionPenalty(float stage1CostToGoYalms, float postWave0ReachYalms)
+    {
+        if (stage1CostToGoYalms <= 0f || !float.IsFinite(stage1CostToGoYalms))
+            return 0f;
+        var reachFloor = float.IsFinite(postWave0ReachYalms) ? MathF.Max(0f, postWave0ReachYalms - 1.0f) : float.PositiveInfinity;
+        var excess = float.IsFinite(reachFloor) ? MathF.Max(0f, stage1CostToGoYalms - reachFloor) : 0f;
+        return (excess * 6.0f) + (stage1CostToGoYalms * 0.50f);
+    }
+
+    private static float ResolveEffectivePlanDeadline(
+        float baseDeadlineSec,
+        float deferredThreatDeadlineSec,
+        float wave0MaxEndSec,
+        float candidateCostToGoYalms,
+        float speed,
+        bool useDeferredDeadline)
+    {
+        if (!useDeferredDeadline || float.IsFinite(baseDeadlineSec) || !float.IsFinite(deferredThreatDeadlineSec))
+            return baseDeadlineSec;
+
+        if (candidateCostToGoYalms <= 0.5f)
+            return deferredThreatDeadlineSec;
+
+        var prePosTargetSec = deferredThreatDeadlineSec - (candidateCostToGoYalms / MathF.Max(1.0f, speed));
+        return float.IsFinite(wave0MaxEndSec)
+            ? MathF.Min(wave0MaxEndSec, prePosTargetSec)
+            : prePosTargetSec;
     }
 }
