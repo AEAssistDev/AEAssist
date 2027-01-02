@@ -465,10 +465,10 @@ public sealed class M1sMechanicsTests
             Assert.Contains(AidBiscuitMaker, sinkMtDef.EngineOwnedActionIds.ToArray());
             Assert.Contains(IconBiscuitMaker, sinkMtDef.EngineOwnedHeadmarkerIds.ToArray());
 
-            // 3) Mouser OnMapEffect matches CellIndex == mapEffect.Index instead of blindly popping _tiles[0].
+            // 3) Mouser OnMapEffect matches CellIndex == mapEffect.Index using real CastType=12 back-edge LocationXZ.
             module.ResetRun();
-            module.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = AidMouserTelegraphFirst, HasLocation = true, LocationXZ = new Vector2(85f, 85f), EndSec = 30f }, 20f); // cell 0
-            module.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = AidMouserTelegraphFirst, HasLocation = true, LocationXZ = new Vector2(115f, 115f), EndSec = 30f }, 20f); // cell 15
+            module.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = AidMouserTelegraphFirst, HasLocation = true, LocationXZ = new Vector2(85f, 80f), RotationRad = 0f, EndSec = 30f }, 20f); // cell 0 center (85, 85)
+            module.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = AidMouserTelegraphFirst, HasLocation = true, LocationXZ = new Vector2(115f, 110f), RotationRad = 0f, EndSec = 30f }, 20f); // cell 15 center (115, 115)
             module.DispatchMapEffect(new MapEffectEvent { Index = 15, State = 0x00020001u, ObservedAtSec = 25f });
             var sinkMouser = RunEmit(module, BuildWorld(26f, boss, partyMt, 0, module.CurrentBounds));
             var mouserHaz = Assert.Single(FindHazardsByAction(sinkMouser, AidMouserTelegraphFirst));

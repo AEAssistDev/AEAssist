@@ -688,6 +688,92 @@ public sealed class CrossDutyEngineRegressionTests
         Assert.Equal(1, tracker.TotalHitCount);
     }
 
+    [Fact]
+    public void UnplannedHitTrackerExemptsAntiKnockbackImmuneHitAndCatchesUnpreventableOrUnimmuneHit()
+    {
+        var tracker = new MechanicsUnplannedHitTracker();
+        var center = new Vector2(100f, 100f);
+        var arena = ArenaBounds.CreateRect(center, 20f, 20f);
+        var pos = new Vector3(99.138f, 0f, 97.719f);
+
+        var preventableKb = new KinematicsSpec
+        {
+            Kind = KinematicsKind.Knockback,
+            ActionId = 37662u,
+            OriginXZ = center,
+            DistanceYalms = 18f,
+            StartSec = 166.65f,
+            EndSec = 173.35f,
+            IsRadial = true,
+            ImmuneCanNegate = true,
+            TargetPartyMask = PartyBitMask.All8
+        };
+
+        var unpreventableKb = preventableKb with { ImmuneCanNegate = false };
+
+        var fHit = new CombatFrame
+        {
+            Header = new CombatFrameHeader(173_300L, 1225u, 1UL),
+            Player = MakePlayer(pos),
+            Events = new CombatEventBatch(173_284L, 173_300L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+                { new(CombatEventKind.ActionEffect, BossId, 37662u, 173_300L, 1, 1, TargetObjectId: LocalPlayerId, AuxiliaryValue: 18_627u) })
+        };
+
+        // 1) Immediate hit while immune (AlreadyImmuneStay suppressed KnockbackPreImage) -> exempted.
+        var ctxImmune = new UnplannedHitContext
+        {
+            NowSec = 173.3f,
+            PlayerThoughtSafe = true,
+            SolverTier = SolveTier.L0Stay,
+            ControlMovement = true,
+            Arena = arena,
+            ActiveHazards = ReadOnlySpan<HazardPrimitive>.Empty,
+            ActiveKnockbacks = [preventableKb],
+            EngineOwnedActionIds = [37662u],
+            PlayerHasAntiKnockbackImmunity = true
+        };
+        tracker.ObserveFrame(in fHit, in ctxImmune);
+        Assert.Equal(0, tracker.TotalHitCount);
+
+        // 2) Delayed hit arriving 0.25s after CastFinished cleared ActiveKnockbacks (within 1s grace) -> exempted.
+        var fDelayed = fHit with
+        {
+            Header = new CombatFrameHeader(173_600L, 1225u, 2UL),
+            Events = new CombatEventBatch(173_584L, 173_600L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+                { new(CombatEventKind.ActionEffect, BossId, 37662u, 173_600L, 1, 2, TargetObjectId: LocalPlayerId, AuxiliaryValue: 18_627u) })
+        };
+        var ctxAfterClear = ctxImmune with
+        {
+            NowSec = 173.6f,
+            ActiveKnockbacks = ReadOnlySpan<KinematicsSpec>.Empty,
+            PlayerHasAntiKnockbackImmunity = false
+        };
+        tracker.ObserveFrame(in fDelayed, in ctxAfterClear);
+        Assert.Equal(0, tracker.TotalHitCount);
+
+        // 3) Unpreventable knockback (ImmuneCanNegate == false) even while holding Surecast/Arm's Length -> MUST record!
+        tracker.Reset();
+        tracker.ClearHistory();
+        var ctxUnpreventable = ctxImmune with
+        {
+            ActiveKnockbacks = [unpreventableKb],
+            PlayerHasAntiKnockbackImmunity = true
+        };
+        tracker.ObserveFrame(in fHit, in ctxUnpreventable);
+        Assert.Equal(1, tracker.TotalHitCount);
+
+        // 4) Preventable knockback WITHOUT immunity and WITHOUT safe KnockbackPreImage -> MUST record!
+        tracker.Reset();
+        tracker.ClearHistory();
+        var ctxNoImmunity = ctxImmune with
+        {
+            ActiveKnockbacks = [preventableKb],
+            PlayerHasAntiKnockbackImmunity = false
+        };
+        tracker.ObserveFrame(in fHit, in ctxNoImmunity);
+        Assert.Equal(1, tracker.TotalHitCount);
+    }
+
     // ── 7. MemApiAction 500ms 队列窗对齐 ──
 
     [Fact]

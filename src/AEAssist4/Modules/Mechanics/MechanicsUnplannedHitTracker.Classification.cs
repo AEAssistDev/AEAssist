@@ -731,8 +731,31 @@ public sealed partial class MechanicsUnplannedHitTracker
     private void ObserveActiveKnockbackPreImages(in CombatFrame frame, in UnplannedHitContext context)
     {
         var hazards = context.ActiveHazards;
-        if (hazards.IsEmpty)
+        var activeKbs = context.ActiveKnockbacks;
+        if (hazards.IsEmpty && activeKbs.IsEmpty)
             return;
+
+        if (context.PlayerHasAntiKnockbackImmunity && !activeKbs.IsEmpty)
+        {
+            for (var i = 0; i < activeKbs.Length; i++)
+            {
+                ref readonly var kb = ref activeKbs[i];
+                if (kb.Kind != KinematicsKind.Knockback
+                    || !kb.ImmuneCanNegate
+                    || !float.IsFinite(kb.EndSec)
+                    || context.NowSec > kb.EndSec + RecentKnockbackGraceSec)
+                {
+                    continue;
+                }
+
+                UpsertRecentKnockbackPreImage(
+                    unchecked(0x4B42_8000u ^ (uint)i),
+                    kb.ActionId,
+                    kb.EndSec,
+                    context.NowSec,
+                    playerSdf: 1f);
+            }
+        }
 
         var hasPlayerPos = frame.Player.PositionYalms.HasValue;
         var playerXZ = frame.Player.PositionYalms is { } playerPos3D
@@ -795,6 +818,23 @@ public sealed partial class MechanicsUnplannedHitTracker
     {
         var hazards = context.ActiveHazards;
         var nowSec = context.NowSec;
+
+        if (context.PlayerHasAntiKnockbackImmunity)
+        {
+            var activeKbs = context.ActiveKnockbacks;
+            for (var i = 0; i < activeKbs.Length; i++)
+            {
+                ref readonly var kb = ref activeKbs[i];
+                if (kb.Kind != KinematicsKind.Knockback || !kb.ImmuneCanNegate)
+                    continue;
+
+                if (kb.ActionId != 0u && kb.ActionId != actionId)
+                    continue;
+
+                if (nowSec >= kb.EndSec - KnockbackHitLeadWindowSec && nowSec <= kb.EndSec + RecentKnockbackGraceSec)
+                    return true;
+            }
+        }
 
         for (var i = 0; i < hazards.Length; i++)
         {

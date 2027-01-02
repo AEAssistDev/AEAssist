@@ -307,6 +307,12 @@
 - **日志信号**：`hitKind="status_only"`、`damage=0`，且同帧及短窗内无对应敌方负面 `StatusApplied`。
 - **核查不变量**：`ActionEffect` 零伤害命中仅在属于未规避凝视（`cast.HasGaze`）或同帧伴随敌方非有益 `StatusApplied` 时才按 `status_only` 记账；延迟抵达的负面状态由 `StatusApplied` 分支独立准确捕获。
 
+### 6.4 防击退免疫态 `AlreadyImmuneStay` 抑制预像导致误报 `script_owned_not_active`
+- **现象特征**：玩家已开启 `沉稳咏唱`/`亲疏自行` 免疫可抵消击退（`ImmuneCanNegate=true`），击退技能正常结算固定伤害后仍被记为 `trust.hit.unplanned`。
+- **日志信号**：`coverage="script_owned_not_active"`、`playerStatuses` 含免疫状态（`160`/`1209`）、`activeHazards` 中无对应 `KnockbackPreImage`（被 `CombatObjectiveBuilder.HazardMerge` 按 `AlreadyImmuneStay` 抑制）。
+- **易踩陷阱**：仅检查 `ActiveHazards` 中的 `KnockbackPreImage` 会漏掉免疫态被抑制的条目；同时绝不能对 `ImmuneCanNegate=false`（无视防击退）或无免疫且无安全预像的击退伤害放宽豁免。
+- **核查不变量**：`UnplannedHitContext` 须透传 `ActiveKnockbacks`（`sink.Knockbacks`）与 `PlayerHasAntiKnockbackImmunity`；`MechanicsUnplannedHitTracker` 在免疫态下按 `(Kind == Knockback, ImmuneCanNegate, ActionId, 时间窗)` 豁免即时与短暂延迟（1s 内）结算的预期击退伤害，并同步写入 `_recentKnockbacks`。
+
 ---
 
 ## 新增条目模板

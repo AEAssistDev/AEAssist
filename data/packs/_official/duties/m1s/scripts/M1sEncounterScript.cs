@@ -1306,9 +1306,14 @@ public sealed class M1sEncounterScript : EcsEncounterModule
             {
                 if (_count < _tiles.Length)
                 {
+                    // CastType=12 的 LocationXZ 是 10x10 地砖的底边中点，需沿朝向偏移 +5y 得到真实格心。
+                    var rawCenter = cast.HasLocation
+                        ? cast.LocationXZ + DirectionFromFacing(cast.RotationRad) * 5f
+                        : caster.PosXZ;
+                    var center = CellCenter(CellIndex(rawCenter));
                     _tiles[_count++] = new MouserTile
                     {
-                        OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                        OriginXZ = center,
                         FacingRad = cast.RotationRad,
                         StartSec = nowSec,
                         EndSec = nowSec + 9.7f,

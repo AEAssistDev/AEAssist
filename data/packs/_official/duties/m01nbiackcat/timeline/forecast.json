@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "m01nbiackcat",
   "encounterId": "ecs-m01nbiackcat",
-  "encounterHash": "ba89361bae7e0c06",
-  "liveCasts": {"contentHash":"ba89361bae7e0c0607fad642276800c557fc411b4204ea47bfec429b8762a3aa","cast":[37651,37653,37654,37655,39275],"area":[37658,37693,37695,38053,39250],"damage":[37696,37706],"knockback":[37662]},
+  "encounterHash": "a6e82ff6d10db44e",
+  "liveCasts": {"contentHash":"a6e82ff6d10db44eeb0cdc2896a08d309608e59e9855b4beedfedb5bad11c5e1","cast":[37651,37653,37654,37661,37663,37664,37665,37666,37667,37668,37669,37670,37671,37672,37680,37681,37682,37683,37684,37685,37686,37687,37688,37689,37690,37691,39268,39275,39630,39631,39634,39702,39703],"area":[37658,37693,37695,38053,39250],"damage":[37696,37706],"knockback":[37655,37662]},
   "coverage": [],
   "windows": []
 }

@@ -386,6 +386,8 @@ public sealed class TacticalPlannerRuntime : IDisposable
             KnownSpreadOwnerIds = sink.KnownSpreadOwnerIds,
             RecentAvoidableHazardActionIds = sink.RecentAvoidableHazardActionIds,
             ExpectedSoakActive = sink.IsExpectedSoakActive(perception.NowSec),
+            ActiveKnockbacks = sink.Knockbacks,
+            PlayerHasAntiKnockbackImmunity = perception.HasAntiKnockbackImmunity,
         };
         _unplannedHits.ObserveFrame(in frame, in hitCtx);
 

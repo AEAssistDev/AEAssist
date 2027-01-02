@@ -72,6 +72,10 @@ public readonly ref struct UnplannedHitContext
     public ReadOnlySpan<uint> RecentAvoidableHazardActionIds { get; init; }
     /// <summary>当前或刚结算完是否处于脚本声明的分摊/直线分摊/必踩塔承伤窗口内。</summary>
     public bool ExpectedSoakActive { get; init; }
+    /// <summary>当前帧提交的活跃击退/吸引运动学规约（供防击退免疫态下已抑制预像时核验预期承伤）。</summary>
+    public ReadOnlySpan<KinematicsSpec> ActiveKnockbacks { get; init; }
+    /// <summary>本地玩家当前是否持有可抵消击退的免疫状态（如沉稳咏唱/亲疏自行）。</summary>
+    public bool PlayerHasAntiKnockbackImmunity { get; init; }
 }
 
 /// <summary>
