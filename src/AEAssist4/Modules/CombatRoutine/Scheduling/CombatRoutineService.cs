@@ -1570,8 +1570,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             }
         }
 
-        if (_configuration.CombatRoutine.AutoAutos && executionEnabled && !IsPaused && !IsStopped
-            && (actionsSuppressed || enemySpikesSuppressAa || frame.Encounter.CountdownRemainingMs is >= 0))
+        var facingLockSuppressAa = ShouldSuppressAutoAttackForFacingLock(in worldHintsOutput);
+        if (executionEnabled && !IsPaused && !IsStopped
+            && (facingLockSuppressAa
+                || (_configuration.CombatRoutine.AutoAutos
+                    && (actionsSuppressed || enemySpikesSuppressAa || frame.Encounter.CountdownRemainingMs is >= 0))))
             _api.Actions.SuppressAutoAttack(frame.Player.ObjectId);
         effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
@@ -2271,6 +2274,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.SetStopFlushState(false);
     }
 
+
+    /// <summary>判定当前是否处于机制凝视/禁向锁向期，需要暂停自动攻击以防平A自动转身破坏背对。</summary>
+    internal static bool ShouldSuppressAutoAttackForFacingLock(in WorldHintsFrameOutput worldHintsOutput) =>
+        worldHintsOutput.SuppressTargetFacingActions || worldHintsOutput.WorldHints.ForbiddenDirectionsActive;
 
     /// <summary>
     /// 判定是否应仅因敌方反伤刺（EnemySpikes）状态抑制自动攻击（不影响常规 GCD/oGCD 施法）。

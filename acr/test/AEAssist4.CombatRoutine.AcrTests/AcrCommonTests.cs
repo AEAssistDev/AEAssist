@@ -924,6 +924,80 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Theory]
+    [InlineData(JobId.Paladin)]
+    [InlineData(JobId.Warrior)]
+    [InlineData(JobId.DarkKnight)]
+    [InlineData(JobId.Gunbreaker)]
+    public void TanksHoldFallbackRampartWhenDistantDungeonTrashIsFinishing(JobId job)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var resolver = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+            var resolve = rotation.ResolverHandlers[resolver.Key];
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var rampart = WarriorActions.Rampart;
+            var reprisal = WarriorActions.Reprisal;
+            var wall = ReadyState(rampart, rampart.CanonicalId);
+            var debuff = ReadyState(reprisal, reprisal.CanonicalId);
+
+            static EntitySnapshot FarMob(ulong id, uint hp, float x) => HostileEntity(id, new Vector3(x, 0, 0)) with
+            {
+                IsBoss = false, IsDummy = false, HasIgnoreMarker = false, InCombat = true, CurrentHp = hp, MaxHp = 100,
+            };
+
+            var baseline = BaseFrame();
+            var lowTrashFrame = baseline with
+            {
+                Encounter = baseline.Encounter with { IsDungeon = true, IsHighEndDuty = false, IsDutyStarted = true, InBossBattle = false, IsPvp = false },
+                Player = BasePlayer(job, 100, isDead: false) with { Role = JobRole.Tank, CurrentHp = 50_000, MaxHp = 100_000, PositionYalms = Vector3.Zero },
+                ExecutionWindow = OpenWindow(),
+                AutoMitigationEnabled = true,
+                ActionStates = new[] { wall, debuff },
+            };
+
+            ActionCatalogKey? Pick(CombatFrame sample)
+            {
+                var decision = resolve(sample, context);
+                return decision.Outcome == ResolverOutcome.Execute ? decision.Intent.ActionKey : null;
+            }
+
+            // 1. 13.8y 外仅剩 1~2 只残血进战小怪（6% 血）：5y 雪仇半径外也应扣留 50% 血兜底铁壁。
+            var singleDyingFar = lowTrashFrame with { Entities = new[] { FarMob(31, 6, 13.8f) } };
+            Assert.True(TankMitigationPlanner.HoldFallbackRampart(singleDyingFar, reprisal, WarriorJobFacts.ReprisalStatus));
+            Assert.Null(Pick(singleDyingFar));
+
+            var twoDyingFar = lowTrashFrame with { Entities = new[] { FarMob(31, 6, 13.8f), FarMob(32, 18, 9.2f) } };
+            Assert.True(TankMitigationPlanner.HoldFallbackRampart(twoDyingFar, reprisal, WarriorJobFacts.ReprisalStatus));
+            Assert.Null(Pick(twoDyingFar));
+
+            // 2. 5y 外（8y）仍有 4 只 80% 血健康进战小怪：允许半血保命交铁壁。
+            var fourHealthyFar = lowTrashFrame with
+            {
+                Entities = new[] { FarMob(41, 80, 8f), FarMob(42, 80, 8.5f), FarMob(43, 80, 9f), FarMob(44, 80, 9.5f) },
+            };
+            Assert.False(TankMitigationPlanner.HoldFallbackRampart(fourHealthyFar, reprisal, WarriorJobFacts.ReprisalStatus));
+            Assert.Equal(wall.ActionKey, Pick(fourHealthyFar));
+
+            // 3. Boss 战（标志位或存在进战存活 Boss）：即使 5y 外无小怪，玩家 50% 血仍允许交铁壁。
+            var bossFlag = lowTrashFrame with
+            {
+                Encounter = lowTrashFrame.Encounter with { InBossBattle = true },
+                Entities = new[] { FarMob(51, 100, 10f) with { IsBoss = true } },
+            };
+            Assert.False(TankMitigationPlanner.HoldFallbackRampart(bossFlag, reprisal, WarriorJobFacts.ReprisalStatus));
+            Assert.Equal(wall.ActionKey, Pick(bossFlag));
+
+            var bossEntity = lowTrashFrame with
+            {
+                Entities = new[] { FarMob(51, 100, 10f) with { IsBoss = true } },
+            };
+            Assert.False(TankMitigationPlanner.HoldFallbackRampart(bossEntity, reprisal, WarriorJobFacts.ReprisalStatus));
+            Assert.Equal(wall.ActionKey, Pick(bossEntity));
+        });
+    }
+
     [Fact]
     public void WarriorShirkCommandSkipsBlockedTankAndWhiteMageAttacksNativeAcceptedFriendlyTarget()
     {

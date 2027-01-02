@@ -15,6 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace AEAssist4.Framework.MemApi;
@@ -157,29 +158,76 @@ internal sealed unsafe class MemApiMovement(
         ActivateMovementControl();
     }
 
-    public void SetFacing(float radians)
+    /// <summary>将朝向弧度规范到 FFXIV 原生 <c>[-π, +π]</c> 范围。</summary>
+    internal static float NormalizeFacingRad(float radians) => MechanicsMath.WrapAngleRad(radians);
+
+    /// <summary>按 FFXIV <c>rot = atan2(dx, dz)</c> 约定构造目标朝向对应的前向辅助坐标。</summary>
+    internal static Vector3 ComputeFacingTargetPosition(Vector3 playerPosition, float wrappedRadians)
     {
-        if (_disposed || !float.IsFinite(radians))
+        var (sin, cos) = MathF.SinCos(wrappedRadians);
+        return new Vector3(playerPosition.X + sin, playerPosition.Y, playerPosition.Z + cos);
+    }
+
+    /// <summary>通过原生 <c>ActionManager.AutoFaceTargetPosition</c> 同步角色朝向并即时对齐本地旋转。</summary>
+    internal static unsafe void ApplyNativeFacing(IObjectTable objectTable, float radians)
+    {
+        if (!float.IsFinite(radians))
             return;
 
         var player = objectTable.LocalPlayer;
         if (player is null || player.Address == 0)
             return;
 
-        var normalized = radians % (2f * MathF.PI);
-        if (normalized < 0f)
-            normalized += 2f * MathF.PI;
+        var wrapped = NormalizeFacingRad(radians);
 
         try
         {
-            // 纯原地转向仅更新角色朝向，不启用 RMIWalk Hook，也不干扰移动输入。
-            ((Character*)player.Address)->SetRotation(normalized);
+            if (ActionManager.MemberFunctionPointers.AutoFaceTargetPosition != null)
+            {
+                var actionManager = ActionManager.Instance();
+                if (actionManager != null)
+                {
+                    var nativeFramework = NativeFramework.Instance();
+                    var autoFaceOption = nativeFramework != null
+                        ? nativeFramework->SystemConfig.GetConfigOption(ConfigOption.AutoFaceTargetOnAction)
+                        : null;
+                    var targetPos = ComputeFacingTargetPosition(player.Position, wrapped);
+                    if (autoFaceOption != null)
+                    {
+                        var previous = autoFaceOption->Value.UInt;
+                        try
+                        {
+                            autoFaceOption->Value.UInt = 1u;
+                            actionManager->AutoFaceTargetPosition(&targetPos);
+                        }
+                        finally
+                        {
+                            autoFaceOption->Value.UInt = previous;
+                        }
+                    }
+                    else
+                    {
+                        actionManager->AutoFaceTargetPosition(&targetPos);
+                    }
+                }
+            }
+
+            // 即时对齐本地 GameObject.Rotation，离线或 ActionManager 不可用时仍保留降级效果。
+            ((Character*)player.Address)->SetRotation(wrapped);
         }
         catch (InvalidOperationException boundaryError)
         {
             BoundaryDiagnostics.Record(boundaryError);
             // 离线或无游戏进程时零异常降级。
         }
+    }
+
+    public void SetFacing(float radians)
+    {
+        if (_disposed)
+            return;
+
+        ApplyNativeFacing(objectTable, radians);
     }
 
     public bool TrySetPosition(Vector3 worldPosition)

@@ -176,9 +176,39 @@ public static class TankMitigationPlanner
             : null;
     }
 
-    /// <summary>自身半血时也遵守小怪数量和雪仇覆盖限制，Boss 战仍按原有血量兜底。</summary>
-    public static bool HoldFallbackRampart(ICombatFrame frame, in ActionCatalogEntry reprisal, uint reprisalStatus) =>
-        EvaluateTrash(frame, reprisal.Key, reprisalStatus) == TrashMitigationState.Hold;
+    /// <summary>自身半血时也遵守小怪数量和雪仇覆盖限制；道中残血收尾且怪物位于 5y 外时同样扣留兜底铁壁，Boss 战仍按原有血量兜底。</summary>
+    public static bool HoldFallbackRampart(ICombatFrame frame, in ActionCatalogEntry reprisal, uint reprisalStatus)
+    {
+        var nearbyState = EvaluateTrash(frame, reprisal.Key, reprisalStatus);
+        if (nearbyState == TrashMitigationState.Hold)
+            return true;
+        if (nearbyState == TrashMitigationState.Ready)
+            return false;
+
+        if (frame.Encounter.InBossBattle == true)
+            return false;
+
+        var combatTrashCount = 0;
+        var combatHealthyCount = 0;
+        foreach (ref readonly var enemy in frame.Entities.Span)
+        {
+            if (enemy is { IsBoss: true, InCombat: true, IsDead: not true, IsHostile: true })
+                return false;
+
+            if (enemy is not { IsDead: false, IsTargetable: true, InCombat: true }
+                || !TargetSelection.IsDungeonTrash(enemy))
+            {
+                continue;
+            }
+
+            combatTrashCount++;
+            if (FrameQuery.HpPercent(enemy) is { } hp && hp >= TrashMinHpPercent)
+                combatHealthyCount++;
+        }
+
+        return (TargetSelection.IsDungeonTrashPhase(frame.Encounter) || combatTrashCount > 0)
+            && combatHealthyCount < TrashCountThreshold;
+    }
 
     private static bool HasActiveTrashMitigationLock(ICombatFrame frame, in TankTrashMitigationSet set)
     {

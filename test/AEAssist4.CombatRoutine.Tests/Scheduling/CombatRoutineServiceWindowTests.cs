@@ -541,6 +541,70 @@ public sealed class CombatRoutineServiceWindowTests
         static object? Void(Action action) { action(); return null; }
     }
 
+    [Fact]
+    public void FacingLockSuppressesAutoAttackEvenWhenAutoAutosDisabled()
+    {
+        Assert.False(CombatRoutineService.ShouldSuppressAutoAttackForFacingLock(new WorldHintsFrameOutput()));
+        Assert.True(CombatRoutineService.ShouldSuppressAutoAttackForFacingLock(new WorldHintsFrameOutput(
+            SuppressTargetFacingActions: true)));
+        Assert.True(CombatRoutineService.ShouldSuppressAutoAttackForFacingLock(new WorldHintsFrameOutput(
+            WorldHints: new WorldHints { IsAvailable = true, ForbiddenDirectionsActive = true })));
+
+        var world = new SimulatedCombatWorld();
+        var playerId = world.Player.ObjectId;
+        var suppressAutoCalls = new List<ulong>();
+        IMemApiAction api = world;
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.TryUseAction) => api.TryUseAction((uint)args![0]!, (NativeActionKind)args[1]!, (ResolvedActionTarget)args[2]!),
+            nameof(IMemApiAction.ReadPhantomActions) => api.ReadPhantomActions(),
+            nameof(IMemApiAction.SuppressAutoAttack) => Void(() =>
+            {
+                var id = (ulong)args![0]!;
+                suppressAutoCalls.Add(id);
+                api.SuppressAutoAttack(id);
+            }),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        var suppressFacing = false;
+        var forbiddenDirs = false;
+        var hints = new DelegateWorldHintsProvider((CombatFrame _) => new WorldHintsFrameOutput(
+            WorldHints: new WorldHints { IsAvailable = true, ForbiddenDirectionsActive = forbiddenDirs },
+            SuppressTargetFacingActions: suppressFacing));
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAutos = false }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = CombatRoutineTestHost.Create(
+            actions, auras, CombatRoutineServiceStubs.Client(), world, config, CombatRoutineServiceStubs.PluginInterface(),
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras), worldHintsProvider: hints);
+        service.IsEnabled = true;
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Empty(suppressAutoCalls);
+
+        suppressFacing = true;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal([playerId], suppressAutoCalls);
+
+        suppressFacing = false;
+        forbiddenDirs = true;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal([playerId, playerId], suppressAutoCalls);
+
+        static object? Void(Action action) { action(); return null; }
+    }
+
     [Theory]
     [InlineData(JobId.Warrior, JobRole.Tank, 7548u, 2.0f, true, 0u, 0L, true)]
     [InlineData(JobId.Monk, JobRole.MeleeDps, 7548u, 2.0f, true, 0u, 0L, true)]

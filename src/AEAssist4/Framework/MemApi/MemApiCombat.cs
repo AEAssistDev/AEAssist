@@ -48,19 +48,8 @@ public sealed class MemApiCombat : IMemApiCombat
         return map != null ? map->IsPlayerMoving : null;
     }
 
-    // 写操作前校验 Address != 0，防止在模拟世界零地址或真机切图期写入无效内存。
-    public unsafe void SetRotation(float rotation)
-    {
-        if (!float.IsFinite(rotation)) return;
-        var local = _objectTable.LocalPlayer;
-        if (local == null || local.Address == 0) return;
-
-        var r = rotation % (2 * MathF.PI);
-        if (r < 0) r += 2 * MathF.PI;
-
-        var player = (Character*)(void*)local.Address;
-        player->SetRotation(r);
-    }
+    // 统一委托 MemApiMovement.ApplyNativeFacing，确保原生 AutoFaceTargetPosition 与本地旋转同步。
+    public void SetRotation(float rotation) => MemApiMovement.ApplyNativeFacing(_objectTable, rotation);
 
     // ── 目标 / 职能 / 分类 ───────────────────────────────
 

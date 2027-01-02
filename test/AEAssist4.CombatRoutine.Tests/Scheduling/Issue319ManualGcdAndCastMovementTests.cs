@@ -583,6 +583,43 @@ public sealed class Issue319ManualGcdAndCastMovementTests
         Assert.False(movement.IsOverrideActive);
     }
 
+    [Theory]
+    [InlineData(0f, 0f)]
+    [InlineData(MathF.PI, MathF.PI)]
+    [InlineData(-MathF.PI, -MathF.PI)]
+    [InlineData(MathF.PI * 1.5f, -MathF.PI * 0.5f)]
+    [InlineData(-MathF.PI * 1.5f, MathF.PI * 0.5f)]
+    [InlineData(MathF.PI * 3f, MathF.PI)]
+    [InlineData(-1.485f, -1.485f)]
+    public void MemApiMovementNormalizesFacingToNativeSignedRange(float input, float expected)
+    {
+        var wrapped = MemApiMovement.NormalizeFacingRad(input);
+        Assert.InRange(wrapped, -MathF.PI - 1e-5f, MathF.PI + 1e-5f);
+        var diff = MathF.Abs(MechanicsMath.WrapAngleRad(wrapped - expected));
+        Assert.True(diff < 1e-4f, $"Expected {expected} but got {wrapped} (diff={diff}).");
+    }
+
+    [Theory]
+    [InlineData(0f, 0f, 1f)]
+    [InlineData(MathF.PI * 0.5f, 1f, 0f)]
+    [InlineData(-MathF.PI * 0.5f, -1f, 0f)]
+    [InlineData(MathF.PI, 0f, -1f)]
+    [InlineData(1.6565926f, 0.9963f, -0.0857f)]
+    public void MemApiMovementComputesFacingTargetPositionConsistentWithAtan2(float facingRad, float expectedDx, float expectedDz)
+    {
+        var origin = new Vector3(-45.597f, 323f, -57.665f);
+        var target = MemApiMovement.ComputeFacingTargetPosition(origin, facingRad);
+        var dx = target.X - origin.X;
+        var dz = target.Z - origin.Z;
+
+        Assert.Equal(origin.Y, target.Y);
+        Assert.True(MathF.Abs(dx - expectedDx) < 1e-3f, $"dx mismatch: expected {expectedDx}, got {dx}");
+        Assert.True(MathF.Abs(dz - expectedDz) < 1e-3f, $"dz mismatch: expected {expectedDz}, got {dz}");
+
+        var roundTrip = MathF.Atan2(dx, dz);
+        Assert.True(MathF.Abs(MechanicsMath.WrapAngleRad(roundTrip - facingRad)) < 1e-4f);
+    }
+
     private static CombatRoutineHotkeys CreateHotkeys(RecordingDispatcher dispatcher) =>
         new(new RotationUiService(), dispatcher, new RecordingInput
         {
