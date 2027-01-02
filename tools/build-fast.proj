@@ -12,6 +12,8 @@
     <BuildReleaseTools Condition="'$(BuildReleaseTools)' == ''">false</BuildReleaseTools>
     <GenerateTimelineApiDocs Condition="'$(GenerateTimelineApiDocs)' == ''">false</GenerateTimelineApiDocs>
     <FastBuildProperties>Configuration=$(Configuration);Platform=$(Platform);GenerateTimelineApiDocs=$(GenerateTimelineApiDocs)</FastBuildProperties>
+    <_NuGetRestoreTargets Condition="'$(NuGetRestoreTargets)' != '' And Exists('$(NuGetRestoreTargets)')">$(NuGetRestoreTargets)</_NuGetRestoreTargets>
+    <_NuGetRestoreTargets Condition="'$(_NuGetRestoreTargets)' == ''">$(MSBuildToolsPath)\NuGet.targets</_NuGetRestoreTargets>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,12 +27,17 @@
                       Condition="'$(BuildReleaseTools)' == 'true'" />
   </ItemGroup>
 
-  <Target Name="Restore">
-    <MSBuild Projects="@(FastBuildProject)"
-             Targets="Restore"
-             BuildInParallel="true"
-             Properties="$(FastBuildProperties)" />
-  </Target>
+  <!--
+    Feed all entry projects into a single NuGet restore graph via NuGet.targets.
+    Fanning out Targets="Restore" with BuildInParallel="true" runs concurrent RestoreTask
+    instances over shared dependencies (e.g. Contracts, Jobs, Common), causing Windows
+    ERROR_ALREADY_EXISTS races inside their obj/ directories.
+  -->
+  <ItemGroup>
+    <RestoreGraphProjectInputItems Include="@(FastBuildProject->'%(FullPath)')" />
+  </ItemGroup>
+
+  <Import Project="$(_NuGetRestoreTargets)" />
 
   <Target Name="Build">
     <MSBuild Projects="@(FastBuildProject)"
