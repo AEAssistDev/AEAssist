@@ -75,6 +75,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
 
     public override string DutyKey => Key;
     public override uint TerritoryId => MapTerritoryId;
+    protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
     public M07nbruteabombinatorEncounterScript()
         : base(ArenaBoundsSpec.Rect(P1CenterXZ, P1HalfExtent, P1HalfExtent))
@@ -186,6 +187,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
 
         private bool _kbActive;
         private bool _pendingP2Transition;
+        private bool _neoCutoutsActive;
         private ArenaPhase _phase;
         private Vector2 _kbOriginXZ;
         private float _kbStartSec;
@@ -197,6 +199,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
         {
             _kbActive = false;
             _pendingP2Transition = false;
+            _neoCutoutsActive = false;
             _phase = ArenaPhase.P1;
             _kbOriginXZ = P1CenterXZ;
             _kbStartSec = 0f;
@@ -249,6 +252,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
                 {
                     var neoBounds = ArenaBoundsSpec.CustomMultiDiff(new Vector2(100f, 50f), 20f, 70f, cutouts);
                     neoScript.SetArenaModifierSynced(ModIdNeoCutouts, ModPrioNeoCutouts, ArenaModifierOp.ReplaceOuter, in neoBounds);
+                    _neoCutoutsActive = true;
                 }
                 return;
             }
@@ -295,6 +299,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
             {
                 _kbActive = false;
                 _pendingP2Transition = false;
+                _neoCutoutsActive = false;
                 if (Module is M07nbruteabombinatorEncounterScript neoScript)
                     neoScript.ClearArenaModifierSynced(ModIdNeoCutouts);
             }
@@ -302,9 +307,27 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
 
         public override void Update(in EncounterWorldView world)
         {
-            if (_phase != ArenaPhase.P1 && (!world.Player.InCombat || (world.HasPrimaryBoss && world.PrimaryBoss.IsDead)))
+            if (!world.Player.InCombat || (world.HasPrimaryBoss && world.PrimaryBoss.IsDead))
             {
-                Reset();
+                _kbActive = false;
+                _pendingP2Transition = false;
+                if (_neoCutoutsActive)
+                {
+                    _neoCutoutsActive = false;
+                    if (Module is M07nbruteabombinatorEncounterScript script)
+                        script.ClearArenaModifierSynced(ModIdNeoCutouts);
+                }
+
+                // Keep P3 bounds when standing on the underground P3 floor after clear to prevent P1/P3 flicker.
+                if (world.Player.PositionYalms.Y < -50f)
+                {
+                    if (_phase != ArenaPhase.P3)
+                        EnterP3();
+                }
+                else if (_phase != ArenaPhase.P1)
+                {
+                    Reset();
+                }
                 return;
             }
 
@@ -401,6 +424,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
         {
             _phase = ArenaPhase.P2;
             _pendingP2Transition = false;
+            _neoCutoutsActive = false;
             if (Module is M07nbruteabombinatorEncounterScript script)
             {
                 script.ClearArenaModifierSynced(ModIdNeoCutouts);
@@ -414,6 +438,7 @@ public sealed class M07nbruteabombinatorEncounterScript : EcsEncounterModule
             _phase = ArenaPhase.P3;
             _kbActive = false;
             _pendingP2Transition = false;
+            _neoCutoutsActive = false;
             if (Module is M07nbruteabombinatorEncounterScript script)
             {
                 script.ClearArenaModifierSynced(ModIdNeoCutouts);

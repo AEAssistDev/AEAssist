@@ -1554,14 +1554,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m07nbruteabombinator/scripts",
-      "sha256": "c7c1efa7e39fbb27211deb47a2bf1fe9625133af22426c40b3f894c6ff66e4d9",
+      "sha256": "defda65dc1513d813672206af8f55510668170855f3dec4c950edf19d9439f61",
       "sourceId": "_official",
       "territoryId": 1260,
       "scriptDirectory": "duties/m07nbruteabombinator/scripts",
       "files": [
         {
           "path": "duties/m07nbruteabombinator/scripts/M07nbruteabombinatorEncounterScript.cs",
-          "sha256": "06136104e21748d32d7da72a63e8b880151c9b4f31dd64cb3a9d5c8ac4a8769d"
+          "sha256": "029a4cc1070aa2ccdc89d43ea575c74b6d6915a9fdbda7a41ab0655fe0750692"
         }
       ]
     },
@@ -1571,11 +1571,11 @@
       "variant": "ecs-m07nbruteabombinator",
       "root": "bundle",
       "path": "duties/m07nbruteabombinator/timeline/forecast.json",
-      "sha256": "1e2d3ce8df612060db4613d5965b0a37ff9f95d3d09222164e37d0e64feb1120",
+      "sha256": "565c781fded87a8569156137ed42fd1ac4fcb83a80239034c59cc09062e8ffb1",
       "sourceId": "_official",
       "territoryId": 1260,
       "encounterId": "ecs-m07nbruteabombinator",
-      "encounterHash": "c7c1efa7e39fbb27"
+      "encounterHash": "defda65dc1513d81"
     },
     {
       "dutyKey": "m08nhowlingblade",

@@ -461,6 +461,71 @@ public sealed class M07NBruteAbombinatorMechanicsTests
     }
 
     [Fact]
+    public void PostClearOutOfCombatInP3DoesNotOscillateBetweenP1AndP3()
+    {
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = (EncounterModule)loaded.Script!;
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+
+            void StepPos(long nowMs, Vector3 pos, bool inCombat, EntitySnapshot[] entities)
+            {
+                var party = new PartyMemberSnapshot[] { MakeMember(0, DpsId, JobId.Machinist, JobRole.RangedDps, pos) };
+                var frame = new CombatFrame
+                {
+                    Header = new CombatFrameHeader(nowMs, TerritoryM7N, frameIdx++),
+                    Player = new PlayerSnapshot(
+                        DpsId, JobId.Machinist, 100, pos, 3.029f,
+                        203_221u, 203_221u, 10_000u, 10_000u,
+                        false, false, null, null, false, inCombat, 0UL)
+                    { Role = JobRole.RangedDps },
+                    Entities = entities,
+                    Party = party,
+                    Statuses = Array.Empty<StatusSnapshot>(),
+                    Events = new CombatEventBatch(
+                        Math.Max(0L, nowMs - 16L), nowMs, new EventLoss(EventLossKind.Complete, null), Array.Empty<CombatEvent>())
+                };
+                var world = tracker.ProcessFrame(in frame, activeModule: module);
+                sink.BeginFrame(world.NowSec);
+                module.Update(in world);
+                module.Emit(in world, sink);
+            }
+
+            // Enter P3 in combat at exact live player coordinates.
+            var p3Pos = new Vector3(99.59f, -200f, -14.37f);
+            var aliveBoss = MakeNpc(BossEntityId, BossDataId, new Vector3(100f, -200f, 5f));
+            StepPos(300_000L, p3Pos, inCombat: true, [aliveBoss]);
+            Assert.Equal(new Vector2(100f, 5f), module.CurrentBounds.CenterXZ);
+            Assert.Equal(20f, module.CurrentBounds.HalfWidthOrRadius);
+            Assert.Equal(20f, module.CurrentBounds.HalfLength);
+
+            // Out of combat on the P3 floor across 5 consecutive frames: must stay stably in P3.
+            for (var i = 1; i <= 5; i++)
+            {
+                StepPos(300_000L + (i * 16L), p3Pos, inCombat: false, Array.Empty<EntitySnapshot>());
+                Assert.Equal(ArenaShape.Rect, module.CurrentBounds.Shape);
+                Assert.Equal(new Vector2(100f, 5f), module.CurrentBounds.CenterXZ);
+                Assert.Equal(20f, module.CurrentBounds.HalfWidthOrRadius);
+                Assert.Equal(20f, module.CurrentBounds.HalfLength);
+            }
+
+            // Returning out of combat to P1 elevation immediately resets to P1 bounds.
+            StepPos(301_000L, new Vector3(100f, 0f, 110f), inCombat: false, Array.Empty<EntitySnapshot>());
+            Assert.Equal(ArenaShape.Rect, module.CurrentBounds.Shape);
+            Assert.Equal(new Vector2(100f, 100f), module.CurrentBounds.CenterXZ);
+            Assert.Equal(20f, module.CurrentBounds.HalfWidthOrRadius);
+            Assert.Equal(20f, module.CurrentBounds.HalfLength);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
     public void BrutalSmashDirectsOffTankToStackAndNonTankToAvoidDelayedSnapshot()
     {
         using var loaded = LoadScript(out var tempDir);
