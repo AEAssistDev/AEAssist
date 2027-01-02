@@ -116,7 +116,8 @@ internal static class MultiWaveLookahead
         float stage0ArriveSec,
         float stage0RefEndSec,
         in CombatValueField combatValue,
-        in SolverConfig cfg)
+        in SolverConfig cfg,
+        float stage2DiscountOverride = -1f)
     {
         var futureCount = ws.ActiveFutureHazardCount;
         if (futureCount <= 0)
@@ -145,9 +146,12 @@ internal static class MultiWaveLookahead
 
         // 2. 定位 Stage +2（若存在显著晚于 Stage +1 的后续波次）。
         var t2 = float.PositiveInfinity;
+        var wave1MaxEndSec = t1;
         for (var i = 0; i < futureCount; i++)
         {
             ref readonly var fh = ref ws.FutureHazards[i];
+            if (fh.EndSec > minWaveStart && fh.StartSec <= wave1WinEnd && fh.EndSec > wave1MaxEndSec)
+                wave1MaxEndSec = fh.EndSec;
             if (fh.StartSec <= wave1WinEnd || fh.EndSec <= wave1WinEnd)
                 continue;
             if (fh.StartSec < t2)
@@ -157,10 +161,15 @@ internal static class MultiWaveLookahead
         if (!float.IsFinite(t2))
             return step1Cost;
 
+        // 若 Stage +2 逃生点仍被 Stage +1 覆盖，必须等到 Stage +1 结算后才能跨入，按损失的提前撤离时间折算阻挡代价。
+        var stage1WaitDeltaSec = MathF.Max(0f, wave1MaxEndSec - MathF.Max(stage0ArriveSec, stage0RefEndSec));
+        var stage1OcclusionPenalty = Math.Clamp(stage1WaitDeltaSec * 6.0f, 0f, 18.0f);
         var step2Cost = EvaluateSingleFutureWaveEscape(
-            ws, in domain, step1Pos, t2, t2 + l0.WaveClusterSpanSec, in combatValue, in cfg, out _);
+            ws, in domain, step1Pos, t2, t2 + l0.WaveClusterSpanSec, in combatValue, in cfg, out _,
+            stage1BlockedStartSec: t1, stage1BlockedEndSec: wave1WinEnd, stage1OcclusionPenaltyYalms: stage1OcclusionPenalty);
 
-        return step1Cost + (l0.Stage2Discount * step2Cost);
+        var stage2Discount = stage2DiscountOverride >= 0f ? stage2DiscountOverride : l0.Stage2Discount;
+        return step1Cost + (stage2Discount * step2Cost);
     }
 
     /// <summary>向 Stage 0 候选缓冲补充 Stage 0 ∩ Stage +1 联合交集候选点（零堆分配）。</summary>
@@ -190,10 +199,25 @@ internal static class MultiWaveLookahead
         if (!float.IsFinite(t1))
             return existingCount;
 
-        var wave1End = t1 + cfg.EffectiveTuning.L0.WaveClusterSpanSec;
+        var l0 = cfg.EffectiveTuning.L0;
+        var wave1End = t1 + l0.WaveClusterSpanSec;
+        // 若玩家在 Stage +1 原地已安全，但后续波次（如 Stage +2）命中玩家当前站位，也纳入该威胁波次生成预站位交集候选。
+        var threatWaveStart = float.PositiveInfinity;
+        for (var i = 0; i < futureCount; i++)
+        {
+            ref readonly var fh = ref ws.FutureHazards[i];
+            if (fh.EndSec <= wave1End || fh.StartSec <= wave1End)
+                continue;
+            if (fh.SignedDistanceAt(selfPos, MathF.Max(nowSec, fh.StartSec)) < escapeMargin && fh.StartSec < threatWaveStart)
+                threatWaveStart = fh.StartSec;
+        }
+        var threatWaveEnd = float.IsFinite(threatWaveStart) ? threatWaveStart + l0.WaveClusterSpanSec : float.NegativeInfinity;
+
         var count = existingCount;
         Span<Vector2> proj = stackalloc Vector2[8];
+        Span<Vector2> altProj = stackalloc Vector2[16];
         Span<Vector2> stage0Proj = stackalloc Vector2[8];
+        var rayCount = Math.Clamp(l0.CircleExitRayCount, 1, 8);
 
         // A. 对已生成的 Stage 0 候选（前 12 个）若落入 Stage +1 危险区，将其投影出 Stage +1 再反投影出 Stage 0 危险。
         var seedLimit = Math.Min(existingCount, 12);
@@ -213,34 +237,54 @@ internal static class MultiWaveLookahead
                 for (var k = 0; k < pn && count < dest.Length; k++)
                 {
                     var p = domain.ClampWalkable(proj[k], nowSec);
-                    p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj);
+                    p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj, in cfg);
                     AddUniqueFinite(dest, ref count, p);
                 }
             }
         }
 
-        // B. 从玩家当前位置与战斗目标中心直接投影出 Stage +1 危险，再规避 Stage 0 危险，捕捉四象限/内外环交集。
+        // B. 从玩家当前位置与战斗目标中心直接投影出 Stage +1（以及命中的 Stage +2）危险，再规避 Stage 0 危险，捕捉四象限/内外环/贴墙圆交集。
         for (var fi = 0; fi < futureCount && count < dest.Length; fi++)
         {
             ref readonly var fh = ref ws.FutureHazards[fi];
-            if (fh.EndSec <= t1 || fh.StartSec > wave1End)
+            var inWave1 = fh.EndSec > t1 && fh.StartSec <= wave1End;
+            var inThreatWave = float.IsFinite(threatWaveStart) && fh.EndSec > threatWaveStart && fh.StartSec <= threatWaveEnd;
+            if (!inWave1 && !inThreatWave)
                 continue;
-            var fAtT = fh.AtTime(MathF.Max(t1, fh.StartSec));
+            var evalT = inWave1 ? MathF.Max(t1, fh.StartSec) : MathF.Max(threatWaveStart, fh.StartSec);
+            var fAtT = fh.AtTime(evalT);
             var pn = fAtT.EmitEscapeProjections(selfPos, escapeMargin, proj);
             for (var k = 0; k < pn && count < dest.Length; k++)
             {
                 var p = domain.ClampWalkable(proj[k], nowSec);
-                p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj);
+                p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj, in cfg);
                 AddUniqueFinite(dest, ref count, p);
+                EmitStage0CircleTangentSkirts(ws, in domain, selfPos, p, nowSec, escapeMargin, dest, ref count);
             }
 
-            if (combatValue.IsActive && combatValue.HasCombatTarget && count < dest.Length)
+            // 贴墙大圆的单一径向投影若仍被墙体截停在圆内，补充切向射线与场地边界交点并投影出 Stage 0 危险。
+            if (pn > 0
+                && count < dest.Length
+                && HybridAvoidanceSolver.NeedsWallBlockedCircleExits(in fAtT, in domain, proj[0], nowSec, escapeMargin - 0.05f))
+            {
+                var an = HybridAvoidanceSolver.EmitAlternateCircleExits(
+                    in fAtT, domain.Arena, selfPos, escapeMargin, altProj, rayCount, l0.CircleExitBoundarySlackYalms);
+                for (var k = 0; k < an && count < dest.Length; k++)
+                {
+                    var p = domain.ClampWalkable(altProj[k], nowSec);
+                    p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj, in cfg);
+                    AddUniqueFinite(dest, ref count, p);
+                    EmitStage0CircleTangentSkirts(ws, in domain, selfPos, p, nowSec, escapeMargin, dest, ref count);
+                }
+            }
+
+            if (inWave1 && combatValue.IsActive && combatValue.HasCombatTarget && count < dest.Length)
             {
                 var bn = fAtT.EmitEscapeProjections(combatValue.TargetPositionXZ, escapeMargin, proj);
                 for (var k = 0; k < bn && count < dest.Length; k++)
                 {
                     var p = domain.ClampWalkable(proj[k], nowSec);
-                    p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj);
+                    p = ProjectOutOfActiveStage0Hazards(ws, in domain, p, nowSec, escapeMargin, stage0Proj, in cfg);
                     AddUniqueFinite(dest, ref count, p);
                 }
             }
@@ -364,7 +408,10 @@ internal static class MultiWaveLookahead
         float waveEndSec,
         in CombatValueField combatValue,
         in SolverConfig cfg,
-        out Vector2 bestEscapePos)
+        out Vector2 bestEscapePos,
+        float stage1BlockedStartSec = float.NegativeInfinity,
+        float stage1BlockedEndSec = float.NegativeInfinity,
+        float stage1OcclusionPenaltyYalms = 0f)
     {
         bestEscapePos = startPos;
         var margin = cfg.SafetyMarginYalms;
@@ -373,18 +420,32 @@ internal static class MultiWaveLookahead
             return 0f;
 
         var escapeMargin = margin + MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.10f;
-        Span<Vector2> candidates = stackalloc Vector2[16];
+        var l0 = cfg.EffectiveTuning.L0;
+        Span<Vector2> candidates = stackalloc Vector2[24];
         var candCount = 0;
         Span<Vector2> proj = stackalloc Vector2[8];
 
-        // 1. 从最严重命中的 Stage +1 危险发射逃生投影点。
+        // 1. 从最严重命中的 Stage +1 危险发射逃生投影点；若贴墙圆径向投影仍落圆内，补充切向与边界交点。
         if (worstIdx >= 0)
         {
             ref readonly var wh = ref ws.FutureHazards[worstIdx];
             var evalSec = MathF.Max(waveStartSec, wh.StartSec);
-            var n = wh.AtTime(evalSec).EmitEscapeProjections(startPos, escapeMargin, proj);
+            var whAtT = wh.AtTime(evalSec);
+            var n = whAtT.EmitEscapeProjections(startPos, escapeMargin, proj);
             for (var k = 0; k < n && candCount < candidates.Length; k++)
                 AddUniqueFinite(candidates, ref candCount, domain.ClampWalkable(proj[k], evalSec));
+
+            if (n > 0
+                && candCount < candidates.Length
+                && HybridAvoidanceSolver.NeedsWallBlockedCircleExits(in whAtT, in domain, proj[0], evalSec, escapeMargin - 0.05f))
+            {
+                Span<Vector2> altProj = stackalloc Vector2[16];
+                var rayCount = Math.Clamp(l0.CircleExitRayCount, 1, 8);
+                var an = HybridAvoidanceSolver.EmitAlternateCircleExits(
+                    in whAtT, domain.Arena, startPos, escapeMargin, altProj, rayCount, l0.CircleExitBoundarySlackYalms);
+                for (var k = 0; k < an && candCount < candidates.Length; k++)
+                    AddUniqueFinite(candidates, ref candCount, domain.ClampWalkable(altProj[k], evalSec));
+            }
         }
 
         // 2. 若逃离一个未来危险后踩入同波次另一危险，做 1 步交替投影。
@@ -414,7 +475,11 @@ internal static class MultiWaveLookahead
         }
 
         var bestScore = float.PositiveInfinity;
+        var bestOcclusionPenalty = 0f;
         var found = false;
+        var checkStage1Occlusion = stage1OcclusionPenaltyYalms > 0f
+            && float.IsFinite(stage1BlockedStartSec)
+            && float.IsFinite(stage1BlockedEndSec);
         for (var i = 0; i < candCount; i++)
         {
             var c = candidates[i];
@@ -425,16 +490,21 @@ internal static class MultiWaveLookahead
                 continue;
 
             var d = Vector2.Distance(startPos, c);
+            var occlusion = checkStage1Occlusion
+                && EvaluateFutureWaveMinSdf(ws, c, stage1BlockedStartSec, stage1BlockedEndSec, margin, out _) < 0f
+                ? stage1OcclusionPenaltyYalms
+                : 0f;
             var uptimeBias = 0f;
             if (combatValue.IsActive && combatValue.HasCombatTarget && !combatValue.IsWithinAttackRange(c))
             {
                 var excess = MathF.Max(0f, Vector2.Distance(c, combatValue.TargetPositionXZ) - combatValue.EffectiveMaxAttackRangeYalms);
                 uptimeBias = 2.0f + (excess * 0.5f);
             }
-            var score = d + uptimeBias;
+            var score = d + occlusion + uptimeBias;
             if (score < bestScore)
             {
                 bestScore = score;
+                bestOcclusionPenalty = occlusion;
                 bestEscapePos = c;
                 found = true;
             }
@@ -458,16 +528,21 @@ internal static class MultiWaveLookahead
                 if (!float.IsNaN(sdf) && sdf >= 0f)
                 {
                     var d = Vector2.Distance(startPos, centerCand);
+                    var occlusion = checkStage1Occlusion
+                        && EvaluateFutureWaveMinSdf(ws, centerCand, stage1BlockedStartSec, stage1BlockedEndSec, margin, out _) < 0f
+                        ? stage1OcclusionPenaltyYalms
+                        : 0f;
                     var uptimeBias = 0f;
                     if (combatValue.IsActive && combatValue.HasCombatTarget && !combatValue.IsWithinAttackRange(centerCand))
                     {
                         var excess = MathF.Max(0f, Vector2.Distance(centerCand, combatValue.TargetPositionXZ) - combatValue.EffectiveMaxAttackRangeYalms);
                         uptimeBias = 2.0f + (excess * 0.5f);
                     }
-                    var score = d + uptimeBias;
+                    var score = d + occlusion + uptimeBias;
                     if (score < bestScore)
                     {
                         bestScore = score;
+                        bestOcclusionPenalty = occlusion;
                         bestEscapePos = centerCand;
                         found = true;
                     }
@@ -488,16 +563,21 @@ internal static class MultiWaveLookahead
                         continue;
 
                     var d = Vector2.Distance(startPos, c);
+                    var occlusion = checkStage1Occlusion
+                        && EvaluateFutureWaveMinSdf(ws, c, stage1BlockedStartSec, stage1BlockedEndSec, margin, out _) < 0f
+                        ? stage1OcclusionPenaltyYalms
+                        : 0f;
                     var uptimeBias = 0f;
                     if (combatValue.IsActive && combatValue.HasCombatTarget && !combatValue.IsWithinAttackRange(c))
                     {
                         var excess = MathF.Max(0f, Vector2.Distance(c, combatValue.TargetPositionXZ) - combatValue.EffectiveMaxAttackRangeYalms);
                         uptimeBias = 2.0f + (excess * 0.5f);
                     }
-                    var score = d + uptimeBias;
+                    var score = d + occlusion + uptimeBias;
                     if (score < bestScore)
                     {
                         bestScore = score;
+                        bestOcclusionPenalty = occlusion;
                         bestEscapePos = c;
                         found = true;
                     }
@@ -509,7 +589,7 @@ internal static class MultiWaveLookahead
             return 16.0f + MathF.Min(10.0f, MathF.Max(0f, -worstSdf));
 
         var moveDist = Vector2.Distance(startPos, bestEscapePos);
-        return moveDist + (moveDist > 0.35f ? cfg.EffectiveTuning.L0.StageTransitionOverheadYalms : 0f);
+        return moveDist + bestOcclusionPenalty + (moveDist > 0.35f ? l0.StageTransitionOverheadYalms : 0f);
     }
 
     private static float EvaluateFutureWaveMinSdf(
@@ -528,8 +608,12 @@ internal static class MultiWaveLookahead
         Vector2 p,
         float nowSec,
         float escapeMargin,
-        Span<Vector2> scratch)
+        Span<Vector2> scratch,
+        in SolverConfig cfg)
     {
+        var l0 = cfg.EffectiveTuning.L0;
+        var rayCount = Math.Clamp(l0.CircleExitRayCount, 1, 8);
+        Span<Vector2> altScratch = stackalloc Vector2[16];
         for (var iter = 0; iter < 2; iter++)
         {
             var worstSdf = float.PositiveInfinity;
@@ -558,19 +642,94 @@ internal static class MultiWaveLookahead
 
             var bestPt = p;
             var bestD = float.PositiveInfinity;
+            var bestSafe = false;
             for (var k = 0; k < n; k++)
             {
                 var c = domain.ClampWalkable(scratch[k], nowSec);
+                var cSafe = atT.SignedDistance(c) >= escapeMargin - 0.05f;
                 var d = Vector2.DistanceSquared(p, c);
-                if (d < bestD)
+                if ((cSafe && !bestSafe) || (cSafe == bestSafe && d < bestD))
                 {
+                    bestSafe = cSafe;
                     bestD = d;
                     bestPt = c;
                 }
             }
+
+            if (!bestSafe
+                && atT.Kind == HazardKind.Circle
+                && !atT.IsInvertedSafeZone
+                && !domain.Arena.IsUnbounded)
+            {
+                var an = HybridAvoidanceSolver.EmitAlternateCircleExits(
+                    in atT, domain.Arena, p, escapeMargin, altScratch, rayCount, l0.CircleExitBoundarySlackYalms);
+                for (var k = 0; k < an; k++)
+                {
+                    var c = domain.ClampWalkable(altScratch[k], nowSec);
+                    var cSafe = atT.SignedDistance(c) >= escapeMargin - 0.05f;
+                    var d = Vector2.DistanceSquared(p, c);
+                    if ((cSafe && !bestSafe) || (cSafe == bestSafe && d < bestD))
+                    {
+                        bestSafe = cSafe;
+                        bestD = d;
+                        bestPt = c;
+                    }
+                }
+            }
+
             p = bestPt;
         }
         return p;
+    }
+
+    private static void EmitStage0CircleTangentSkirts(
+        SolverWorkspace ws,
+        in WalkableDomain domain,
+        Vector2 selfPos,
+        Vector2 futureTarget,
+        float nowSec,
+        float escapeMargin,
+        Span<Vector2> dest,
+        ref int count)
+    {
+        if (count >= dest.Length)
+            return;
+        var chord = futureTarget - selfPos;
+        var chordLenSq = chord.LengthSquared();
+        if (chordLenSq < 1.0f)
+            return;
+        var chordLen = MathF.Sqrt(chordLenSq);
+
+        for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
+        {
+            ref readonly var h = ref ws.Hazards[i];
+            if (h.Kind != HazardKind.Circle || h.IsInvertedSafeZone || h.DangerWeight <= 0f || h.EndSec <= nowSec || h.StartSec > nowSec + 3.0f)
+                continue;
+            var evalSec = MathF.Max(nowSec, h.StartSec);
+            var atT = h.AtTime(evalSec);
+            var selfOffset = selfPos - atT.Origin;
+            var selfDist = selfOffset.Length();
+            var clearR = atT.Param1 + escapeMargin;
+            if (selfDist < atT.Param1 || selfDist < 1e-4f)
+                continue;
+
+            // 仅当直线弦 selfPos -> futureTarget 侵入该 Stage 0 圆弧时，沿严格凸切线发射朝向 futureTarget 的绕边点。
+            var tClosest = Math.Clamp(Vector2.Dot(atT.Origin - selfPos, chord) / chordLenSq, 0f, 1f);
+            var closestPt = selfPos + (chord * tClosest);
+            if (Vector2.DistanceSquared(closestPt, atT.Origin) >= clearR * clearR)
+                continue;
+
+            var radial = selfOffset / selfDist;
+            var tangent = new Vector2(-radial.Y, radial.X);
+            if (Vector2.Dot(tangent, chord) < 0f)
+                tangent = -tangent;
+            if (Vector2.Dot(tangent, chord) <= 0.1f * chordLen)
+                continue;
+
+            var stepDist = Math.Clamp(chordLen * 0.45f, 3.0f, 8.0f);
+            var skirt = domain.ClampWalkable(selfPos + (tangent * stepDist), nowSec);
+            AddUniqueFinite(dest, ref count, skirt);
+        }
     }
 
     private static void AddUniqueFinite(Span<Vector2> dest, ref int count, Vector2 pt)

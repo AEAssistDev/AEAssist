@@ -679,6 +679,126 @@ public sealed class M07NBruteAbombinatorMechanicsTests
     }
 
     [Fact]
+    public void StaggeredExplosionThreeBombs_LiveTimelineAvoidsAllThreeDetonations()
+    {
+        // Replays the exact T1260 live staggered 42286 Explosion sequence (83.37s -> 97.35s)
+        // through the M7N encounter script + HybridAvoidanceSolver and verifies zero bomb hits.
+        using var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = (EncounterModule)loaded.Script!;
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var solver = new HybridAvoidanceSolver();
+            var ws = new SolverWorkspace();
+            var cfg = SolverConfig.Default with { SafetyMarginYalms = 0.25f, SnapshotCushionSec = 0.45f, TurretModeEnabled = true };
+            var combat = CombatValueField.CreateRanged(new Vector2(100f, 100f), maxRangeYalms: 25f);
+            ulong frameIdx = 1UL;
+
+            const ulong b1 = 0x40000201UL;
+            const ulong b2 = 0x40000202UL;
+            const ulong b3 = 0x40000203UL;
+            var pos1 = new Vector3(86.14f, 0f, 108.00f);
+            var pos2 = new Vector3(113.85f, 0f, 108.00f);
+            var pos3 = new Vector3(99.99f, 0f, 83.97f);
+
+            const long b1StartMs = 83_372L;
+            const long b1EndMs = 92_350L;
+            const long b2StartMs = 85_898L;
+            const long b2EndMs = 94_855L;
+            const long b3StartMs = 88_393L;
+            const long b3EndMs = 97_354L;
+
+            var playerPos = new Vector2(100.0f, 105.0f);
+            var b1Started = false;
+            var b2Started = false;
+            var b3Started = false;
+            var b1Ended = false;
+            var b2Ended = false;
+            var b3Ended = false;
+
+            const long stepMs = 50L;
+            const float walkSpeed = 6.0f;
+            var eventsBuf = new List<CombatEvent>(4);
+            var entitiesBuf = new List<EntitySnapshot>(4);
+
+            for (long nowMs = 83_350L; nowMs <= 97_450L; nowMs += stepMs)
+            {
+                eventsBuf.Clear();
+                entitiesBuf.Clear();
+                entitiesBuf.Add(MakeNpc(BossEntityId, BossDataId, new Vector3(100f, 0f, 100f)));
+
+                if (!b1Started && nowMs >= b1StartMs)
+                {
+                    b1Started = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.CastStarted, b1, AidExplosion, nowMs, 3, frameIdx, TargetObjectId: b1) { EffectPositionYalms = pos1 });
+                }
+                if (!b2Started && nowMs >= b2StartMs)
+                {
+                    b2Started = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.CastStarted, b2, AidExplosion, nowMs, 3, frameIdx + 1UL, TargetObjectId: b2) { EffectPositionYalms = pos2 });
+                }
+                if (!b3Started && nowMs >= b3StartMs)
+                {
+                    b3Started = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.CastStarted, b3, AidExplosion, nowMs, 3, frameIdx + 2UL, TargetObjectId: b3) { EffectPositionYalms = pos3 });
+                }
+                if (!b1Ended && nowMs >= b1EndMs)
+                {
+                    b1Ended = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.ActionEffect, b1, AidExplosion, nowMs, 3, frameIdx + 3UL, TargetObjectId: b1) { EffectPositionYalms = pos1 });
+                    Assert.True(
+                        Vector2.Distance(playerPos, new Vector2(pos1.X, pos1.Z)) >= 25.0f,
+                        $"Hit by Bomb #1 at {nowMs}ms: player={playerPos}, dist={Vector2.Distance(playerPos, new Vector2(pos1.X, pos1.Z)):F2}.");
+                }
+                if (!b2Ended && nowMs >= b2EndMs)
+                {
+                    b2Ended = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.ActionEffect, b2, AidExplosion, nowMs, 3, frameIdx + 4UL, TargetObjectId: b2) { EffectPositionYalms = pos2 });
+                    Assert.True(
+                        Vector2.Distance(playerPos, new Vector2(pos2.X, pos2.Z)) >= 25.0f,
+                        $"Hit by Bomb #2 at {nowMs}ms: player={playerPos}, dist={Vector2.Distance(playerPos, new Vector2(pos2.X, pos2.Z)):F2}.");
+                }
+                if (!b3Ended && nowMs >= b3EndMs)
+                {
+                    b3Ended = true;
+                    eventsBuf.Add(new CombatEvent(CombatEventKind.ActionEffect, b3, AidExplosion, nowMs, 3, frameIdx + 5UL, TargetObjectId: b3) { EffectPositionYalms = pos3 });
+                    Assert.True(
+                        Vector2.Distance(playerPos, new Vector2(pos3.X, pos3.Z)) >= 25.0f,
+                        $"Hit by Bomb #3 at {nowMs}ms: player={playerPos}, dist={Vector2.Distance(playerPos, new Vector2(pos3.X, pos3.Z)):F2}.");
+                }
+
+                if (b1Started && !b1Ended)
+                    entitiesBuf.Add(MakeNpc(b1, BossDataId, pos1, isTargetable: false, isCasting: true, castActionId: AidExplosion, castRemainingMs: Math.Max(0L, b1EndMs - nowMs), castTotalMs: b1EndMs - b1StartMs, castLocation: pos1));
+                if (b2Started && !b2Ended)
+                    entitiesBuf.Add(MakeNpc(b2, BossDataId, pos2, isTargetable: false, isCasting: true, castActionId: AidExplosion, castRemainingMs: Math.Max(0L, b2EndMs - nowMs), castTotalMs: b2EndMs - b2StartMs, castLocation: pos2));
+                if (b3Started && !b3Ended)
+                    entitiesBuf.Add(MakeNpc(b3, BossDataId, pos3, isTargetable: false, isCasting: true, castActionId: AidExplosion, castRemainingMs: Math.Max(0L, b3EndMs - nowMs), castTotalMs: b3EndMs - b3StartMs, castLocation: pos3));
+
+                var party = new PartyMemberSnapshot[] { MakeMember(0, DpsId, JobId.Sage, JobRole.Healer, new Vector3(playerPos.X, 0f, playerPos.Y)) };
+                var nowSec = Step(module, tracker, sink, nowMs, ref frameIdx, DpsId, JobId.Sage, JobRole.Healer, playerPos, entitiesBuf.ToArray(), party, eventsBuf.ToArray());
+
+                var domain = WalkableDomain.FromArena(module.CurrentBounds.ToArenaBounds());
+                var pState = SolverPlayerState.Standing(playerPos, walkSpeed);
+                var res = solver.Solve(ws, in domain, sink.Hazards, HardConstraintBuffer.Empty, in combat, in pState, nowSec, in cfg);
+                if (res.NeedsMove)
+                {
+                    var delta = res.NextWaypoint - playerPos;
+                    var len = delta.Length();
+                    var stepDist = walkSpeed * (stepMs / 1000f);
+                    playerPos = len <= stepDist ? res.NextWaypoint : playerPos + (delta * (stepDist / len));
+                }
+            }
+
+            Assert.True(b1Ended && b2Ended && b3Ended);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
     public void StackBaitAndSpreadTimingsStayActiveThroughVerifiedLeadWindows()
     {
         using var loaded = LoadScript(out var tempDir);
