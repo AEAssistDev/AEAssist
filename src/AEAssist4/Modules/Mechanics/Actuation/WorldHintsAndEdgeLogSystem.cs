@@ -298,6 +298,22 @@ internal static partial class WorldHintsAndEdgeLogSystem
         {
             expectedDwellCurrentMs = 0;
         }
+        // 求解器已停稳（L0Stay，无移动需求与任何机制威胁），且玩家仍处于物理场地/死墙原始几何内部
+        // （仅落在 PlayerEdgeInsetYalms 0.5y 贴墙内缩容差带内）时，解除 0ms 读条封锁避免边缘永久发呆。
+        if (expectedDwellCurrentMs < 0
+            && hasNoMechanicThreat
+            && !result.NeedsMove && !result.PlanNeedsMove
+            && result.Tier == SolveTier.L0Stay
+            && (!domain.Arena.IsUnbounded || !domain.LearnedDeathwall.IsUnbounded)
+            && domain.Arena.ContainsRawPoint(playerXZ)
+            && domain.LearnedDeathwall.ContainsRawPoint(playerXZ)
+            && (domain.CorridorPatch is null || domain.CorridorPatch.ContainsWalkable(playerXZ, nowSec))
+            && (domain.FloorGrid is not { HasData: true } floorForInset
+                || !floorForInset.TryWorldToCell(playerXZ, out var insetCellX, out var insetCellZ)
+                || floorForInset.GetCellState(insetCellX, insetCellZ) == DynamicFloorCellState.Walkable))
+        {
+            expectedDwellCurrentMs = 0;
+        }
         // A missing floor sample can invalidate dwell even when no encounter mechanic requires movement.
         var uncertainFloorOnly = expectedDwellCurrentMs < 0
             && domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded

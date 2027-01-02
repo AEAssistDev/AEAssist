@@ -44,6 +44,9 @@ public sealed class T09WhorleaterhMechanicsTests
     private const uint AidDreadTideA = 1877u;
     private const uint AidDreadTideB = 1878u;
     private const uint AidDreadTideC = 1879u;
+    private const uint AidDarkness = 1875u;
+    private const uint AidBodySlamSlideResolve = 1938u;
+    private const uint TimelineTidalWaveWarning = 2727u;
 
     private const ulong SelfPlayerId = 0x10000001UL;
     private const ulong TankAllyId = 0x10000002UL;
@@ -234,10 +237,9 @@ public sealed class T09WhorleaterhMechanicsTests
             var ownedActions = sink.EngineOwnedActionIds.ToArray();
             uint[] expectedActions =
             [
-                AidDrawIn, AidAquaBreath, AidTailWhip, AidScaleDarts, AidWaterspoutShell,
-                AidWaterspoutHit, AidBodySlam, AidSpinningDiveA, AidBindShot, AidBilgePuncture,
-                AidAquaOrb, AidDreadstorm, AidDreadWash, AidTidalRoarShell, AidTidalRoarHit,
-                AidSpinningDiveB, AidDrainAether, AidSplash, AidTidalWave, AidGrandFall,
+                AidDrawIn, AidScaleDarts, AidWaterspoutShell, AidBodySlam, AidBodySlamSlideResolve,
+                AidSpinningDiveA, AidAquaOrb, AidDreadstorm, AidDreadWash, AidTidalRoarShell,
+                AidSpinningDiveB, AidDrainAether, AidGrandFall, AidDarkness,
                 AidDreadTideShell, AidDreadTideA, AidDreadTideB, AidDreadTideC
             ];
             for (var i = 0; i < expectedActions.Length; i++)
@@ -246,8 +248,12 @@ public sealed class T09WhorleaterhMechanicsTests
             Assert.Empty(sink.EngineOwnedHeadmarkerIds.ToArray());
             Assert.Empty(sink.EngineOwnedTetherIds.ToArray());
 
-            // Auto-attack and unrelated neighboring Lumina rows remain unowned.
-            uint[] unowned = [AidAutoAttack, 1850u, 1851u, 1852u, 1874u, 1875u];
+            // Auto-attack, uncasted instant hits, raidwides (reported as Raidwide hints), and unrelated rows remain unowned.
+            uint[] unowned =
+            [
+                AidAutoAttack, AidAquaBreath, AidTailWhip, AidWaterspoutHit, AidBindShot,
+                AidBilgePuncture, AidTidalRoarHit, AidSplash, AidTidalWave, 1850u, 1851u, 1852u, 1874u
+            ];
             for (var i = 0; i < unowned.Length; i++)
                 Assert.DoesNotContain(unowned[i], ownedActions);
 
@@ -376,6 +382,107 @@ public sealed class T09WhorleaterhMechanicsTests
             Step(module, tracker, sink, 15_000L, ref frameIdx, selfPos, MakeActors(), party, []);
             Assert.Empty(sink.KnownRaidwideActionIds.ToArray());
             Assert.Equal(0, sink.Hazards.Length);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void BodySlamTilt_EmitsDirectionalKnockbackAndCapsOnResolve()
+    {
+        using var loaded = LoadT09wScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var frameIdx = 1UL;
+            var selfPos = new Vector2(0f, 0f);
+            var tankPos = new Vector2(0f, -10f);
+            var party = MakeParty(selfPos, tankPos);
+
+            // North emergence (-14.59, -13) => push toward -Z (PI).
+            var northActors = MakeActors();
+            northActors[0] = northActors[0] with { PositionYalms = new Vector3(-14.59f, 0f, -13f) };
+            Step(module, tracker, sink, 16_570L, ref frameIdx, selfPos, northActors, party,
+                [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidBodySlam, 16_570L, 1, 1UL)]);
+
+            Assert.Equal(1, sink.Knockbacks.Length);
+            var kbNorth = sink.Knockbacks[0];
+            Assert.Equal(KinematicsKind.Knockback, kbNorth.Kind);
+            Assert.Equal(AidBodySlam, kbNorth.ActionId);
+            Assert.Equal(MathF.PI, kbNorth.DirectionRad, 3);
+            Assert.Equal(18f, kbNorth.DistanceYalms);
+            Assert.False(kbNorth.IsRadial);
+            Assert.True(kbNorth.StopAtWall);
+            Assert.True(kbNorth.ImmuneCanNegate);
+
+            // Slide resolve (1938) shortens expiry window.
+            Step(module, tracker, sink, 18_750L, ref frameIdx, selfPos, northActors, party,
+                [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidBodySlamSlideResolve, 18_750L, 2, 2UL)]);
+            Assert.Equal(1, sink.Knockbacks.Length);
+            Step(module, tracker, sink, 19_000L, ref frameIdx, selfPos, northActors, party, []);
+            Assert.Equal(0, sink.Knockbacks.Length);
+
+            // South emergence (14.598, +13) => push toward +Z (0).
+            var southActors = MakeActors();
+            southActors[0] = southActors[0] with { PositionYalms = new Vector3(14.598f, 0f, 13f) };
+            Step(module, tracker, sink, 40_000L, ref frameIdx, selfPos, southActors, party,
+                [new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidBodySlam, 40_000L, 3, 3UL)]);
+
+            Assert.Equal(1, sink.Knockbacks.Length);
+            Assert.Equal(0f, sink.Knockbacks[0].DirectionRad, 3);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void DarknessCone_AndTidalWaveTimelineHint_EmitExpectedSignals()
+    {
+        using var loaded = LoadT09wScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var frameIdx = 1UL;
+            var selfPos = new Vector2(0f, 0f);
+            var tankPos = new Vector2(0f, -10f);
+            var party = MakeParty(selfPos, tankPos);
+
+            // Darkness (1875): 6y cone, 1.0s duration.
+            var tDark = Step(module, tracker, sink, 10_000L, ref frameIdx, selfPos,
+                MakeActors(bossCasting: true, bossCastActionId: AidDarkness, bossCastRemainingMs: 1_000),
+                party,
+                [new CombatEvent(CombatEventKind.CastStarted, BossEntityId, AidDarkness, 10_000L, 1, 1UL)]);
+            Assert.Equal(1, sink.Hazards.Length);
+            Assert.Equal(HazardKind.Cone, sink.Hazards[0].Kind);
+            Assert.Equal(6f, sink.Hazards[0].Param1);
+            Assert.Equal(AidDarkness, sink.Hazards[0].ActionId);
+            Assert.Equal(1.0f, sink.Hazards[0].EndSec - tDark, 1);
+
+            Step(module, tracker, sink, 11_000L, ref frameIdx, selfPos, MakeActors(), party,
+                [new CombatEvent(CombatEventKind.CastFinished, BossEntityId, AidDarkness, 11_000L, 2, 2UL)]);
+
+            // PAT 2727 triggers Tidal Wave (1872) raidwide hint ~7.25s ahead.
+            Step(module, tracker, sink, 85_000L, ref frameIdx, selfPos, MakeActors(), party,
+                [new CombatEvent(CombatEventKind.PlayActionTimeline, BossEntityId, TimelineTidalWaveWarning, 85_000L, 3, 3UL)]);
+            Assert.Contains(AidTidalWave, sink.KnownRaidwideActionIds.ToArray());
+            Assert.True(sink.NextRaidwideInSec > 6.5f && sink.NextRaidwideInSec <= 7.5f);
+
+            // Tidal Roar shell (1867) emits 1868 raidwide hint; Splash (1871) emits 1871 raidwide hint.
+            Step(module, tracker, sink, 95_000L, ref frameIdx, selfPos, MakeActors(), party,
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidTidalRoarShell, 95_000L, 4, 4UL),
+                    new CombatEvent(CombatEventKind.ActionEffect, BossEntityId, AidSplash, 95_000L, 5, 5UL)
+                ]);
+            Assert.Contains(AidTidalRoarHit, sink.KnownRaidwideActionIds.ToArray());
+            Assert.Contains(AidSplash, sink.KnownRaidwideActionIds.ToArray());
         }
         finally
         {

@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Mechanics;
 
 namespace AEAssist4.TargetSelector;
@@ -100,6 +101,17 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
                 return true;
         }
 
+        if (_spec.RoleStatusExclusions.Count > 0
+            && candidate.ObjectId != frame.Player.ObjectId
+            && candidate is { Category: CombatEntityCategory.Hostile, IsHostile: true }
+            && frame.CurrentTarget.ObjectId is > 0UL and var currentId
+            && currentId != candidate.ObjectId
+            && IsExcludedByRoleStatus(in frame, currentId)
+            && !IsExcludedByRoleStatus(in frame, candidate.ObjectId))
+        {
+            return true;
+        }
+
         return false;
     }
 
@@ -156,6 +168,23 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
                     return false;
 
             return true;
+        }
+
+        if (_spec.RoleStatusExclusions.Count > 0 && IsExcludedByRoleStatus(in frame, current.ObjectId))
+        {
+            var entities = frame.Entities.Span;
+            for (var i = 0; i < entities.Length; i++)
+            {
+                ref readonly var entity = ref entities[i];
+                if (entity.ObjectId == 0UL || entity.ObjectId == frame.Player.ObjectId || entity.ObjectId == current.ObjectId)
+                    continue;
+                if (entity.Category != CombatEntityCategory.Hostile || entity.IsHostile != true)
+                    continue;
+                if (entity.IsDead != false || entity.CurrentHp == 0 || entity.IsTargetable != true || entity.IsInvincible)
+                    continue;
+                if (GetPriority(in frame, in entity).HasValue)
+                    return true;
+            }
         }
         return false;
     }
@@ -286,6 +315,9 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
     {
         if (!Applies(in frame))
             return 0;
+
+        if (_spec.RoleStatusExclusions.Count > 0 && IsExcludedByRoleStatus(in frame, candidate.ObjectId))
+            return null;
 
         for (var r = 0; r < _spec.StatusPairs.Count; r++)
         {
@@ -453,6 +485,39 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
         _spec.Scopes.Length == 0 && _scriptTerritoryId != 0
             ? _scriptTerritoryId == frame.Header.TerritoryId
             : _spec.MatchesScope(frame.Header.TerritoryId, frame.Encounter.ContentId);
+
+    private bool IsExcludedByRoleStatus(in CombatFrame frame, ulong targetObjectId)
+    {
+        if (targetObjectId == 0UL)
+            return false;
+
+        var roleMask = ToRoleMask(JobRoleFacts.RoleOf(frame.Player.JobId));
+        if (roleMask == TargetRuleJobRoleMask.None)
+            return false;
+
+        var rules = _spec.RoleStatusExclusions;
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if ((roleMask & rule.ExcludedRoles) != 0
+                && rule.TargetStatusId != 0u
+                && FrameQuery.HasStatus(in frame, targetObjectId, rule.TargetStatusId))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static TargetRuleJobRoleMask ToRoleMask(JobRole role) => role switch
+    {
+        JobRole.Tank => TargetRuleJobRoleMask.Tank,
+        JobRole.Healer => TargetRuleJobRoleMask.Healer,
+        JobRole.MeleeDps => TargetRuleJobRoleMask.MeleeDps,
+        JobRole.RangedDps => TargetRuleJobRoleMask.RangedDps,
+        JobRole.MagicDps => TargetRuleJobRoleMask.MagicDps,
+        _ => TargetRuleJobRoleMask.None,
+    };
 
     private static bool TryFindPlayerStatusOffset(in CombatFrame frame, uint startId, uint rangeLen, out uint offset)
     {

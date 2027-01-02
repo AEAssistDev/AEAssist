@@ -23,6 +23,7 @@ internal sealed class BuiltInDutyTargetRuleCatalog
         CreatePilgrimsTraverse(),
         CreateMandragoraCrew(),
         CreateTitanHard(),
+        CreateWhorleater(),
         CreateEnuoExtreme(),
     ];
 
@@ -196,6 +197,37 @@ internal sealed class BuiltInDutyTargetRuleCatalog
                 DataId = 1505u, // 花岗石牢
                 Priority = 1,
                 IsMechanicTarget = true,
+            },
+        ],
+    });
+
+    /// <summary>利维亚桑歼灭战 / 歼殛战（按职业职能排除反射魔法的水神披风 477 与反射远程物理的水神面纱 478）。</summary>
+    public static IDutyTargetRule CreateWhorleater() => new DeclarativeDutyTargetRule(new DutyTargetRuleSpec
+    {
+        Scopes =
+        [
+            new DutyTargetScope(281u, 72u), // 利维亚桑歼灭战
+            new DutyTargetScope(359u, 73u), // 利维亚桑歼殛战
+        ],
+        Metadata = new DutyTargetRuleMetadata(
+            "whorleater",
+            "target_selector.duty_rules.whorleater.name", // 利维亚桑歼灭战 / 歼殛战
+            "target_selector.duty_category.trial", // 讨伐歼灭战
+            "target_selector.duty_rules.whorleater.scope", // 头部与尾巴 · 反射护盾
+            "target_selector.duty_rules.whorleater.desc", // 按当前职业避开反射伤害部位
+            "target_selector.duty_rules.whorleater.detail_desc", // 坦克与近战不受限制，被排除部位同步移出 AoE 选敌
+            DisplayOrder: 55),
+        RoleStatusExclusions =
+        [
+            new RoleStatusExclusionRule
+            {
+                TargetStatusId = 477u, // 水神的披风：反射魔法攻击
+                ExcludedRoles = TargetRuleJobRoleMask.Healer | TargetRuleJobRoleMask.MagicDps,
+            },
+            new RoleStatusExclusionRule
+            {
+                TargetStatusId = 478u, // 水神的面纱：反射远程物理攻击
+                ExcludedRoles = TargetRuleJobRoleMask.RangedDps,
             },
         ],
     });

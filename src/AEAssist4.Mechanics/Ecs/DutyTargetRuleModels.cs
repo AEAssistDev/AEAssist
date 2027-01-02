@@ -107,6 +107,35 @@ public sealed class StatusToDataIdCellRule
     public bool BypassStatusDamageGateForMatched { get; init; } = true;
 }
 
+/// <summary>副本选敌规则使用的玩家战斗职能位掩码（与宿主 JobRoleFacts 对齐，保持纯库零额外引用）。</summary>
+[Flags]
+public enum TargetRuleJobRoleMask : byte
+{
+    /// <summary>无职能。</summary>
+    None = 0,
+    /// <summary>防护职业（坦克）。</summary>
+    Tank = 1 << 0,
+    /// <summary>治疗职业。</summary>
+    Healer = 1 << 1,
+    /// <summary>近战物理输出职业。</summary>
+    MeleeDps = 1 << 2,
+    /// <summary>远程物理输出职业。</summary>
+    RangedDps = 1 << 3,
+    /// <summary>远程魔法输出职业。</summary>
+    MagicDps = 1 << 4,
+}
+
+/// <summary>
+/// 按玩家职能与目标状态排除目标的通用规则（如利维亚桑「水神的披风」反射魔法、「水神的面纱」反射远程物理）。
+/// </summary>
+public sealed class RoleStatusExclusionRule
+{
+    /// <summary>目标持有的排除状态 ID。</summary>
+    public uint TargetStatusId { get; init; }
+    /// <summary>受该状态排除的玩家职能掩码。</summary>
+    public TargetRuleJobRoleMask ExcludedRoles { get; init; }
+}
+
 /// <summary>
 /// 统一副本选敌规则规约（由 ECS 蓝图与宿主 TargetSelector 共同消费，单一真源）。
 /// </summary>
@@ -124,6 +153,8 @@ public sealed class DutyTargetRuleSpec
     public List<BattleNpcNameOrderRule> NameOrderRules { get; init; } = [];
     /// <summary>状态→DataId 牢狱刑具规则集合。</summary>
     public List<StatusToDataIdCellRule> StatusToDataIdCellRules { get; init; } = [];
+    /// <summary>按玩家职能排除带指定状态目标的规则集合。</summary>
+    public List<RoleStatusExclusionRule> RoleStatusExclusions { get; init; } = [];
 
     /// <summary>判断给定区域与内容 ID 是否命中本规则范围。</summary>
     public bool MatchesScope(uint territoryId, uint? contentId)

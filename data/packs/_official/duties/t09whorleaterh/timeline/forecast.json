@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "t09whorleaterh",
   "encounterId": "ecs-t09whorleaterh",
-  "encounterHash": "844c7a9cc029fb02",
-  "liveCasts": {"contentHash":"844c7a9cc029fb02efa02620b488fd2bb9cfbf973036784b28717a7bf8f0d9ed","cast":[],"area":[1864,1865,1873],"damage":[1866],"knockback":[]},
+  "encounterHash": "6a4c9f3a42ea1353",
+  "liveCasts": {"contentHash":"6a4c9f3a42ea1353a543e0f87830d4ff84b0a67a747d0c3623c2b588219a8fc8","cast":[1938],"area":[1861,1864,1865,1869,1873,1875],"damage":[1866],"knockback":[1860]},
   "coverage": [],
   "windows": []
 }

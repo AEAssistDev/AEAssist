@@ -58,6 +58,11 @@ public sealed class TargetSelectorUiTests
         var enuo = BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme();
         Assert.True(TargetSelectorModule.IsRuleActiveForTerritory(enuo, 1362));
         Assert.False(TargetSelectorModule.IsRuleActiveForTerritory(enuo, 1361));
+
+        var whorleater = BuiltInDutyTargetRuleCatalog.CreateWhorleater();
+        Assert.True(TargetSelectorModule.IsRuleActiveForTerritory(whorleater, 281));
+        Assert.True(TargetSelectorModule.IsRuleActiveForTerritory(whorleater, 359));
+        Assert.False(TargetSelectorModule.IsRuleActiveForTerritory(whorleater, 293));
     }
 
     [Fact]
