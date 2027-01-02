@@ -207,6 +207,8 @@ public sealed partial class Ba1artEncounterScript
 
             private struct RayEntry
             {
+                public ulong CasterId;
+                public uint ActionId;
                 public Vector2 OriginXZ;
                 public uint RequiredBossStatusId;
                 public float StartSec;
@@ -257,6 +259,8 @@ public sealed partial class Ba1artEncounterScript
 
                 _rays[_count++] = new RayEntry
                 {
+                    CasterId = caster.EntityId,
+                    ActionId = cast.ActionId,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     RequiredBossStatusId = sid,
                     StartSec = nowSec,
@@ -269,10 +273,13 @@ public sealed partial class Ba1artEncounterScript
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId is AidUmbralRays1 or AidUmbralRays2 or AidAstralRays1 or AidAstralRays2)
+                if (cast.ActionId is not (AidUmbralRays1 or AidUmbralRays2 or AidAstralRays1 or AidAstralRays2) || caster.EntityId == 0UL)
+                    return;
+
+                for (var i = _count - 1; i >= 0; i--)
                 {
-                    Array.Clear(_rays, 0, _count);
-                    _count = 0;
+                    if (_rays[i].CasterId == caster.EntityId)
+                        RemoveAt(i);
                 }
             }
 
@@ -302,7 +309,7 @@ public sealed partial class Ba1artEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var r = ref _rays[i];
-                    sink.SubmitHazard(HazardSpec.Circle(r.OriginXZ, r.Radius, r.StartSec, r.EndSec, id: r.HazardId));
+                    sink.SubmitHazard(HazardSpec.Circle(r.OriginXZ, r.Radius, r.StartSec, r.EndSec, ownerEntityId: r.CasterId, id: r.HazardId, actionId: r.ActionId));
                 }
             }
 
@@ -338,6 +345,7 @@ public sealed partial class Ba1artEncounterScript
             {
                 public ulong EntityId;
                 public uint DataId;
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float ExpireAtSec;
                 public uint LastSeenGen;
@@ -349,6 +357,7 @@ public sealed partial class Ba1artEncounterScript
             private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
             private int _towerCount;
             private uint _sentinelGen;
+            private uint _nextTowerSeq;
 
             public override void Reset()
             {
@@ -357,6 +366,7 @@ public sealed partial class Ba1artEncounterScript
                 Array.Clear(_towers, 0, _towerCount);
                 _towerCount = 0;
                 _sentinelGen = 0u;
+                _nextTowerSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -553,7 +563,7 @@ public sealed partial class Ba1artEncounterScript
                         var avoidWeight = selfTetherId != 0u ? 3f : 1.5f;
                         sink.SubmitHazard(HazardSpec.Circle(
                             t.PosXZ, TowerRadius, world.NowSec, t.ExpireAtSec,
-                            id: 0xA200u ^ t.DataId ^ (uint)i, dangerWeight: avoidWeight));
+                            id: HazardSpec.InstanceId(t.DataId, t.Seq), dangerWeight: avoidWeight));
                     }
                 }
 
@@ -604,6 +614,7 @@ public sealed partial class Ba1artEncounterScript
                 {
                     EntityId = entityId,
                     DataId = dataId,
+                    Seq = ++_nextTowerSeq,
                     PosXZ = posXZ,
                     ExpireAtSec = expireAtSec,
                     LastSeenGen = gen,

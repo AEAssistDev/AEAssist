@@ -43,14 +43,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/ucob/scripts",
-      "sha256": "93442a41ed064491665bbed8cbedd19cba163e9814a92beb8ebdaabe5d4a889a",
+      "sha256": "3170c033ff5808b0b74650601d3e3973406b49a56f05e5b7a9d5783ee78b8b23",
       "sourceId": "_official",
       "territoryId": 733,
       "scriptDirectory": "duties/ucob/scripts",
       "files": [
         {
           "path": "duties/ucob/scripts/UcobEncounterScript.cs",
-          "sha256": "046877ec79590684d6eb466ab15a7020669a28149aa93cf468d7739fc410533d"
+          "sha256": "8738e86feff38adf64f7f28899b4ffd69643cb1535aea96a95c9b7e9603d792d"
         }
       ]
     },

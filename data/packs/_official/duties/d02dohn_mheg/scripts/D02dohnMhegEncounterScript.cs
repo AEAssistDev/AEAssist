@@ -62,14 +62,20 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
 
             private struct GeyserAoe
             {
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float EndSec;
             }
 
             private readonly GeyserAoe[] _aoes = new GeyserAoe[MaxGeysers];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(8800u);
 
@@ -94,7 +100,7 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
                 {
                     var d = offsets[i];
                     var rotated = new Vector2((d.X * cos) + (d.Y * sin), (-d.X * sin) + (d.Y * cos));
-                    _aoes[_count++] = new GeyserAoe { PosXZ = actor.PosXZ + rotated, EndSec = end };
+                    _aoes[_count++] = new GeyserAoe { Seq = ++_nextSeq, PosXZ = actor.PosXZ + rotated, EndSec = end };
                 }
             }
 
@@ -126,7 +132,7 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
                     if (_aoes[i].EndSec >= deadline)
                         continue;
                     var start = MathF.Max(world.NowSec, _aoes[i].EndSec - 0.35f);
-                    var spec = HazardSpec.Circle(_aoes[i].PosXZ, 6f, start, _aoes[i].EndSec, id: 8800u + (uint)i, actionId: 8800u);
+                    var spec = HazardSpec.Circle(_aoes[i].PosXZ, 6f, start, _aoes[i].EndSec, id: HazardSpec.InstanceId(8800u, _aoes[i].Seq), actionId: 8800u);
                     sink.SubmitHazard(in spec);
                 }
             }

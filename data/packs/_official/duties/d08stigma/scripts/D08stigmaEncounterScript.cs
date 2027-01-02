@@ -847,7 +847,7 @@ public sealed class D08stigmaEncounterScript : MultiBossEncounterScript
                     endSec,
                     certainty: HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: ally.EntityId,
-                    id: AidSniperShot ^ (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidSniperShot, ally.EntityId),
                     dangerWeight: 3.0f,
                     actionId: AidSniperShot);
                 sink.SubmitHazard(in spec);

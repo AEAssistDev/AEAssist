@@ -196,6 +196,7 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
         private const float BrokenHorizonSec = 3600f;
         private const uint BrokenHazardIdBase = 0x7100_0000u;
         private const uint WarnHazardIdBase = 0x7100_1000u;
+        private static readonly uint[] BrokenHazardIds = [BrokenHazardIdBase, BrokenHazardIdBase + 1u, BrokenHazardIdBase + 2u];
 
         private readonly CleaveComponent _p1MetalCutter;
         private readonly float[] _warnUntilSec = new float[PlatformCount];
@@ -283,7 +284,7 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
                         world.NowSec,
                         world.NowSec + BrokenHorizonSec,
                         dangerWeight: 5.0f,
-                        id: BrokenHazardIdBase + (uint)i,
+                        id: BrokenHazardIds[i],
                         actionId: AidPurge) with { BlocksKnockbackTransit = true });
                 }
                 else if (_warnUntilSec[i] > world.NowSec)
@@ -297,7 +298,7 @@ public sealed class T07zurvanEncounterScript : EcsEncounterModule
                         startSec,
                         _warnUntilSec[i],
                         dangerWeight: 1.5f,
-                        id: WarnHazardIdBase + (uint)i,
+                        id: HazardSpec.InstanceId(WarnHazardIdBase, (ulong)i),
                         actionId: AidPurge));
                 }
             }

@@ -143,6 +143,9 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private static readonly ArenaBoundsSpec TopBounds = ArenaBoundsSpec.Rect(new Vector2(80f, -222f), 29.5f, 14.5f);
 
         private bool _sawBoss;
+        private sbyte _lastLayer = -1;
+
+        protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
         public CLL1Brionac4thLegionHelldiverModule()
             : base(BottomBounds)
@@ -155,6 +158,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         public override void ResetRun()
         {
             _sawBoss = false;
+            _lastLayer = -1;
             base.ResetRun();
         }
 
@@ -167,7 +171,12 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void Update(in EncounterWorldView world)
         {
-            SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, IsTopLayer(world.Player.PositionYalms.Y) ? TopBounds : BottomBounds);
+            var layer = (sbyte)(IsTopLayer(world.Player.PositionYalms.Y) ? 1 : 0);
+            if (layer != _lastLayer)
+            {
+                _lastLayer = layer;
+                SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, layer == 1 ? TopBounds : BottomBounds);
+            }
             if (!_sawBoss)
             {
                 for (var i = 0; i < world.Actors.Length; i++)
@@ -599,6 +608,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct OrbEntry
         {
+            public ulong EntityId;
             public uint Sequence;
             public Vector2 PosXZ;
             public bool IsDonut;
@@ -641,11 +651,11 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             if (_energyGenCount > 2)
             {
                 if (_pendingCount < MaxOrbs)
-                    _pending[_pendingCount++] = new OrbEntry { PosXZ = actor.PosXZ, IsDonut = isDonut };
+                    _pending[_pendingCount++] = new OrbEntry { EntityId = actor.EntityId, PosXZ = actor.PosXZ, IsDonut = isDonut };
             }
             else if (_activeCount < MaxOrbs)
             {
-                _active[_activeCount++] = new OrbEntry { Sequence = ++_sequence, PosXZ = actor.PosXZ, IsDonut = isDonut, ActivationSec = nowSec + 11f };
+                _active[_activeCount++] = new OrbEntry { EntityId = actor.EntityId, Sequence = ++_sequence, PosXZ = actor.PosXZ, IsDonut = isDonut, ActivationSec = nowSec + 11f };
             }
         }
 
@@ -668,10 +678,61 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == LightburstAid || cast.ActionId == ShadowBurstAid)
+                RemoveActiveOrb(caster.EntityId, cast.ActionId == LightburstAid, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == LightburstAid || cast.ActionId == ShadowBurstAid)
+                RemoveActiveOrb(caster.EntityId, cast.ActionId == LightburstAid, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _activeCount - 1; i >= 0; i--)
             {
-                _activeCount = 0;
-                _pendingCount = 0;
+                if (world.NowSec > _active[i].ActivationSec + 1.5f)
+                    RemoveActiveAt(i);
             }
+        }
+
+        private void RemoveActiveOrb(ulong casterId, bool isDonut, Vector2 posXZ)
+        {
+            if (casterId != 0UL)
+            {
+                for (var i = _activeCount - 1; i >= 0; i--)
+                {
+                    if (_active[i].EntityId == casterId)
+                    {
+                        RemoveActiveAt(i);
+                        return;
+                    }
+                }
+            }
+
+            var bestIdx = -1;
+            var bestDistSq = float.MaxValue;
+            for (var i = 0; i < _activeCount; i++)
+            {
+                if (_active[i].IsDonut != isDonut)
+                    continue;
+                var dSq = Vector2.DistanceSquared(_active[i].PosXZ, posXZ);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0)
+                RemoveActiveAt(bestIdx);
+        }
+
+        private void RemoveActiveAt(int index)
+        {
+            var remaining = _activeCount - index - 1;
+            if (remaining > 0)
+                Array.Copy(_active, index + 1, _active, index, remaining);
+            _active[--_activeCount] = default;
         }
 
         private void FlushPending(float activationSec, bool swap)
@@ -681,6 +742,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 var p = _pending[i];
                 _active[_activeCount++] = new OrbEntry
                 {
+                    EntityId = p.EntityId,
                     Sequence = ++_sequence,
                     PosXZ = p.PosXZ,
                     IsDonut = swap ? !p.IsDonut : p.IsDonut,
@@ -1497,6 +1559,10 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private static readonly ArenaBoundsSpec TopShrunk = ArenaBoundsSpec.Circle(TopCenter, 20f);
 
         private Cll4ArenaChangesComponent? _arenaChanges;
+        private bool _observedInCombat;
+        private sbyte _lastBoundsState = -1;
+
+        protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
         public CLL4DawonModule()
             : base(BottomInitial)
@@ -1506,14 +1572,37 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public static bool IsTopLayer(float y) => y >= LayerSplitY;
 
+        public override void ResetRun()
+        {
+            _observedInCombat = false;
+            _lastBoundsState = -1;
+            base.ResetRun();
+        }
+
         public override void Update(in EncounterWorldView world)
         {
+            if (world.Player.InCombat)
+            {
+                _observedInCombat = true;
+            }
+            else if (_observedInCombat || world.Player.IsDead)
+            {
+                _observedInCombat = false;
+                _arenaChanges?.Reset();
+            }
+
             var isTop = IsTopLayer(world.Player.PositionYalms.Y);
             if (_arenaChanges is not null)
             {
-                SetArenaModifier(12, 22, ArenaModifierOp.ReplaceOuter, isTop
-                    ? (_arenaChanges.LyonShrunk ? TopShrunk : TopInitial)
-                    : (_arenaChanges.DawonShrunk ? BottomShrunk : BottomInitial));
+                var shrunk = isTop ? _arenaChanges.LyonShrunk : _arenaChanges.DawonShrunk;
+                var state = (sbyte)((isTop ? 2 : 0) | (shrunk ? 1 : 0));
+                if (state != _lastBoundsState)
+                {
+                    _lastBoundsState = state;
+                    SetArenaModifier(12, 22, ArenaModifierOp.ReplaceOuter, isTop
+                        ? (shrunk ? TopShrunk : TopInitial)
+                        : (shrunk ? BottomShrunk : BottomInitial));
+                }
             }
             base.Update(in world);
         }

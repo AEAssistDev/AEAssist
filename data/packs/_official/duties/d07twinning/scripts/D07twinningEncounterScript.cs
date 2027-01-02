@@ -287,7 +287,7 @@ public sealed class D07twinningEncounterScript : MultiBossEncounterScript
                                 b.EndSec,
                                 certainty: HazardCertainty.DeterministicStatic,
                                 ownerEntityId: cage.EntityId,
-                                id: b.Id + 100u + (uint)k,
+                                id: HazardSpec.InstanceId(b.Id, cage.EntityId),
                                 dangerWeight: 3.0f,
                                 actionId: actionId));
                         }
@@ -408,7 +408,7 @@ public sealed class D07twinningEncounterScript : MultiBossEncounterScript
                                 s.EndSec,
                                 certainty: HazardCertainty.DeterministicStatic,
                                 ownerEntityId: cage.EntityId,
-                                id: s.Id + 100u + (uint)k,
+                                id: HazardSpec.InstanceId(s.Id, cage.EntityId),
                                 dangerWeight: 3.0f,
                                 actionId: AidPounceErrant1));
                         }

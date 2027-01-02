@@ -316,7 +316,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
                     {
                         if (!_breaking[i] || _broken[i])
                             continue;
-                        var plat = HazardSpec.Rect(AlcovePositions[i], 0f, 2f, 2f, world.NowSec, world.NowSec + 6f, backLengthYalms: 2f, id: 0x63000000u ^ (uint)i, dangerWeight: 5f);
+                        var plat = HazardSpec.Rect(AlcovePositions[i], 0f, 2f, 2f, world.NowSec, world.NowSec + 6f, backLengthYalms: 2f, id: HazardSpec.InstanceId(0x63000000u, (ulong)i), dangerWeight: 5f);
                         sink.SubmitHazard(in plat);
                     }
                 }
@@ -405,6 +405,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
 
             private struct FaceBeam
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -414,6 +415,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
 
             private readonly FaceBeam[] _beams = new FaceBeam[MaxFaces];
             private int _count;
+            private uint _nextSeq;
             private bool _pendingScan;
             private float _pendingFacing;
             private float _pendingNow;
@@ -424,6 +426,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_beams, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _pendingScan = false;
             }
 
@@ -468,6 +471,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
                         var isFirstSet = MathF.Abs(MechanicsMath.AngleDelta(f.FacingRad, _pendingFacing)) < 0.05f;
                         _beams[_count++] = new FaceBeam
                         {
+                            Seq = ++_nextSeq,
                             OriginXZ = f.PosXZ,
                             FacingRad = f.FacingRad,
                             EndSec = isFirstSet ? _pendingNow + 1.0f : _pendingNow + 8.5f,
@@ -491,7 +495,7 @@ public sealed class D06amaurotEncounterScript : MultiBossEncounterScript
                     ref readonly var b = ref _beams[i];
                     if (!b.Risky)
                         continue;
-                    var spec = HazardSpec.Rect(b.OriginXZ, b.FacingRad, 60f, 3f, world.NowSec, b.EndSec, id: AidFirst ^ (uint)i, dangerWeight: 2f, actionId: AidFirst);
+                    var spec = HazardSpec.Rect(b.OriginXZ, b.FacingRad, 60f, 3f, world.NowSec, b.EndSec, id: HazardSpec.InstanceId(AidFirst, b.Seq), dangerWeight: 2f, actionId: AidFirst);
                     sink.SubmitHazard(in spec);
                 }
             }

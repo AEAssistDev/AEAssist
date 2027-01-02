@@ -212,8 +212,8 @@ public sealed class A20heavyartilleryunitEncounterScript : MultiBossEncounterScr
             b.SimpleAoe(20915u, HazardShape.Rect, 85f, 5.5f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(20911u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(20906u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
-            b.SimpleAoe(21537u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
-            b.SimpleAoe(21536u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+            b.SimpleAoe(21537u, HazardShape.Donut, 43f, 7f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+            b.SimpleAoe(21536u, HazardShape.Rect, 85f, 10f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(21535u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.CombatHint(CombatHintKind.Raidwide, actionId: 20920u, statusId: 0u, severity: 3, hintCode: "raidwide");
             b.CombatHint(CombatHintKind.Raidwide, actionId: 20912u, statusId: 0u, severity: 3, hintCode: "raidwide");

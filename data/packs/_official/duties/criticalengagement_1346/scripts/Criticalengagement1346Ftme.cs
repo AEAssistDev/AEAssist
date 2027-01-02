@@ -163,7 +163,7 @@ public sealed partial class Criticalengagement1346EncounterScript
                     var id = (step == 0 ? 50699u : 50701u) + (uint)lane;
                     if (!live.Casting && !live.Resolved && end > world.NowSec)
                     {
-                        var circle = HazardSpec.Circle(pos, 15f, MathF.Max(world.NowSec, end - 0.35f), end, id: id + (uint)step * 100u, actionId: id);
+                        var circle = HazardSpec.Circle(pos, 15f, MathF.Max(world.NowSec, end - 0.35f), end, id: HazardSpec.InstanceId(id, ((ulong)(uint)lane << 4) | (uint)step), actionId: id);
                         if (future)
                             sink.SubmitFutureHazard(in circle);
                         else
@@ -177,7 +177,7 @@ public sealed partial class Criticalengagement1346EncounterScript
                             Array.IndexOf(_spent, actor.EntityId, 0, _spentCount) >= 0)
                             continue;
                         var cone = HazardSpec.Cone(actor.PosXZ, actor.FacingRad, 45f, MathF.PI / 6f,
-                            MathF.Max(world.NowSec, end - 0.2f), end + 0.3f, ownerEntityId: actor.EntityId, id: hit + (uint)step * 100u, actionId: hit);
+                            MathF.Max(world.NowSec, end - 0.2f), end + 0.3f, ownerEntityId: actor.EntityId, id: HazardSpec.InstanceId(HazardSpec.InstanceId(hit, (ulong)(uint)step), actor.EntityId), actionId: hit);
                         if (future)
                             sink.SubmitFutureHazard(in cone);
                         else
@@ -533,17 +533,16 @@ public sealed partial class Criticalengagement1346EncounterScript
                     head.FacingRad = actor.FacingRad;
                 }
                 var pos = head.OriginXZ;
-                var id = 475100u + (uint)i * 4u;
                 for (var j = 0; j < (head.Id == 2u ? 4 : 1); ++j)
                 {
                     if ((_confirmed[i] & (1 << j)) != 0)
                         continue;
                     var hazard = head.Id switch
                     {
-                        0u => HazardSpec.Circle(pos, 18f, start, end, ownerEntityId: head.OwnerId, id: id, actionId: 47510u),
-                        1u => HazardSpec.Cross(pos, head.FacingRad, 45f, 7.5f, start, end, ownerEntityId: head.OwnerId, id: id, actionId: 47511u),
+                        0u => HazardSpec.Circle(pos, 18f, start, end, ownerEntityId: head.OwnerId, id: HazardSpec.InstanceId(47510u, head.OwnerId), actionId: 47510u),
+                        1u => HazardSpec.Cross(pos, head.FacingRad, 45f, 7.5f, start, end, ownerEntityId: head.OwnerId, id: HazardSpec.InstanceId(47511u, head.OwnerId), actionId: 47511u),
                         _ => HazardSpec.Cone(pos, (1 + 2 * j) * MathF.PI / 4f, 60f, MathF.PI / 8f, start, end,
-                            ownerEntityId: head.OwnerId, id: id + (uint)j, actionId: 47513u)
+                            ownerEntityId: head.OwnerId, id: HazardSpec.InstanceId(HazardSpec.InstanceId(47513u, head.OwnerId), (ulong)(uint)j), actionId: 47513u)
                     };
                     if (end == earliest)
                         sink.SubmitHazard(in hazard);

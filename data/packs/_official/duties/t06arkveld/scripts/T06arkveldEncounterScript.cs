@@ -355,7 +355,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                         var startSec = MathF.Max(now, tickHit - 0.50f);
                         var spec = HazardSpec.Rect(
                             _originXZ, tickFacing, BeamLengthYalms, BeamHalfWidthYalms,
-                            startSec, tickHit, id: AidLaserTick ^ (uint)(k + 1), dangerWeight: 4.5f, actionId: AidLaserTick) with
+                            startSec, tickHit, id: HazardSpec.InstanceId(AidLaserTick, (ulong)(uint)(100 - _remainingTicks + k)), dangerWeight: 4.5f, actionId: AidLaserTick) with
                         {
                             IsTrailingWave = true
                         };
@@ -379,7 +379,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, tickHit - 0.35f);
                 var spec = HazardSpec.Rect(
                     _originXZ, tickFacing, BeamLengthYalms, BeamHalfWidthYalms,
-                    startSec, tickHit, id: AidLaserTick ^ (uint)(k + 1), dangerWeight: 4.5f, actionId: AidLaserTick) with
+                    startSec, tickHit, id: HazardSpec.InstanceId(AidLaserTick, (ulong)(uint)(100 - _remainingTicks + k)), dangerWeight: 4.5f, actionId: AidLaserTick) with
                 {
                     IsTrailingWave = true
                 };
@@ -545,7 +545,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Rect(
                         l.NextPosXZ + (l.AdvanceDirXZ * (StepDistYalms * s)), l.FacingRad, 8f, 20f,
                         MathF.Max(now, hitAt - 0.50f), hitAt,
-                        id: unchecked(l.Id + (uint)s), dangerWeight: 3f, actionId: AidExaflare1Rest));
+                        id: HazardSpec.InstanceId(AidExaflare1Rest, ((ulong)l.Id << 4) | (uint)s), dangerWeight: 3f, actionId: AidExaflare1Rest));
                 }
             }
         }
@@ -588,6 +588,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct LiveCast
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -598,6 +599,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct CurtainSeq
         {
+            public uint Seq;
             public Vector2 BaseOriginXZ;
             public Vector2 SideDirXZ;
             public float FacingRad;
@@ -607,8 +609,10 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private readonly LiveCast[] _live = new LiveCast[MaxLive];
         private int _liveCount;
+        private uint _nextLiveSeq;
         private readonly CurtainSeq[] _seqs = new CurtainSeq[MaxSequences];
         private int _seqCount;
+        private uint _nextSeqId;
 
         public WyvernsRadianceCurtain2Component(EncounterModule module) : base(module) { }
 
@@ -616,8 +620,10 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
         {
             Array.Clear(_live, 0, _liveCount);
             _liveCount = 0;
+            _nextLiveSeq = 0u;
             Array.Clear(_seqs, 0, _seqCount);
             _seqCount = 0;
+            _nextSeqId = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -648,6 +654,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var idx = FindSeqByFacing(cast.RotationRad);
                 var seq = new CurtainSeq
                 {
+                    Seq = idx >= 0 ? _seqs[idx].Seq : ++_nextSeqId,
                     BaseOriginXZ = origin,
                     SideDirXZ = side,
                     FacingRad = cast.RotationRad,
@@ -754,7 +761,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, endSec - 0.50f);
                 sink.SubmitHazard(HazardSpec.Rect(
                     c.OriginXZ, c.FacingRad, 40f, c.HalfWidth, startSec, endSec,
-                    id: c.ActionId ^ (uint)(i + 1), dangerWeight: 4f, actionId: c.ActionId));
+                    id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 4f, actionId: c.ActionId));
             }
 
             // 2. Emit predictive upcoming waves so the solver leaves lanes well ahead of 0.7s casts.
@@ -784,7 +791,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                         {
                             var spec = HazardSpec.Rect(
                                 seq.BaseOriginXZ, seq.FacingRad, 40f, halfWidth, startSec, endSec,
-                                id: actionId ^ (uint)((s * 64) + w + 100), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
+                                id: HazardSpec.InstanceId(actionId, ((ulong)seq.Seq << 8) | ((uint)w << 2)), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
                             if (isImminent)
                                 sink.SubmitHazard(in spec);
                             else
@@ -799,7 +806,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                         {
                             var specL = HazardSpec.Rect(
                                 posL, seq.FacingRad, 40f, halfWidth, startSec, endSec,
-                                id: actionId ^ (uint)((s * 64) + (w * 2) + 200), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
+                                id: HazardSpec.InstanceId(actionId, ((ulong)seq.Seq << 8) | ((uint)w << 2) | 1u), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
                             if (isImminent)
                                 sink.SubmitHazard(in specL);
                             else
@@ -809,7 +816,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                         {
                             var specR = HazardSpec.Rect(
                                 posR, seq.FacingRad, 40f, halfWidth, startSec, endSec,
-                                id: actionId ^ (uint)((s * 64) + (w * 2) + 201), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
+                                id: HazardSpec.InstanceId(actionId, ((ulong)seq.Seq << 8) | ((uint)w << 2) | 2u), dangerWeight: isImminent ? 3.8f : 2.5f, actionId: actionId);
                             if (isImminent)
                                 sink.SubmitHazard(in specR);
                             else
@@ -903,6 +910,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
             {
                 _live[_liveCount++] = new LiveCast
                 {
+                    Seq = ++_nextLiveSeq,
                     CasterId = casterId,
                     ActionId = actionId,
                     OriginXZ = origin,
@@ -952,6 +960,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct ChargeEntry
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public Vector2 TargetXZ;
             public float FacingRad;
@@ -962,6 +971,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct RingEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 CenterXZ;
@@ -972,9 +982,11 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private readonly ChargeEntry[] _charges = new ChargeEntry[MaxCharges];
         private int _chargeCount;
+        private uint _nextChargeSeq;
 
         private readonly RingEntry[] _rings = new RingEntry[MaxRings];
         private int _ringCount;
+        private uint _nextRingSeq;
 
         public WyvernsRadianceRushAndRingsComponent(EncounterModule module) : base(module) { }
 
@@ -982,8 +994,10 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
         {
             Array.Clear(_charges, 0, _chargeCount);
             _chargeCount = 0;
+            _nextChargeSeq = 0u;
             Array.Clear(_rings, 0, _ringCount);
             _ringCount = 0;
+            _nextRingSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1023,6 +1037,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var isFirst = _chargeCount == 0;
                 _charges[_chargeCount++] = new ChargeEntry
                 {
+                    Seq = ++_nextChargeSeq,
                     OriginXZ = caster.PosXZ,
                     TargetXZ = target,
                     FacingRad = MechanicsMath.FacingFromDirection(delta),
@@ -1049,6 +1064,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                     {
                         _charges[_chargeCount++] = new ChargeEntry
                         {
+                            Seq = ++_nextChargeSeq,
                             OriginXZ = caster.PosXZ,
                             TargetXZ = target,
                             FacingRad = MechanicsMath.FacingFromDirection(delta),
@@ -1123,7 +1139,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var actionId = c.IsFirst ? AidRushFirst : AidRushRest;
                 var spec = HazardSpec.Rect(
                     c.OriginXZ, c.FacingRad, c.Length, ChargeHalfWidthYalms,
-                    startSec, endSec, id: AidRushFirst ^ (uint)(i + 1), dangerWeight: 4.5f, actionId: actionId);
+                    startSec, endSec, id: HazardSpec.InstanceId(AidRushFirst, c.Seq), dangerWeight: 4.5f, actionId: actionId);
                 if (i == 0)
                     sink.SubmitHazard(in spec);
                 else
@@ -1139,7 +1155,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 ref readonly var r = ref _rings[i];
                 var endSec = MathF.Max(r.EndSec, now + 0.25f);
                 var startSec = MathF.Max(now, endSec - 0.45f);
-                var id = r.ActionId ^ unchecked((uint)r.CasterId * 2654435761u) ^ (uint)(i + 1);
+                var id = HazardSpec.InstanceId(r.ActionId, r.Seq);
                 var isImminent = (endSec <= earliestRingEnd + 0.65f) || (endSec <= now + 2.5f);
 
                 var spec = r.InnerRadius > 0.1f
@@ -1186,6 +1202,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 return;
             _rings[_ringCount++] = new RingEntry
             {
+                Seq = ++_nextRingSeq,
                 CasterId = casterId,
                 ActionId = actionId,
                 CenterXZ = center,
@@ -1272,6 +1289,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct TowerEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 PosXZ;
@@ -1282,6 +1300,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct PuddleEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public Vector2 PosXZ;
             public float EndSec;
@@ -1289,8 +1308,10 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
         private int _towerCount;
+        private uint _nextTowerSeq;
         private readonly PuddleEntry[] _puddles = new PuddleEntry[MaxPuddles];
         private int _puddleCount;
+        private uint _nextPuddleSeq;
         private float _phaseStartSec;
         private int _puddleWaveCount;
         private float _lastWaveStartSec = float.NegativeInfinity;
@@ -1303,8 +1324,10 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
         {
             Array.Clear(_towers, 0, _towerCount);
             _towerCount = 0;
+            _nextTowerSeq = 0u;
             Array.Clear(_puddles, 0, _puddleCount);
             _puddleCount = 0;
+            _nextPuddleSeq = 0u;
             ResetBaitPhaseState();
         }
 
@@ -1434,7 +1457,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, endSec - 0.35f);
                 sink.SubmitHazard(HazardSpec.Circle(
                     p.PosXZ, PuddleRadiusYalms, startSec, endSec,
-                    id: AidTowerPuddle ^ unchecked((uint)p.CasterId * 2654435761u) ^ (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidTowerPuddle, p.Seq),
                     dangerWeight: 4.5f, actionId: AidTowerPuddle));
             }
 
@@ -1483,7 +1506,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                     var hazActionId = blockAll ? AidTowerPuddle : t.ActionId;
                     sink.SubmitHazard(HazardSpec.Circle(
                         t.PosXZ, hazRadius, hazStart, endSec,
-                        id: t.ActionId ^ (uint)(i + 1), dangerWeight: 4f, actionId: hazActionId));
+                        id: HazardSpec.InstanceId(t.ActionId, t.Seq), dangerWeight: 4f, actionId: hazActionId));
                 }
 
                 if (slotCount < 8)
@@ -1541,12 +1564,18 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
             {
                 if (_towers[i].CasterId == entry.CasterId && entry.CasterId != 0UL)
                 {
-                    _towers[i] = entry;
+                    var updated = entry;
+                    updated.Seq = _towers[i].Seq;
+                    _towers[i] = updated;
                     return;
                 }
             }
             if (_towerCount < MaxTowers)
-                _towers[_towerCount++] = entry;
+            {
+                var added = entry;
+                added.Seq = ++_nextTowerSeq;
+                _towers[_towerCount++] = added;
+            }
         }
 
         private void UpsertPuddle(ulong casterId, Vector2 posXZ, float endSec)
@@ -1557,7 +1586,8 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 {
                     if (_puddles[i].CasterId == casterId)
                     {
-                        _puddles[i] = new PuddleEntry { CasterId = casterId, PosXZ = posXZ, EndSec = endSec };
+                        _puddles[i].PosXZ = posXZ;
+                        _puddles[i].EndSec = endSec;
                         return;
                     }
                 }
@@ -1566,6 +1596,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
             {
                 _puddles[_puddleCount++] = new PuddleEntry
                 {
+                    Seq = ++_nextPuddleSeq,
                     CasterId = casterId,
                     PosXZ = posXZ,
                     EndSec = endSec
@@ -1631,6 +1662,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct CrystalCast
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 PosXZ;
@@ -1644,6 +1676,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private readonly CrystalCast[] _crystals = new CrystalCast[MaxCrystals];
         private int _crystalCount;
+        private uint _nextCrystalSeq;
 
         public WyvernsVengeanceAndCrystalsComponent(EncounterModule module) : base(module) { }
 
@@ -1654,6 +1687,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
             _seq = 1u;
             Array.Clear(_crystals, 0, _crystalCount);
             _crystalCount = 0;
+            _nextCrystalSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1703,6 +1737,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 {
                     _crystals[_crystalCount++] = new CrystalCast
                     {
+                        Seq = ++_nextCrystalSeq,
                         CasterId = caster.EntityId,
                         ActionId = id,
                         PosXZ = pos,
@@ -1796,7 +1831,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Circle(
                         l.NextPosXZ + (l.DirXZ * (StepDistYalms * s)), 6f,
                         MathF.Max(now, hitAt - 0.45f), hitAt,
-                        id: unchecked(l.Id + (uint)s), dangerWeight: 3f, isTrailingWave: true, actionId: AidVengeanceRest));
+                        id: HazardSpec.InstanceId(AidVengeanceRest, ((ulong)l.Id << 4) | (uint)s), dangerWeight: 3f, isTrailingWave: true, actionId: AidVengeanceRest));
                 }
             }
 
@@ -1807,7 +1842,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, endSec - 0.45f);
                 sink.SubmitHazard(HazardSpec.Circle(
                     c.PosXZ, c.Radius, startSec, endSec,
-                    id: c.ActionId ^ (uint)(i + 1), dangerWeight: 4f, actionId: c.ActionId));
+                    id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 4f, actionId: c.ActionId));
             }
         }
 
@@ -1846,6 +1881,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private struct Entry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -1856,6 +1892,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
 
         private readonly Entry[] _entries = new Entry[MaxEntries];
         private int _count;
+        private uint _nextSeq;
 
         public GuardianSiegeflightComponent(EncounterModule module) : base(module) { }
 
@@ -1863,6 +1900,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
         {
             Array.Clear(_entries, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1924,6 +1962,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
             var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + defaultDur;
             _entries[_count++] = new Entry
             {
+                Seq = ++_nextSeq,
                 CasterId = caster.EntityId,
                 ActionId = id,
                 OriginXZ = origin,
@@ -1975,7 +2014,7 @@ public sealed class T06arkveldEncounterScript : EcsEncounterModule
                 var startSec = MathF.Max(now, endSec - 0.50f);
                 var spec = HazardSpec.Rect(
                     e.OriginXZ, e.FacingRad, 40f, e.HalfWidth, startSec, endSec,
-                    id: e.ActionId ^ (uint)(i + 1), dangerWeight: 3.5f, actionId: e.ActionId);
+                    id: HazardSpec.InstanceId(e.ActionId, e.Seq), dangerWeight: 3.5f, actionId: e.ActionId);
                 if (endSec <= earliestEnd + 0.35f)
                     sink.SubmitHazard(in spec);
                 else

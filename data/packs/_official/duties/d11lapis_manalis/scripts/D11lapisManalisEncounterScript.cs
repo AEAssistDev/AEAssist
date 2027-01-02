@@ -260,7 +260,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                     if (!lane.Active)
                         continue;
 
-                    var id = AidWildlifeCrossing + (uint)i * 100u;
+                    var id = HazardSpec.InstanceId(AidWildlifeCrossing, (ulong)i);
                     if (!lane.HasBeastPositions)
                     {
                         // Pre-beast telegraph covers the entire 40y arena width so AI clears the lane immediately.
@@ -334,12 +334,14 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
             private struct CrossEntry
             {
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float ActivateAtSec;
             }
 
             private readonly CrossEntry[] _entries = new CrossEntry[MaxEntries];
             private int _count;
+            private uint _nextSeq;
             private bool _first = true;
 
             public ScarecrowChaseComponent(EncounterModule module) : base(module) { }
@@ -347,6 +349,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 _count = 0;
+                _nextSeq = 0u;
                 _first = true;
             }
 
@@ -363,7 +366,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                     return;
 
                 var activateAt = nowSec + 9.9f + (iconId - IconFirst) * 3f;
-                _entries[_count++] = new CrossEntry { PosXZ = actor.PosXZ, ActivateAtSec = activateAt };
+                _entries[_count++] = new CrossEntry { Seq = ++_nextSeq, PosXZ = actor.PosXZ, ActivateAtSec = activateAt };
                 if (_count == MaxEntries || (_count == 2 && _first))
                 {
                     _first = false;
@@ -400,7 +403,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                     var start = MathF.Max(world.NowSec, e.ActivateAtSec - 2.0f);
                     sink.SubmitHazard(HazardSpec.Cross(
                         e.PosXZ, MathF.PI * 0.25f, 40f, 5f, start, e.ActivateAtSec,
-                        id: AidScarecrowChase + (uint)i, dangerWeight: i == 0 ? 4f : 1.5f, actionId: AidScarecrowChase));
+                        id: HazardSpec.InstanceId(AidScarecrowChase, e.Seq), dangerWeight: i == 0 ? 4f : 1.5f, actionId: AidScarecrowChase));
                 }
             }
 
@@ -881,7 +884,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var c = ref _circles[i];
-                    sink.SubmitHazard(HazardSpec.Circle(c.OriginXZ, 15f, c.StartSec, c.EndSec, id: AidAntediluvian + (uint)i, actionId: AidAntediluvian));
+                    sink.SubmitHazard(HazardSpec.Circle(c.OriginXZ, 15f, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(AidAntediluvian, c.CasterId), actionId: AidAntediluvian));
                 }
 
                 // Stay inside 10y of BodySlamKB origin once the final wave of Antediluvian puddles resolves.
@@ -912,6 +915,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
             private struct RamEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float LengthYalms;
@@ -920,10 +924,15 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
             private readonly RamEntry[] _entries = new RamEntry[MaxEntries];
             private int _count;
+            private uint _nextSeq;
 
             public HydraulicRamComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -944,6 +953,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
                 _entries[_count++] = new RamEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = caster.PosXZ,
                     FacingRad = MechanicsMath.FacingFromDirection(dir),
                     LengthYalms = len,
@@ -978,7 +988,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                     ref readonly var e = ref _entries[i];
                     sink.SubmitHazard(HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, e.LengthYalms, 4f, world.NowSec, e.EndSec,
-                        id: AidResolve + (uint)i, dangerWeight: i == 0 && _count > 1 ? 3f : 1.5f, actionId: AidResolve));
+                        id: HazardSpec.InstanceId(AidResolve, e.Seq), dangerWeight: i == 0 && _count > 1 ? 3f : 1.5f, actionId: AidResolve));
                 }
             }
         }
@@ -991,16 +1001,22 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
             private struct BombEntry
             {
+                public uint Seq;
                 public Vector2 PosXZ;
                 public float EndSec;
             }
 
             private readonly BombEntry[] _entries = new BombEntry[MaxEntries];
             private int _count;
+            private uint _nextSeq;
 
             public HydrobombComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -1015,6 +1031,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
 
                 _entries[_count++] = new BombEntry
                 {
+                    Seq = ++_nextSeq,
                     PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 2f) + 6.1f
                 };
@@ -1047,7 +1064,7 @@ public sealed class D11lapisManalisEncounterScript : MultiBossEncounterScript
                     ref readonly var e = ref _entries[i];
                     sink.SubmitHazard(HazardSpec.Circle(
                         e.PosXZ, 4f, world.NowSec, e.EndSec,
-                        id: AidResolve + (uint)i, dangerWeight: i < 2 && _count > 2 ? 3f : 1.5f, actionId: AidResolve));
+                        id: HazardSpec.InstanceId(AidResolve, e.Seq), dangerWeight: i < 2 && _count > 2 ? 3f : 1.5f, actionId: AidResolve));
                 }
             }
         }

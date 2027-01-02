@@ -135,12 +135,13 @@ public sealed class HazardExpirationRegressionTests
     {
         using var run = new ScriptRun("d11heroes_gauntlet", 0x2EFDu, stage: 2);
         var crater = run.Boss with { EntityId = 9, DataId = 0x1EA1A1u };
+        var craterHazardId = HazardSpec.InstanceId(0x113C00u, 0UL);
         run.Module.DispatchActorEAnim(crater, 1, 2, 1f);
-        Assert.Single(run.HazardsForRule(0x113C00u, 1.1f));
+        Assert.Single(run.HazardsForRule(craterHazardId, 1.1f));
         run.Start(20999u, 2f, 7.5f);
         Assert.True(run.Emit(3f).HasGoal);
-        Assert.Empty(run.HazardsForRule(0x113C00u, 4f));
-        Assert.Single(run.HazardsForRule(0x113C00u, 7.5f));
+        Assert.Empty(run.HazardsForRule(craterHazardId, 4f));
+        Assert.Single(run.HazardsForRule(craterHazardId, 7.5f));
         Assert.False(run.Emit(8f).HasGoal);
     }
 

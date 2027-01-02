@@ -224,7 +224,7 @@ public sealed class A30shantotoEncounterScript : MultiBossEncounterScript
                     var fut = HazardSpec.Cone(
                         _originXZ, _currentRotRad + (_incRad * step), ConeRadius, ConeHalfAngle,
                         futStart, futEnd,
-                        ownerEntityId: _casterId, id: unchecked(AidCone + (uint)step), dangerWeight: 1.5f, actionId: AidConeSpam);
+                        ownerEntityId: _casterId, id: HazardSpec.InstanceId(AidConeSpam, (ulong)(TotalCuts - _remaining + step)), dangerWeight: 1.5f, actionId: AidConeSpam);
                     sink.SubmitFutureHazard(in fut);
                 }
             }
@@ -1262,7 +1262,7 @@ public sealed class A30shantotoEncounterScript : MultiBossEncounterScript
                 // Prevent accidental floor transitions while already on the desired floor or between casts.
                 var holeAvoid = HazardSpec.Circle(
                     HolePos, onTopFloor ? 6.2f : 2.2f,
-                    world.NowSec, world.NowSec + 1.0f,
+                    world.NowSec, world.NowSec + 3600f,
                     id: 0x93501u, dangerWeight: 2.0f, actionId: AidCosmicBreath);
                 sink.SubmitHazard(in holeAvoid);
             }

@@ -124,14 +124,12 @@
       },
       "toleranceYalms": 2.5,
       "dataId": 2013731,
-      "interactableKind": "Lift",
+      "interactableKind": "Lever",
       "requiresYesNo": false,
       "allowInCombat": false,
       "maxInteractDistanceYalms": 3.5,
       "searchRadiusYalms": 15,
-      "interactTimeoutSec": 15,
-      "transitionMinDisplacementYalms": 0,
-      "transitionTimeoutSec": 20
+      "interactTimeoutSec": 15
     },
     {
       "id": "wait_lift_4",

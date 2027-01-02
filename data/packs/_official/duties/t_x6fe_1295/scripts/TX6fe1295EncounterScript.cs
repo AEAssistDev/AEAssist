@@ -23,6 +23,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
 
     public string DutyKey => Key;
     public uint TerritoryId => MapTerritoryId;
+    // Prison island bounds are elevation-driven; avoid 60Hz flicker against AutoResetArenaBoundsOutOfCombat when dead/out-of-combat on a prison island.
+    protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
     public TX6fe1295EncounterScript()
         : base(DefaultRectArena)
@@ -530,6 +532,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
         private const uint AidArenaChangeVisual = 44603u;
         private bool _warningActive;
         private bool _circleActive;
+        private bool _circleModApplied;
+        private bool _observedInCombat;
         private float _warnEndSec;
 
         public GrandCrossArenaChangeComponent(EncounterModule module) : base(module) { }
@@ -540,6 +544,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
         {
             _warningActive = false;
             _circleActive = false;
+            _circleModApplied = false;
+            _observedInCombat = false;
             _warnEndSec = 0f;
             Module.ClearArenaModifier(11);
         }
@@ -560,6 +566,7 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (directorUpdate.UpdateId == 0x80000029u)
             {
                 _circleActive = false;
+                _circleModApplied = false;
                 _warningActive = false;
                 Module.ClearArenaModifier(11);
                 return;
@@ -571,25 +578,58 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (directorUpdate.Param1 == 0x2u)
             {
                 _circleActive = true;
+                _circleModApplied = true;
                 _warningActive = false;
                 Module.SetArenaModifier(11, 30, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
             }
             else if (directorUpdate.Param1 == 0x1u)
             {
                 _circleActive = false;
+                _circleModApplied = false;
                 Module.ClearArenaModifier(11);
             }
         }
 
         public override void Update(in EncounterWorldView world)
         {
+            var shouldResetMainArena = false;
+            if (world.Player.InCombat)
+            {
+                _observedInCombat = true;
+            }
+            else if (_observedInCombat || world.Player.IsDead)
+            {
+                _observedInCombat = false;
+                shouldResetMainArena = true;
+            }
+
+            if (world.HasPrimaryBoss && world.PrimaryBoss.IsDead)
+                shouldResetMainArena = true;
+
+            if (shouldResetMainArena)
+            {
+                _warningActive = false;
+                if (_circleActive || _circleModApplied)
+                {
+                    _circleActive = false;
+                    _circleModApplied = false;
+                    Module.ClearArenaModifier(11);
+                }
+                return;
+            }
+
             if (_warningActive && world.NowSec > _warnEndSec + 1.0f)
                 _warningActive = false;
 
-            if (_circleActive && world.Player.PositionYalms.Y >= -100f)
-                Module.SetArenaModifier(11, 30, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
-            else if (_circleActive)
-                Module.ClearArenaModifier(11);
+            var shouldApply = _circleActive && world.Player.PositionYalms.Y >= -100f;
+            if (shouldApply != _circleModApplied)
+            {
+                _circleModApplied = shouldApply;
+                if (shouldApply)
+                    Module.SetArenaModifier(11, 30, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
+                else
+                    Module.ClearArenaModifier(11);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -1153,6 +1193,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
     {
         private const uint AidMementoMori = 44532u;
         private bool _active;
+        private bool _splitActive;
+        private bool _observedInCombat;
         private Vector2 _originXZ;
         private float _facingRad;
         private float _endSec;
@@ -1161,7 +1203,16 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
-        public override void Reset() => _active = false;
+        public override void Reset()
+        {
+            _active = false;
+            _observedInCombat = false;
+            if (_splitActive)
+            {
+                _splitActive = false;
+                Module.ClearArenaModifier(12);
+            }
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidMementoMori);
 
@@ -1183,12 +1234,41 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
 
             if (mapEffect.State == 0x00020001u)
             {
+                _splitActive = true;
                 Module.SetArenaModifier(12, 20, ArenaModifierOp.ReplaceOuter, SplitArena);
                 _active = false;
             }
             else if (mapEffect.State == 0x00080004u)
             {
+                _splitActive = false;
                 Module.ClearArenaModifier(12);
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var shouldResetMainArena = false;
+            if (world.Player.InCombat)
+            {
+                _observedInCombat = true;
+            }
+            else if (_observedInCombat || world.Player.IsDead)
+            {
+                _observedInCombat = false;
+                shouldResetMainArena = true;
+            }
+
+            if (world.HasPrimaryBoss && world.PrimaryBoss.IsDead)
+                shouldResetMainArena = true;
+
+            if (shouldResetMainArena)
+            {
+                _active = false;
+                if (_splitActive)
+                {
+                    _splitActive = false;
+                    Module.ClearArenaModifier(12);
+                }
             }
         }
 
@@ -1313,10 +1393,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
 
         private struct RectAoe
         {
+            public ulong CasterId;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
             public uint Id;
+            public bool IsIcyHand;
         }
 
         private readonly RectAoe[] _aoes = new RectAoe[MaxAoes];
@@ -1348,10 +1430,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             {
                 _aoes[_count++] = new RectAoe
                 {
+                    CasterId = actor.EntityId,
                     OriginXZ = actor.PosXZ,
                     FacingRad = actor.FacingRad,
                     EndSec = nowSec + (_fearOfDeath ? 13.7f : 11.1f),
-                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u)
+                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u),
+                    IsIcyHand = true
                 };
             }
         }
@@ -1374,10 +1458,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             {
                 _aoes[_count++] = new RectAoe
                 {
+                    CasterId = caster.EntityId,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f,
-                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u)
+                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u),
+                    IsIcyHand = false
                 };
             }
         }
@@ -1387,24 +1473,63 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (cast.ActionId != AidChokingGrasp)
                 return;
 
+            var removed = false;
+            if (caster.EntityId != 0UL)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_aoes[i].CasterId == caster.EntityId)
+                    {
+                        RemoveAt(i);
+                        removed = true;
+                    }
+                }
+            }
+
+            if (!removed && _count > 0)
+            {
+                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (Vector2.DistanceSquared(_aoes[i].OriginXZ, pos) <= 1f)
+                    {
+                        RemoveAt(i);
+                        removed = true;
+                        break;
+                    }
+                }
+                if (!removed && caster.DataId != OidIcyHands1 && _count > 0)
+                    RemoveAt(0);
+            }
+
             if (caster.DataId == OidIcyHands1)
             {
-                _count = 0;
-                _fearOfDeath = false;
-                _mementoMori = false;
-                _scanExisting = false;
-            }
-            else if (_count != 0)
-            {
-                var rem = _count - 1;
-                if (rem > 0)
-                    Array.Copy(_aoes, 1, _aoes, 0, rem);
-                _count--;
+                var anyHandsLeft = false;
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_aoes[i].IsIcyHand)
+                    {
+                        anyHandsLeft = true;
+                        break;
+                    }
+                }
+                if (!anyHandsLeft)
+                {
+                    _fearOfDeath = false;
+                    _mementoMori = false;
+                    _scanExisting = false;
+                }
             }
         }
 
         public override void Update(in EncounterWorldView world)
         {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _aoes[i].EndSec + 1.5f)
+                    RemoveAt(i);
+            }
+
             if (!_scanExisting)
                 return;
 
@@ -1416,12 +1541,22 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
                     continue;
                 _aoes[_count++] = new RectAoe
                 {
+                    CasterId = actor.EntityId,
                     OriginXZ = actor.PosXZ,
                     FacingRad = actor.FacingRad,
                     EndSec = _scanEndSec,
-                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u)
+                    Id = AidChokingGrasp ^ (_nextSeq++ * 2654435761u),
+                    IsIcyHand = true
                 };
             }
+        }
+
+        private void RemoveAt(int index)
+        {
+            var rem = _count - index - 1;
+            if (rem > 0)
+                Array.Copy(_aoes, index + 1, _aoes, index, rem);
+            _aoes[--_count] = default;
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -1444,10 +1579,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             new(100f, 300f), new(-100f, 300f), new(-100f, 100f), new(-100f, -100f)
         ];
 
-        private const ushort PrisonArenaModifierId = 12;
+        private const ushort PrisonArenaModifierId = 13;
         private const short PrisonArenaModifierPriority = 40;
         private byte _activeTeleporterMask;
         private bool _hasPrisonModifier;
+        private Vector2 _lastPrisonCenterXZ;
+        private float _lastPrisonRadius;
 
         public PrisonsComponent(EncounterModule module) : base(module) { }
 
@@ -1459,6 +1596,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (_hasPrisonModifier)
             {
                 _hasPrisonModifier = false;
+                _lastPrisonCenterXZ = Vector2.Zero;
+                _lastPrisonRadius = 0f;
                 Module.ClearArenaModifier(PrisonArenaModifierId);
             }
         }
@@ -1508,8 +1647,13 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
                 var d3 = MathF.Max(0f, Vector2.Distance(playerPos, island3Bounds.CenterXZ) - island3Bounds.HalfWidthOrRadius);
                 if (d3 < bestDist) { activeBounds = island3Bounds; }
 
-                _hasPrisonModifier = true;
-                Module.SetArenaModifier(PrisonArenaModifierId, PrisonArenaModifierPriority, ArenaModifierOp.ReplaceOuter, in activeBounds);
+                if (!_hasPrisonModifier || _lastPrisonCenterXZ != activeBounds.CenterXZ || _lastPrisonRadius != activeBounds.HalfWidthOrRadius)
+                {
+                    _hasPrisonModifier = true;
+                    _lastPrisonCenterXZ = activeBounds.CenterXZ;
+                    _lastPrisonRadius = activeBounds.HalfWidthOrRadius;
+                    Module.SetArenaModifier(PrisonArenaModifierId, PrisonArenaModifierPriority, ArenaModifierOp.ReplaceOuter, in activeBounds);
+                }
                 return;
             }
 

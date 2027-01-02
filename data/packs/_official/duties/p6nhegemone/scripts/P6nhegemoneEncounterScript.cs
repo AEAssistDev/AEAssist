@@ -150,7 +150,7 @@ public sealed class P6nhegemoneEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Circle(ally.PosXZ, darkAshes.RadiusYalms + 0.5f,
                         MathF.Max(world.NowSec, expires - 0.35f), expires, ownerEntityId: ally.EntityId,
-                        id: 0x40000000u ^ darkAshes.ActionId ^ (uint)ally.EntityId, actionId: darkAshes.ActionId)
+                        id: HazardSpec.InstanceId(0x40000000u ^ darkAshes.ActionId, ally.EntityId), actionId: darkAshes.ActionId)
                         with { SuppressSpatialPreemptionJitter = true });
                 }
 
@@ -374,7 +374,7 @@ public sealed class P6nhegemoneEncounterScript : EcsEncounterModule
                     continue;
                 var center = new Vector2(85f + 10f * (i % 4), 85f + 10f * (i / 4));
                 sink.SubmitHazard(HazardSpec.Rect(center, 0f, 5f, 5f, MathF.Max(world.NowSec, end - 0.35f), end,
-                    backLengthYalms: 5f, id: 30805u | ((uint)i << 16), actionId: 30805u));
+                    backLengthYalms: 5f, id: HazardSpec.InstanceId(30805u, (ulong)i), actionId: 30805u));
             }
         }
     }

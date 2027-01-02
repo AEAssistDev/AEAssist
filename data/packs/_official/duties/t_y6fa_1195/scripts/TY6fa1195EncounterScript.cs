@@ -821,6 +821,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
 
         private struct TowerEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public Vector2 PosXZ;
             public float EndSec;
@@ -828,6 +829,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
 
         private readonly TowerEntry[] _towers = new TowerEntry[MaxTowers];
         private int _count;
+        private uint _nextSeq;
         private bool _kbActive;
         private float _kbEndSec;
 
@@ -837,6 +839,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
         {
             Array.Clear(_towers, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _kbActive = false;
         }
 
@@ -848,6 +851,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
             {
                 _towers[_count++] = new TowerEntry
                 {
+                    Seq = ++_nextSeq,
                     CasterId = caster.EntityId,
                     PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.6f
@@ -910,7 +914,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
                     ref readonly var t = ref _towers[i];
                     var endSec = MathF.Max(t.EndSec, world.NowSec + 0.15f);
                     var startSec = MathF.Max(world.NowSec, endSec - 0.35f);
-                    sink.SubmitHazard(HazardSpec.Circle(t.PosXZ, 6f, startSec, endSec, id: 0x1195C0u + (uint)i, dangerWeight: 5f, actionId: AidTower));
+                    sink.SubmitHazard(HazardSpec.Circle(t.PosXZ, 6f, startSec, endSec, id: HazardSpec.InstanceId(AidTower, t.Seq), dangerWeight: 5f, actionId: AidTower));
                 }
                 return;
             }

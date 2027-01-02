@@ -391,6 +391,25 @@
       "interactTimeoutSec": 15
     },
     {
+      "id": "wp_16_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 7.635,
+        "y": 19.3,
+        "z": -453.004
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 7.17,
+          "y": 20.031,
+          "z": -402.12
+        }
+      ],
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "lgb_warp_16",
       "kind": "Transition",
       "position": {
@@ -411,14 +430,7 @@
       },
       "transitionMinDisplacementYalms": 12,
       "transitionTimeoutSec": 20,
-      "label": "water_slide_drop",
-      "waypoints": [
-        {
-          "x": 7.635,
-          "y": 19.3,
-          "z": -453.004
-        }
-      ]
+      "label": "water_slide_drop"
     },
     {
       "id": "chest_17",
@@ -540,9 +552,9 @@
       "id": "chest_24",
       "kind": "Interactable",
       "position": {
-        "x": -119.67,
-        "y": -156,
-        "z": -169.661
+        "x": -120.17,
+        "y": -156.008,
+        "z": -169.361
       },
       "toleranceYalms": 2.5,
       "dataId": 0,

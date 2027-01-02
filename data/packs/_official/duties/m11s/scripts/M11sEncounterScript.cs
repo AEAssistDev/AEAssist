@@ -1087,7 +1087,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                     if (p.IsDead || p.EntityId == selfId)
                         continue;
                     var facing = MechanicsMath.FacingBetween(_scytheOrigin, p.PosXZ);
-                    sink.SubmitHazard(HazardSpec.Cone(_scytheOrigin, facing, 60f, coneHalf, scytheStart, _scytheEndSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: p.EntityId, id: AidAssaultEvolvedSweepingVictory ^ (uint)i, dangerWeight: 2.5f, actionId: AidAssaultEvolvedSweepingVictory));
+                    sink.SubmitHazard(HazardSpec.Cone(_scytheOrigin, facing, 60f, coneHalf, scytheStart, _scytheEndSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: p.EntityId, id: HazardSpec.InstanceId(AidAssaultEvolvedSweepingVictory, p.EntityId), dangerWeight: 2.5f, actionId: AidAssaultEvolvedSweepingVictory));
                 }
             }
         }
@@ -1212,7 +1212,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         _swordOrigin, otherFacing, 60f, 3f, swordSnapStart, _swordEndSec,
                         certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: carrierIds[i],
-                        id: AidAssaultEvolvedSharpTaste ^ unchecked((uint)carrierIds[i]),
+                        id: HazardSpec.InstanceId(AidAssaultEvolvedSharpTaste, carrierIds[i]),
                         dangerWeight: 2.5f, actionId: AidAssaultEvolvedSharpTaste));
                 }
                 return;
@@ -1261,7 +1261,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         _swordOrigin, otherFacing, 60f, 3f, swordSnapStart, _swordEndSec,
                         certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: carrierIds[i],
-                        id: AidAssaultEvolvedSharpTaste ^ unchecked((uint)carrierIds[i]),
+                        id: HazardSpec.InstanceId(AidAssaultEvolvedSharpTaste, carrierIds[i]),
                         dangerWeight: 2.5f, actionId: AidAssaultEvolvedSharpTaste));
                 }
             }
@@ -1458,7 +1458,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
             for (var i = 0; i < _maelstromCount; i++)
             {
                 sink.SubmitHazard(HazardSpec.Circle(
-                    _maelstroms[i], VoidzoneRadius, now, now + 1f,
+                    _maelstroms[i], VoidzoneRadius, now, now + 3600f,
                     HazardCertainty.DeterministicStatic, _maelstromIds[i], OidMaelstrom ^ (uint)i, dangerWeight: 3f, actionId: AidCharybdistopia));
             }
 
@@ -2527,10 +2527,12 @@ public sealed class M11sEncounterScript : EcsEncounterModule
             public float FacingRad;
             public float EndSec;
             public bool IsSmash;
+            public uint Seq;
         }
 
         private readonly CastEntry[] _casts = new CastEntry[8];
         private int _count;
+        private uint _nextSeq;
 
         public bool HasSafePlatform { get; private set; }
         public bool SafePlatformWest { get; private set; }
@@ -2587,7 +2589,8 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 15.5f,
-                    IsSmash = isSmash
+                    IsSmash = isSmash,
+                    Seq = ++_nextSeq
                 };
             }
         }
@@ -2622,7 +2625,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                 if (!c.IsSmash)
                     continue;
                 var startSec = MathF.Max(world.NowSec, c.EndSec - 0.35f);
-                var spec = HazardSpec.Rect(c.OriginXZ, c.FacingRad, 40f, 20f, startSec, c.EndSec, 0f, ownerEntityId: c.CasterId, id: c.ActionId ^ (uint)i, dangerWeight: 5f, actionId: c.ActionId);
+                var spec = HazardSpec.Rect(c.OriginXZ, c.FacingRad, 40f, 20f, startSec, c.EndSec, 0f, ownerEntityId: c.CasterId, id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 5f, actionId: c.ActionId);
                 if (c.EndSec - world.NowSec <= 5f)
                     sink.SubmitHazard(in spec);
                 else
@@ -3024,7 +3027,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                 var tetherStart = MathF.Max(world.NowSec, endSec - 0.35f);
                 sink.SubmitHazard(HazardSpec.Rect(
                     src.PosXZ, facing, 70f, 5f, tetherStart, endSec,
-                    certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: e.TargetId, id: 9200u ^ (uint)i, dangerWeight: 3f,
+                    certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: e.TargetId, id: HazardSpec.InstanceId(HazardSpec.InstanceId(9200u, e.SourceId), e.TargetId), dangerWeight: 3f,
                     actionId: e.TetherId == TetherShort ? AidMajesticMeteowrathFirst : AidMajesticMeteowrathSecond));
             }
         }
@@ -3143,7 +3146,7 @@ public sealed class M11sEncounterScript : EcsEncounterModule
                 var snapStart = MathF.Max(world.NowSec, _endSecs[i] - 0.35f);
                 sink.SubmitHazard(HazardSpec.Rect(
                     bossPos, facing, 60f, 3f, snapStart, _endSecs[i],
-                    certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: tid, id: AidFireBreath1 ^ (uint)i, dangerWeight: 2.5f, actionId: AidFireBreath1));
+                    certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: tid, id: HazardSpec.InstanceId(AidFireBreath1, tid), dangerWeight: 2.5f, actionId: AidFireBreath1));
             }
         }
     }

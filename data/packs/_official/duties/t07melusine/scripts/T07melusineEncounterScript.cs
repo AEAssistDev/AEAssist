@@ -192,7 +192,7 @@ public sealed class T07melusineEncounterScript : EncounterModule, IEncounterScri
                     endSec,
                     certainty: HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: carrier.EntityId,
-                    id: AidPetrifyingVoice ^ (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidPetrifyingVoice, carrier.EntityId),
                     dangerWeight: 2f,
                     actionId: AidPetrifyingVoice));
             }

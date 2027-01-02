@@ -353,7 +353,7 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
                 var startSec = world.NowSec;
-                var endSec = startSec + 1.0f;
+                var endSec = startSec + 3600f;
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
                     ref readonly var a = ref world.Actors[i];
@@ -797,7 +797,7 @@ public sealed class D16greatGubalLibraryHardEncounterScript : MultiBossEncounter
                     else
                     {
                         sink.SubmitHazard(HazardSpec.Circle(
-                            a.PosXZ, Radius, world.NowSec, world.NowSec + 1.0f,
+                            a.PosXZ, Radius, world.NowSec, world.NowSec + 3600f,
                             HazardCertainty.DeterministicStatic, a.EntityId,
                             OidWaterCircle ^ unchecked((uint)a.EntityId), dangerWeight: 2f));
                     }

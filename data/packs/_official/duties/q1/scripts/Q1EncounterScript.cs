@@ -616,7 +616,7 @@ public sealed class Q1EncounterScript : EcsEncounterModule
                         Radius,
                         fStart,
                         fEnd,
-                        id: 0x22000u + line.LineId * 4u + (uint)f,
+                        id: HazardSpec.InstanceId(Aid.ScourgingBlazeRest, ((ulong)line.LineId << 4) | (uint)f),
                         isTrailingWave: true,
                         actionId: Aid.ScourgingBlazeRest);
                     sink.SubmitFutureHazard(in future);
@@ -1105,7 +1105,7 @@ public sealed class Q1EncounterScript : EcsEncounterModule
         {
             for (var i = 0; i < puddles.Length; i++)
             {
-                var h = HazardSpec.Circle(puddles[i], radii[i], startSec, endSec, id: idBase + (uint)i, targetPartyMask: mask, actionId: Aid.DrainAether1);
+                var h = HazardSpec.Circle(puddles[i], radii[i], startSec, endSec, id: HazardSpec.InstanceId(idBase, (ulong)i), targetPartyMask: mask, actionId: Aid.DrainAether1);
                 sink.SubmitHazard(in h);
             }
         }
@@ -1554,7 +1554,7 @@ public sealed class Q1EncounterScript : EcsEncounterModule
                 }
                 // Gate cross warning to 1.8s before snapshot so moving allies do not cause 5.6s of arena-wide oscillation.
                 var startSec = MathF.Max(world.NowSec, b.EndSec - 1.8f);
-                var cross = HazardSpec.Cross(target.PosXZ, 0f, 50f, 3f, startSec, b.EndSec, HazardCertainty.AllyOwnedDynamic, target.EntityId, id: 0x60000u + (uint)i, dangerWeight: 3.5f, actionId: Aid.SearingChains);
+                var cross = HazardSpec.Cross(target.PosXZ, 0f, 50f, 3f, startSec, b.EndSec, HazardCertainty.AllyOwnedDynamic, target.EntityId, id: HazardSpec.InstanceId(Aid.SearingChains, target.EntityId), dangerWeight: 3.5f, actionId: Aid.SearingChains);
                 sink.SubmitHazard(in cross);
             }
 
@@ -1825,7 +1825,7 @@ public sealed class Q1EncounterScript : EcsEncounterModule
                         _spreadEndSec,
                         HazardCertainty.AllyOwnedDynamic,
                         member.EntityId,
-                        id: 0x80000u + (uint)i,
+                        id: HazardSpec.InstanceId(Aid.ShacklesOfGreaterSanctity, member.EntityId),
                         actionId: Aid.ShacklesOfGreaterSanctity);
                     sink.SubmitHazard(in spread);
                 }

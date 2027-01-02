@@ -163,7 +163,7 @@ public sealed class D10stoneVigilEncounterScript : MultiBossEncounterScript
                         var endSec = MathF.Max(world.NowSec + 0.1f, line.NextSec + StepSec * k);
                         var startSec = MathF.Max(world.NowSec, endSec - 0.35f);
                         var weight = k == 0 ? 1.5f : 0.8f;
-                        sink.SubmitHazard(HazardSpec.Circle(pos, 3f, startSec, endSec, id: TyphoonActionId + (uint)(i * 16 + k), dangerWeight: weight, actionId: TyphoonActionId));
+                        sink.SubmitHazard(HazardSpec.Circle(pos, 3f, startSec, endSec, id: HazardSpec.InstanceId(TyphoonActionId, ((ulong)(uint)i << 8) | (uint)k), dangerWeight: weight, actionId: TyphoonActionId));
                     }
                 }
             }

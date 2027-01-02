@@ -64,6 +64,64 @@
   ],
   "nodes": [
     {
+      "id": "wp_1_canyon",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 274.85,
+        "y": 66.061,
+        "z": 294.46
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 278.85,
+          "y": 65.849,
+          "z": 334.46
+        },
+        {
+          "x": 286.85,
+          "y": 65.492,
+          "z": 308.46
+        },
+        {
+          "x": 286.85,
+          "y": 65.875,
+          "z": 302.46
+        }
+      ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_1_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 184.4,
+        "y": 65.693,
+        "z": 301.3
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": 248.85,
+          "y": 65.305,
+          "z": 304.46
+        },
+        {
+          "x": 222.85,
+          "y": 66.339,
+          "z": 304.46
+        },
+        {
+          "x": 202.85,
+          "y": 65.873,
+          "z": 300.46
+        }
+      ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_automove_1",
       "kind": "Transition",
       "label": "auto_move_for",
@@ -73,23 +131,6 @@
         "z": 298.51
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": 278.85,
-          "y": 65.85,
-          "z": 334.46
-        },
-        {
-          "x": 230.211,
-          "y": 77.537,
-          "z": 316.466
-        },
-        {
-          "x": 184.4,
-          "y": 65.69,
-          "z": 301.3
-        }
-      ],
       "bypassNavmesh": true,
       "directMoveDurationSec": 9,
       "expectedDestination": {
@@ -99,25 +140,6 @@
       },
       "transitionMinDisplacementYalms": 20,
       "transitionTimeoutSec": 15
-    },
-    {
-      "id": "trans_2",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": 182.51,
-        "y": 65.14,
-        "z": 298.51
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": 174.62,
-        "y": 13,
-        "z": 178.37
-      },
-      "transitionMinDisplacementYalms": 25,
-      "transitionTimeoutSec": 18
     },
     {
       "id": "boss_1_d131hedetet",
@@ -305,6 +327,40 @@
       "transitionTimeoutSec": 18
     },
     {
+      "id": "wp_11_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -295.01,
+        "y": 18.034,
+        "z": -332.03
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -207.2,
+          "y": 15.095,
+          "z": -295.98
+        },
+        {
+          "x": -235.2,
+          "y": 15.865,
+          "z": -295.98
+        },
+        {
+          "x": -261.2,
+          "y": 14.955,
+          "z": -295.98
+        },
+        {
+          "x": -293.01,
+          "y": 15.761,
+          "z": -306.03
+        }
+      ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_automove_11",
       "kind": "Transition",
       "label": "auto_move_for",
@@ -314,18 +370,6 @@
         "z": -349.19
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": -207.2,
-          "y": 15.09,
-          "z": -295.98
-        },
-        {
-          "x": -293.01,
-          "y": 15.76,
-          "z": -306.03
-        }
-      ],
       "bypassNavmesh": true,
       "directMoveDurationSec": 3,
       "expectedDestination": {

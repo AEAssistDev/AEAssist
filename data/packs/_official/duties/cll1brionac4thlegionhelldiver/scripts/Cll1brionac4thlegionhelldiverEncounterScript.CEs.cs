@@ -485,6 +485,8 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct ConeEntry
         {
+            public ulong CasterId;
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float StartSec;
@@ -495,6 +497,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private int _tenderCount;
         private readonly ConeEntry[] _jealousCones = new ConeEntry[MaxCones];
         private int _jealousCount;
+        private uint _nextSeq;
         private bool _hasTender;
         private bool _hasJealous;
 
@@ -509,6 +512,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             Array.Clear(_jealousCones, 0, _jealousCount);
             _tenderCount = 0;
             _jealousCount = 0;
+            _nextSeq = 0u;
             _hasTender = false;
             _hasJealous = false;
         }
@@ -543,6 +547,8 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             var entry = new ConeEntry
             {
+                CasterId = caster.EntityId,
+                Seq = ++_nextSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
                 StartSec = nowSec,
@@ -557,11 +563,73 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId is TenderActionId or JealousActionId)
+            RemoveConeForCast(in caster, in cast);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            RemoveConeForCast(in caster, in cast);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            ExpireCones(_tenderCones, ref _tenderCount, world.NowSec);
+            ExpireCones(_jealousCones, ref _jealousCount, world.NowSec);
+        }
+
+        private void RemoveConeForCast(in EncounterActor caster, in ActorCastInfo cast)
+        {
+            if (cast.ActionId == TenderActionId)
+                RemoveCone(_tenderCones, ref _tenderCount, caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            else if (cast.ActionId == JealousActionId)
+                RemoveCone(_jealousCones, ref _jealousCount, caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+        }
+
+        private static void RemoveCone(ConeEntry[] cones, ref int count, ulong casterId, Vector2 posXZ)
+        {
+            if (casterId != 0UL)
             {
-                _tenderCount = 0;
-                _jealousCount = 0;
+                for (var i = count - 1; i >= 0; i--)
+                {
+                    if (cones[i].CasterId == casterId)
+                    {
+                        RemoveConeAt(cones, ref count, i);
+                        return;
+                    }
+                }
+                return;
             }
+
+            var bestIdx = -1;
+            var bestDistSq = float.MaxValue;
+            for (var i = 0; i < count; i++)
+            {
+                var dSq = Vector2.DistanceSquared(cones[i].OriginXZ, posXZ);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0)
+                RemoveConeAt(cones, ref count, bestIdx);
+        }
+
+        private static void ExpireCones(ConeEntry[] cones, ref int count, float nowSec)
+        {
+            for (var i = count - 1; i >= 0; i--)
+            {
+                if (nowSec > cones[i].EndSec + 0.5f)
+                    RemoveConeAt(cones, ref count, i);
+            }
+        }
+
+        private static void RemoveConeAt(ConeEntry[] cones, ref int count, int index)
+        {
+            var remaining = count - index - 1;
+            if (remaining > 0)
+                Array.Copy(cones, index + 1, cones, index, remaining);
+            cones[--count] = default;
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -591,7 +659,8 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                     halfAngleRad: HalfAngleRad,
                     startSec: c.StartSec,
                     endSec: c.EndSec,
-                    id: id + (uint)i);
+                    id: HazardSpec.InstanceId(id, c.Seq),
+                    actionId: id);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -666,6 +735,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private struct CastEntry
         {
             public ulong CasterId;
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float StartSec;
@@ -674,6 +744,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly CastEntry[] _casts = new CastEntry[MaxCasts];
         private int _count;
+        private uint _nextSeq;
 
         public CE21CoffinNailsComponent(EncounterModule module)
             : base(module)
@@ -684,6 +755,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             Array.Clear(_casts, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -700,6 +772,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             var entry = new CastEntry
             {
                 CasterId = caster.EntityId,
+                Seq = ++_nextSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
                 StartSec = nowSec,
@@ -755,7 +828,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                     startSec: c.StartSec,
                     endSec: c.EndSec,
                     ownerEntityId: c.CasterId,
-                    id: CoffinNailsActionId + (uint)i, actionId: CoffinNailsActionId);
+                    id: HazardSpec.InstanceId(CoffinNailsActionId, c.Seq), actionId: CoffinNailsActionId);
                 sink.SubmitHazard(in spec);
             }
 
@@ -1362,6 +1435,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private struct BombCast
         {
             public ulong CasterId;
+            public uint Seq;
             public Vector2 OriginXZ;
             public float StartSec;
             public float EndSec;
@@ -1369,6 +1443,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly BombCast[] _casts = new BombCast[MaxCasts];
         private int _count;
+        private uint _nextSeq;
         private bool _hasMaterPos;
         private Vector2 _materPosXZ;
 
@@ -1381,6 +1456,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             Array.Clear(_casts, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _hasMaterPos = false;
             _materPosXZ = Vector2.Zero;
         }
@@ -1398,6 +1474,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             _casts[_count++] = new BombCast
             {
                 CasterId = caster.EntityId,
+                Seq = ++_nextSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 StartSec = nowSec,
                 EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 15f
@@ -1476,7 +1553,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                     }
                     else
                     {
-                        var spec = HazardSpec.Circle(c.OriginXZ, 10f, c.StartSec, c.EndSec, ownerEntityId: c.CasterId, id: ActionId + (uint)i, actionId: ActionId);
+                        var spec = HazardSpec.Circle(c.OriginXZ, 10f, c.StartSec, c.EndSec, ownerEntityId: c.CasterId, id: HazardSpec.InstanceId(ActionId, c.Seq), actionId: ActionId);
                         sink.SubmitHazard(in spec);
                         sink.SubmitPriorityTarget(new PriorityTargetSpec
                         {
@@ -1494,7 +1571,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var c = ref _casts[i];
-                var spec = HazardSpec.Circle(c.OriginXZ, 10f, c.StartSec, c.EndSec, ownerEntityId: c.CasterId, id: ActionId + (uint)i, actionId: ActionId);
+                var spec = HazardSpec.Circle(c.OriginXZ, 10f, c.StartSec, c.EndSec, ownerEntityId: c.CasterId, id: HazardSpec.InstanceId(ActionId, c.Seq), actionId: ActionId);
                 sink.SubmitHazard(in spec);
                 sink.SubmitPriorityTarget(new PriorityTargetSpec
                 {
@@ -1525,6 +1602,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct Sequence
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public int Step;
             public float StartSec;
@@ -1533,6 +1611,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly Sequence[] _sequences = new Sequence[MaxSequences];
         private int _count;
+        private uint _nextSeq;
 
         public CE23ExplosiveCountdownComponent(EncounterModule module)
             : base(module)
@@ -1543,6 +1622,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             Array.Clear(_sequences, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1559,6 +1639,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
             _sequences[_count++] = new Sequence
             {
+                Seq = ++_nextSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 Step = 0,
                 StartSec = nowSec,
@@ -1623,9 +1704,9 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 ref readonly var s = ref _sequences[i];
                 var spec = s.Step switch
                 {
-                    0 => HazardSpec.Donut(s.OriginXZ, 11f, 18f, s.StartSec, s.NextHitSec, id: Step1ActionId + (uint)i, actionId: Step1ActionId),
-                    1 => HazardSpec.Donut(s.OriginXZ, 5f, 12f, s.StartSec, s.NextHitSec, id: Step2ActionId + (uint)i, actionId: Step2ActionId),
-                    _ => HazardSpec.Circle(s.OriginXZ, 6f, s.StartSec, s.NextHitSec, id: Step3ActionId + (uint)i, actionId: Step3ActionId)
+                    0 => HazardSpec.Donut(s.OriginXZ, 11f, 18f, s.StartSec, s.NextHitSec, id: HazardSpec.InstanceId(Step1ActionId, s.Seq), actionId: Step1ActionId),
+                    1 => HazardSpec.Donut(s.OriginXZ, 5f, 12f, s.StartSec, s.NextHitSec, id: HazardSpec.InstanceId(Step2ActionId, s.Seq), actionId: Step2ActionId),
+                    _ => HazardSpec.Circle(s.OriginXZ, 6f, s.StartSec, s.NextHitSec, id: HazardSpec.InstanceId(Step3ActionId, s.Seq), actionId: Step3ActionId)
                 };
                 sink.SubmitHazard(in spec);
             }
@@ -1679,7 +1760,9 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly Vector2[] _positions = new Vector2[MaxMines];
         private readonly float[] _spawnTimes = new float[MaxMines];
+        private readonly uint[] _seqs = new uint[MaxMines];
         private int _count;
+        private uint _nextSeq;
 
         public CE24LightningRodComponent(EncounterModule module)
             : base(module)
@@ -1695,7 +1778,9 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             Array.Clear(_positions, 0, _count);
             Array.Clear(_spawnTimes, 0, _count);
+            Array.Clear(_seqs, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1713,6 +1798,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 {
                     _positions[_count] = caster.PosXZ;
                     _spawnTimes[_count] = nowSec;
+                    _seqs[_count] = ++_nextSeq;
                     _count++;
                 }
             }
@@ -1749,7 +1835,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             {
                 for (var i = 0; i < _count; i++)
                 {
-                    var spec = HazardSpec.Circle(_positions[i], 8f, world.NowSec, _spawnTimes[i] + 12f, id: LightningRodActionId + (uint)i, dangerWeight: 4f, actionId: LightningRodActionId);
+                    var spec = HazardSpec.Circle(_positions[i], 8f, world.NowSec, _spawnTimes[i] + 12f, id: HazardSpec.InstanceId(LightningRodActionId, _seqs[i]), dangerWeight: 4f, actionId: LightningRodActionId);
                     sink.SubmitHazard(in spec);
                 }
                 return;
@@ -1808,9 +1894,11 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             {
                 Array.Copy(_positions, index + 1, _positions, index, remaining);
                 Array.Copy(_spawnTimes, index + 1, _spawnTimes, index, remaining);
+                Array.Copy(_seqs, index + 1, _seqs, index, remaining);
             }
             _positions[--_count] = Vector2.Zero;
             _spawnTimes[_count] = 0f;
+            _seqs[_count] = 0u;
         }
     }
 
@@ -1830,6 +1918,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct LaserAoe
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float StartSec;
@@ -1841,6 +1930,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private int _bartizanCount;
         private readonly LaserAoe[] _aoes = new LaserAoe[MaxAoes];
         private int _aoeCount;
+        private uint _nextSeq;
 
         public CE24ElectrochemicalReactionComponent(EncounterModule module, CE24LightningRodComponent rods)
             : base(module)
@@ -1854,6 +1944,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             Array.Clear(_aoes, 0, _aoeCount);
             _bartizanCount = 0;
             _aoeCount = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1895,6 +1986,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 {
                     _aoes[_aoeCount++] = new LaserAoe
                     {
+                        Seq = ++_nextSeq,
                         OriginXZ = _bartizans[foundIdx].PositionXZ,
                         FacingRad = source.FacingRad,
                         StartSec = nowSec,
@@ -1940,7 +2032,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
-                var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 50f, 12.5f, a.StartSec, a.EndSec, id: ReactionActionId + (uint)i, dangerWeight: 2f, actionId: ReactionActionId);
+                var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 50f, 12.5f, a.StartSec, a.EndSec, id: HazardSpec.InstanceId(ReactionActionId, a.Seq), dangerWeight: 2f, actionId: ReactionActionId);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2239,6 +2331,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct RotatingSequence
         {
+            public uint Seq;
             public float FacingRad;
             public float IncrementRad;
             public float NextActivationSec;
@@ -2253,6 +2346,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly RotatingSequence[] _sequences = new RotatingSequence[2];
         private int _sequenceCount;
+        private uint _nextSeq;
 
         public CE32TrainComponent(EncounterModule module)
             : base(module)
@@ -2266,6 +2360,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             _pendingActivationSec = 0f;
             _pendingCasts = 0;
             _sequenceCount = 0;
+            _nextSeq = 0u;
             _sequences[0] = default;
             _sequences[1] = default;
         }
@@ -2363,7 +2458,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                     halfAngleRad: HalfAngleRad,
                     startSec: world.NowSec,
                     endSec: s.NextActivationSec,
-                    id: BasicTrainingFFirst + (uint)i,
+                    id: HazardSpec.InstanceId(BasicTrainingFFirst, s.Seq),
                     isRotating: true,
                     angularVelocityRadPerSec: angVel,
                     motionRefSec: world.NowSec);
@@ -2395,6 +2490,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             {
                 _sequences[i] = new RotatingSequence
                 {
+                    Seq = ++_nextSeq,
                     FacingRad = _pendingRotations[i],
                     IncrementRad = _pendingIncrementRad,
                     NextActivationSec = _pendingActivationSec,
@@ -2542,7 +2638,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
                 {
                     if (!isMatch)
                     {
-                        var spec = HazardSpec.Circle(towerPos, 5f, world.NowSec, _endSec, id: _activeActionId + j, dangerWeight: 3f, actionId: _activeActionId);
+                        var spec = HazardSpec.Circle(towerPos, 5f, world.NowSec, _endSec, id: HazardSpec.InstanceId(_activeActionId, j), dangerWeight: 3f, actionId: _activeActionId);
                         sink.SubmitHazard(in spec);
                     }
                 }
@@ -2745,6 +2841,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct ConeAoe
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float StartSec;
@@ -2755,6 +2852,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         private int _corpseCount;
         private readonly ConeAoe[] _aoes = new ConeAoe[MaxAoes];
         private int _aoeCount;
+        private uint _nextSeq;
 
         public CE33ThunderboltComponent(EncounterModule module)
             : base(module)
@@ -2767,6 +2865,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             Array.Clear(_aoes, 0, _aoeCount);
             _corpseCount = 0;
             _aoeCount = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -2846,7 +2945,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
-                var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 45f, HalfAngleRad, a.StartSec, a.EndSec, id: ThunderboltActionId + (uint)i, actionId: ThunderboltActionId);
+                var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 45f, HalfAngleRad, a.StartSec, a.EndSec, id: HazardSpec.InstanceId(ThunderboltActionId, a.Seq), actionId: ThunderboltActionId);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -2858,6 +2957,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
             _aoes[_aoeCount++] = new ConeAoe
             {
+                Seq = ++_nextSeq,
                 OriginXZ = originXZ,
                 FacingRad = facingRad,
                 StartSec = nowSec,
@@ -2996,6 +3096,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct EyeAoe
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float StartSec;
             public float EndSec;
@@ -3004,6 +3105,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private readonly EyeAoe[] _eyes = new EyeAoe[MaxEyes];
         private int _count;
+        private uint _nextSeq;
 
         public CE34GlimmerInTheDarkComponent(EncounterModule module)
             : base(module)
@@ -3014,6 +3116,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             Array.Clear(_eyes, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -3028,6 +3131,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
             _eyes[_count++] = new EyeAoe
             {
+                Seq = ++_nextSeq,
                 OriginXZ = actor.PosXZ,
                 StartSec = nowSec,
                 EndSec = nowSec + 4.9f,
@@ -3067,7 +3171,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var e = ref _eyes[i];
-                var spec = HazardSpec.Circle(e.OriginXZ, 6f, e.StartSec, e.EndSec, id: GlimmerActionId + (uint)i, actionId: GlimmerActionId);
+                var spec = HazardSpec.Circle(e.OriginXZ, 6f, e.StartSec, e.EndSec, id: HazardSpec.InstanceId(GlimmerActionId, e.Seq), actionId: GlimmerActionId);
                 sink.SubmitHazard(in spec);
             }
         }
@@ -3089,6 +3193,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private struct EyeGaze
         {
+            public ulong CasterId;
             public Vector2 OriginXZ;
             public float StartSec;
             public float EndSec;
@@ -3122,6 +3227,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             {
                 _eyes[_count++] = new EyeGaze
                 {
+                    CasterId = caster.EntityId,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     StartSec = nowSec,
                     EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f
@@ -3136,11 +3242,54 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == FalseDemonEyeActionId)
+                RemoveEye(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == FalseDemonEyeActionId)
+                RemoveEye(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+        }
+
+        private void RemoveEye(ulong casterId, Vector2 posXZ)
+        {
+            if (casterId != 0UL)
             {
-                Array.Clear(_eyes, 0, _count);
-                _count = 0;
-                _inverted = false;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_eyes[i].CasterId == casterId)
+                    {
+                        RemoveEyeAt(i);
+                        break;
+                    }
+                }
             }
+            else if (_count > 0)
+            {
+                var bestIdx = 0;
+                var bestDistSq = Vector2.DistanceSquared(_eyes[0].OriginXZ, posXZ);
+                for (var i = 1; i < _count; i++)
+                {
+                    var dSq = Vector2.DistanceSquared(_eyes[i].OriginXZ, posXZ);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestIdx = i;
+                    }
+                }
+                RemoveEyeAt(bestIdx);
+            }
+
+            if (_count == 0)
+                _inverted = false;
+        }
+
+        private void RemoveEyeAt(int index)
+        {
+            var remaining = _count - index - 1;
+            if (remaining > 0)
+                Array.Copy(_eyes, index + 1, _eyes, index, remaining);
+            _eyes[--_count] = default;
         }
 
         public override void Update(in EncounterWorldView world)

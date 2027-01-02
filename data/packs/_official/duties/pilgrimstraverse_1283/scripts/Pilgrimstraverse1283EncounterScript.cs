@@ -46,6 +46,7 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
         private struct Entry
         {
             public uint HazardId;
+            public uint ActionId;
             public Vector2 OriginXZ;
             public float InnerRadius;
             public float OuterRadius;
@@ -91,6 +92,7 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
             _entries[_count++] = new Entry
             {
                 HazardId = cast.ActionId ^ (_nextSeq++ * 2654435761u),
+                ActionId = cast.ActionId,
                 OriginXZ = pos,
                 InnerRadius = inner,
                 OuterRadius = inner + 5f,
@@ -130,7 +132,7 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
                 return;
 
             ref readonly var e = ref _entries[0];
-            sink.SubmitHazard(HazardSpec.Donut(e.OriginXZ, e.InnerRadius, e.OuterRadius, e.StartSec, e.EndSec, id: e.HazardId));
+            sink.SubmitHazard(HazardSpec.Donut(e.OriginXZ, e.InnerRadius, e.OuterRadius, e.StartSec, e.EndSec, id: e.HazardId, actionId: e.ActionId));
         }
     }
 
@@ -223,7 +225,7 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
                 var baseId = OidVoidzone ^ unchecked((uint)vz.EntityId);
                 if (!_zones[i].IsMoving)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(pos, StationaryObstacleRadius, world.NowSec, world.NowSec + 1.5f, id: baseId, dangerWeight: 2.5f));
+                    sink.SubmitHazard(HazardSpec.Circle(pos, StationaryObstacleRadius, world.NowSec, world.NowSec + 3600f, id: baseId, dangerWeight: 2.5f));
                     continue;
                 }
 
@@ -279,6 +281,7 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
         private struct Entry
         {
             public uint HazardId;
+            public uint ActionId;
             public EntryShape Shape;
             public Vector2 OriginXZ;
             public float FacingRad;
@@ -320,9 +323,11 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
             var bossPos = caster.PosXZ;
             var fakePos = bossPos + (9f * MechanicsMath.DirectionFromFacing(rotAdj));
 
+            var reachActionId = cast.ActionId == AidGrip1 ? AidReach1 : AidReach2;
             _entries[_count++] = new Entry
             {
                 HazardId = cast.ActionId ^ (_nextSeq++ * 2654435761u),
+                ActionId = cast.ActionId,
                 Shape = EntryShape.Rect15,
                 OriginXZ = loc,
                 FacingRad = rot,
@@ -331,7 +336,8 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
             };
             _entries[_count++] = new Entry
             {
-                HazardId = AidReach1 ^ (_nextSeq++ * 2654435761u),
+                HazardId = reachActionId ^ (_nextSeq++ * 2654435761u),
+                ActionId = reachActionId,
                 Shape = EntryShape.Rect30,
                 OriginXZ = fakePos,
                 FacingRad = rotAdj,
@@ -383,9 +389,9 @@ public sealed class Pilgrimstraverse1283EncounterScript : EncounterModule, IEnco
                 ref readonly var e = ref _entries[i];
                 var spec = e.Shape switch
                 {
-                    EntryShape.Rect15 => HazardSpec.Rect(e.OriginXZ, e.FacingRad, 60f, 15f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 2f),
-                    EntryShape.Rect30 => HazardSpec.Rect(e.OriginXZ, e.FacingRad, 60f, 30f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 1f),
-                    _ => HazardSpec.Cone(e.OriginXZ, e.FacingRad, 30f, 110f * DegToRad, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 2f)
+                    EntryShape.Rect15 => HazardSpec.Rect(e.OriginXZ, e.FacingRad, 60f, 15f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 2f, actionId: e.ActionId),
+                    EntryShape.Rect30 => HazardSpec.Rect(e.OriginXZ, e.FacingRad, 60f, 30f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 1f, actionId: e.ActionId),
+                    _ => HazardSpec.Cone(e.OriginXZ, e.FacingRad, 30f, 110f * DegToRad, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: 2f, actionId: e.ActionId)
                 };
                 sink.SubmitHazard(in spec);
             }

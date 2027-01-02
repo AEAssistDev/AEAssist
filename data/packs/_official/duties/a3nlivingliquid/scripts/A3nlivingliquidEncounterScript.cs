@@ -256,10 +256,29 @@ public sealed class A3nlivingliquidEncounterScript : EcsEncounterModule
             if (cast.ActionId != AidDrainage)
                 return;
 
+            var targetId = cast.TargetEntityId;
+            var casterId = caster.EntityId;
+            var removed = false;
             for (var i = _count - 1; i >= 0; i--)
             {
-                if (cast.TargetEntityId == 0UL || _entries[i].PlayerId == cast.TargetEntityId || _entries[i].BossId == caster.EntityId)
+                var matchTarget = targetId != 0UL && _entries[i].PlayerId == targetId;
+                var matchBoss = casterId != 0UL && _entries[i].BossId == casterId;
+                if (matchTarget || matchBoss)
+                {
                     RemoveAt(i);
+                    removed = true;
+                }
+            }
+
+            if (!removed && targetId == 0UL && casterId == 0UL && _count > 0)
+            {
+                var earliestIdx = 0;
+                for (var i = 1; i < _count; i++)
+                {
+                    if (_entries[i].EndSec < _entries[earliestIdx].EndSec)
+                        earliestIdx = i;
+                }
+                RemoveAt(earliestIdx);
             }
         }
 

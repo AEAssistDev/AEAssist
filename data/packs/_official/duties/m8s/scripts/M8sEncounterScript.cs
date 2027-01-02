@@ -602,7 +602,7 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                     {
                         if ((_teleporterMask & (1u << i)) != 0u && Vector2.DistanceSquared(pos, TeleporterPositions[i]) <= 2.25f)
                         {
-                            sink.SubmitHazard(HazardSpec.Circle(TeleporterPositions[i], 1.5f, world.NowSec, world.NowSec + 1f, targetPartyMask: selfMask, actionId: 0u));
+                            sink.SubmitHazard(HazardSpec.Circle(TeleporterPositions[i], 1.5f, world.NowSec, world.NowSec + 3600f, targetPartyMask: selfMask, actionId: 0u));
                             break;
                         }
                     }
@@ -925,16 +925,58 @@ public sealed class M8sEncounterScript : EcsEncounterModule
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            switch (cast.ActionId)
+            ClearCast(caster.EntityId, cast.ActionId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            ClearCast(caster.EntityId, cast.ActionId);
+        }
+
+        private void ClearCast(ulong casterId, uint actionId)
+        {
+            switch (actionId)
             {
                 case AidStonefangCircle:
-                    _count = 0;
                     _isStoneBait = false;
+                    RemoveAoeByCasterAndAction(casterId, actionId);
                     break;
                 case AidWindfangDonut:
-                    _count = 0;
                     _isWindBait = false;
+                    RemoveAoeByCasterAndAction(casterId, actionId);
                     break;
+                case AidStonefangCross1:
+                case AidStonefangCross2:
+                case AidWindfangCross1:
+                case AidWindfangCross2:
+                    RemoveAoeByCasterAndAction(casterId, actionId);
+                    break;
+            }
+        }
+
+        private void RemoveAoeByCasterAndAction(ulong casterId, uint actionId)
+        {
+            if (casterId != 0UL)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_aoes[i].ActionId == actionId && _aoes[i].OwnerEntityId == casterId)
+                    {
+                        _aoes[i] = _aoes[--_count];
+                        _aoes[_count] = default;
+                    }
+                }
+                return;
+            }
+
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_aoes[i].ActionId == actionId)
+                {
+                    _aoes[i] = _aoes[--_count];
+                    _aoes[_count] = default;
+                    break;
+                }
             }
         }
 
@@ -1093,6 +1135,14 @@ public sealed class M8sEncounterScript : EcsEncounterModule
 
         private void AddAoe(in HazardSpec spec)
         {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_aoes[i].ActionId == spec.ActionId && _aoes[i].OwnerEntityId == spec.OwnerEntityId)
+                {
+                    _aoes[i] = spec;
+                    return;
+                }
+            }
             if (_count < _aoes.Length)
                 _aoes[_count++] = spec;
         }
@@ -2452,7 +2502,7 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                         actors[i].PosXZ,
                         3.5f,
                         world.NowSec,
-                        world.NowSec + 1.5f,
+                        world.NowSec + 3600f,
                         HazardCertainty.DeterministicStatic,
                         actors[i].EntityId,
                         oid ^ unchecked((uint)actors[i].EntityId),
@@ -3495,6 +3545,8 @@ public sealed class M8sEncounterScript : EcsEncounterModule
     private sealed class TwofoldTempestComponent(EncounterModule module) : EncounterComponent(module)
     {
         private readonly Vector2[] _voidzones = new Vector2[3];
+        private readonly ulong[] _voidzoneKeys = new ulong[3];
+        private uint _nextVoidzoneSeq;
         private int _voidzoneCount;
         private bool _tetherActive;
         private ulong _tetherTargetId;
@@ -3525,7 +3577,11 @@ public sealed class M8sEncounterScript : EcsEncounterModule
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
             if (actor.DataId == OidWindVoidzone && _voidzoneCount < _voidzones.Length)
-                _voidzones[_voidzoneCount++] = actor.PosXZ;
+            {
+                _voidzones[_voidzoneCount] = actor.PosXZ;
+                _voidzoneKeys[_voidzoneCount] = actor.EntityId != 0UL ? actor.EntityId : ++_nextVoidzoneSeq;
+                _voidzoneCount++;
+            }
         }
 
         public override void OnActorEState(in EncounterActor actor, ushort state, float nowSec)
@@ -3547,7 +3603,10 @@ public sealed class M8sEncounterScript : EcsEncounterModule
             if (bestIdx < 0)
                 bestIdx = 0;
             for (var i = bestIdx; i < _voidzoneCount - 1; i++)
+            {
                 _voidzones[i] = _voidzones[i + 1];
+                _voidzoneKeys[i] = _voidzoneKeys[i + 1];
+            }
             _voidzoneCount--;
         }
 
@@ -3628,7 +3687,7 @@ public sealed class M8sEncounterScript : EcsEncounterModule
             var script = Module as M8sEncounterScript;
 
             for (var i = 0; i < _voidzoneCount; i++)
-                sink.SubmitHazard(HazardSpec.Circle(_voidzones[i], 9f, world.NowSec, world.NowSec + 60f, id: OidWindVoidzone ^ unchecked((uint)(i + 1)), actionId: AidTwofoldTempestCircle));
+                sink.SubmitHazard(HazardSpec.Circle(_voidzones[i], 9f, world.NowSec, world.NowSec + 60f, id: HazardSpec.InstanceId(OidWindVoidzone, _voidzoneKeys[i]), actionId: AidTwofoldTempestCircle));
 
             var activationSec = _activationSec;
             if (_tetherActive && activationSec > 0f && world.NowSec > activationSec + 3f)

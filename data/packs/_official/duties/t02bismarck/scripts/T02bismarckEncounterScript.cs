@@ -567,9 +567,9 @@ public sealed class T02bismarckEncounterScript : EncounterModule, IEncounterScri
                     ConeRadius,
                     ConeHalfAngleRad,
                     world.NowSec,
-                    world.NowSec + 1.5f,
+                    world.NowSec + 3600f,
                     ownerEntityId: sanuwa.EntityId,
-                    id: actionId, actionId: actionId));
+                    id: actionId, actionId: actionId) with { IsContinuousAvoidance = true });
             }
             else
             {

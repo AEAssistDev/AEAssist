@@ -64,6 +64,42 @@
   ],
   "nodes": [
     {
+      "id": "wp_entrance_0",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -414.022,
+        "y": 106.963,
+        "z": 158.088
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_1_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -320.022,
+        "y": 87.61,
+        "z": 192.088
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -388.022,
+          "y": 100.398,
+          "z": 172.088
+        },
+        {
+          "x": -356.022,
+          "y": 94.989,
+          "z": 196.088
+        }
+      ],
+      "clearRadiusYalms": 14,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_1",
       "kind": "Transition",
       "label": "auto_transition",

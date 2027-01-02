@@ -239,7 +239,7 @@ public sealed class D25stonevigilhardEncounterScript : MultiBossEncounterScript
                         actor.PosXZ,
                         5f,
                         world.NowSec,
-                        world.NowSec + 1.0f,
+                        world.NowSec + 3600f,
                         ownerEntityId: actor.EntityId,
                         id: AidCannonballRicochet + (uint)seenCount,
                         actionId: AidCannonballRicochet));

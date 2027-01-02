@@ -300,7 +300,7 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
                         hazardId = WaterPuddleDataId;
 
                     var spec = HazardSpec.Circle(
-                        actor.PosXZ, 8f, world.NowSec, world.NowSec + 1.0f,
+                        actor.PosXZ, 8f, world.NowSec, world.NowSec + 3600f,
                         HazardCertainty.DeterministicStatic, actor.EntityId, hazardId, dangerWeight: 2.5f);
                     sink.SubmitHazard(in spec);
                 }
@@ -564,6 +564,7 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
             private struct BaitEntry
             {
                 public ulong TargetId;
+                public ulong CasterId;
                 public ChaosKind Kind;
                 public float EndSec;
                 public float RotationRad;
@@ -666,6 +667,7 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
 
                 if (matchIndex >= 0)
                 {
+                    _baits[matchIndex].CasterId = caster.EntityId;
                     _baits[matchIndex].EndSec = endSec;
                     _baits[matchIndex].RotationRad = cast.RotationRad;
                     _baits[matchIndex].HasCastLocation = cast.HasLocation;
@@ -680,6 +682,7 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
                 _baits[_count++] = new BaitEntry
                 {
                     TargetId = targetId,
+                    CasterId = caster.EntityId,
                     Kind = kind,
                     EndSec = endSec,
                     RotationRad = cast.RotationRad,
@@ -693,21 +696,21 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
             {
                 if (!TryMapActionKind(cast.ActionId, out var kind))
                     return;
-                ClearResolved(kind, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId, nowSec);
+                ClearResolved(kind, caster.EntityId, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId, nowSec);
             }
 
             public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (!TryMapActionKind(cast.ActionId, out var kind))
                     return;
-                ClearResolved(kind, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId, nowSec);
+                ClearResolved(kind, caster.EntityId, cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.CastTargetId, nowSec);
             }
 
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (!TryMapActionKind(cast.ActionId, out var kind))
                     return;
-                ClearResolved(kind, cast.TargetEntityId, nowSec);
+                ClearResolved(kind, caster.EntityId, cast.TargetEntityId, nowSec);
             }
 
             public override void OnActorDeath(in EncounterActor actor, float nowSec) => RemoveByTarget(actor.EntityId);
@@ -832,13 +835,15 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
                 return false;
             }
 
-            private void ClearResolved(ChaosKind kind, ulong targetId, float nowSec)
+            private void ClearResolved(ChaosKind kind, ulong casterId, ulong targetId, float nowSec)
             {
                 for (var i = _count - 1; i >= 0; i--)
                 {
                     if (_baits[i].Kind != kind)
                         continue;
-                    if (targetId == 0UL || _baits[i].TargetId == targetId || _baits[i].EndSec <= nowSec + 0.6f)
+                    if ((targetId != 0UL && _baits[i].TargetId == targetId)
+                        || (casterId != 0UL && _baits[i].CasterId == casterId)
+                        || _baits[i].EndSec <= nowSec + 0.6f)
                         RemoveAt(i);
                 }
             }

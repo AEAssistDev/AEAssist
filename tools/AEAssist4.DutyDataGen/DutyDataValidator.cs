@@ -220,6 +220,7 @@ public static partial class DutyDataValidator
         var seenManifestCfc = new HashSet<uint>();
         var manifestByKey = new Dictionary<string, DutyManifestEntry>(StringComparer.OrdinalIgnoreCase);
         var manifestByScriptDir = new Dictionary<string, DutyManifestEntry>(StringComparer.OrdinalIgnoreCase);
+        var strategiesByDutyKey = new Dictionary<string, (DutyStrategiesDocument Strategies, DutyWaymarksDocument? Waymarks)>(StringComparer.OrdinalIgnoreCase);
         var matchedTerritories = filterSet is not null ? new HashSet<uint>() : null;
         var matchedKeys = filterSet is not null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
 
@@ -281,7 +282,10 @@ public static partial class DutyDataValidator
                 waymarksDoc = ValidateWaymarksFile(fullRoot, entry, meta, stratResult.Ids, report);
 
             if (stratResult.Doc is not null)
+            {
                 GroupingGuardrailChecker.ValidateStrategiesIntegrity(entry.DutyKey, stratResult.Doc, waymarksDoc, report.Errors.Add);
+                strategiesByDutyKey[entry.DutyKey] = (stratResult.Doc, waymarksDoc);
+            }
         }
 
         if (filterSet is not null && matchedKeys is not null)
@@ -308,7 +312,7 @@ public static partial class DutyDataValidator
         if (filterSet is null)
             RejectLegacyFactsArtifacts(fullRoot, report);
         var resolvedCacheDir = ResolveDefaultCacheDir(fullRoot, scriptCacheDir);
-        ValidateEncounterScriptsRoslyn(dutiesDir, manifestByScriptDir, manifestByKey, matchedKeys, resolvedCacheDir, bypassScriptCache, report);
+        ValidateEncounterScriptsRoslyn(dutiesDir, manifestByScriptDir, manifestByKey, strategiesByDutyKey, matchedKeys, resolvedCacheDir, bypassScriptCache, report);
         ValidateFlowScripts(fullRoot, dutiesDir, referencedFlowScripts, filterSet is not null, report);
 
         if (filterSet is null)
@@ -638,6 +642,7 @@ public static partial class DutyDataValidator
         string dutiesDir,
         Dictionary<string, DutyManifestEntry> manifestByScriptDir,
         Dictionary<string, DutyManifestEntry> manifestByKey,
+        Dictionary<string, (DutyStrategiesDocument Strategies, DutyWaymarksDocument? Waymarks)> strategiesByDutyKey,
         HashSet<string>? dutyKeyFilter,
         string cacheDir,
         bool bypassCache,
@@ -791,9 +796,11 @@ public static partial class DutyDataValidator
                         return;
                     }
 
+                    string effectiveDutyKey = group.GroupKey;
                     if (manifestByScriptDir.TryGetValue(group.FullDir, out var manEntry)
                         || manifestByKey.TryGetValue(group.GroupKey, out manEntry))
                     {
+                        effectiveDutyKey = manEntry.DutyKey;
                         if (!string.Equals(instance.DutyKey, manEntry.DutyKey, StringComparison.OrdinalIgnoreCase))
                             errors.Enqueue($"[script:{group.GroupKey}] Script DutyKey '{instance.DutyKey}' != manifest '{manEntry.DutyKey}'.");
                         if (instance.TerritoryId != manEntry.TerritoryId)
@@ -801,6 +808,17 @@ public static partial class DutyDataValidator
                     }
 
                     ArenaScriptInvariantChecker.CheckRuntimeInstance(group.GroupKey, instance, errors.Enqueue, warnings.Enqueue);
+                    if (strategiesByDutyKey.TryGetValue(effectiveDutyKey, out var stratPair))
+                    {
+                        var hasDynamicArena = ScriptUsesDynamicArenaModifiers(sources);
+                        GroupingGuardrailChecker.ValidateStrategyAnchorsAgainstBounds(
+                            effectiveDutyKey,
+                            instance,
+                            stratPair.Strategies,
+                            stratPair.Waymarks,
+                            errors.Enqueue,
+                            hasDynamicArenaModifiers: hasDynamicArena);
+                    }
                     ArenaScriptInvariantChecker.CheckSyntaxTrees(group.GroupKey, sources, errors.Enqueue, warnings.Enqueue);
                     CheckEmptyRegisterBossCalls(group.GroupKey, sources, errors.Enqueue);
                     GroupingGuardrailChecker.CheckSyntaxTrees(group.GroupKey, sources, errors.Enqueue);
@@ -833,6 +851,22 @@ public static partial class DutyDataValidator
 
     [GeneratedRegex(@"\bTODO\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TodoMarkerRegex();
+
+    private static bool ScriptUsesDynamicArenaModifiers(ScriptSource[] sources)
+    {
+        for (var i = 0; i < sources.Length; i++)
+        {
+            var text = sources[i].SourceText;
+            if (string.IsNullOrEmpty(text))
+                continue;
+            if (text.Contains("SetArenaModifier", StringComparison.Ordinal)
+                || text.Contains("SetCurrentBounds", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     internal static void CheckEmptyRegisterBossCalls(string groupKey, ScriptSource[] sources, Action<string> addError)
     {

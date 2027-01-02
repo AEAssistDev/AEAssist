@@ -472,7 +472,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
         {
             if (_inP2 && _outerRingDangerous)
             {
-                sink.SubmitHazard(HazardSpec.Donut(ArenaCenterXZ, 34f, 40f, world.NowSec, world.NowSec + 1f, id: 0x010002u, dangerWeight: 5f, actionId: AidDarkDominion));
+                sink.SubmitHazard(HazardSpec.Donut(ArenaCenterXZ, 34f, 40f, world.NowSec, world.NowSec + 3600f, id: 0x010002u, dangerWeight: 5f, actionId: AidDarkDominion));
             }
             else if (_telegraphMode == 3 && world.NowSec < _telegraphEndSec)
             {
@@ -762,7 +762,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                     backLengthYalms: backLen,
                     certainty: certainty,
                     ownerEntityId: b.EntityId,
-                    id: AidGrimEmbraceAoe + (uint)i,
+                    id: HazardSpec.InstanceId(AidGrimEmbraceAoe, b.EntityId),
                     dangerWeight: isSelf ? 2f : 3f,
                     actionId: AidGrimEmbraceAoe));
             }
@@ -784,6 +784,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
 
         private struct VolleyLine
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float FacingRad;
             public float StartSec;
@@ -792,6 +793,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
 
         private readonly VolleyLine[] _lines = new VolleyLine[MaxLines];
         private int _count;
+        private uint _nextSeq;
         private bool _bladeDanger;
 
         public RazingVolleyComponent(EncounterModule module) : base(module) { }
@@ -800,6 +802,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
         {
             Array.Clear(_lines, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             _bladeDanger = false;
         }
 
@@ -827,6 +830,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             }
             _lines[insertAt] = new VolleyLine
             {
+                Seq = ++_nextSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 FacingRad = cast.RotationRad,
                 StartSec = nowSec,
@@ -882,7 +886,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var line = ref _lines[i];
-                var spec = HazardSpec.Rect(line.OriginXZ, line.FacingRad, 45f, 4f, line.StartSec, line.EndSec, id: AidRazingVolleyParticleBeam + (uint)i, dangerWeight: weight, actionId: AidRazingVolleyParticleBeam);
+                var spec = HazardSpec.Rect(line.OriginXZ, line.FacingRad, 45f, 4f, line.StartSec, line.EndSec, id: HazardSpec.InstanceId(AidRazingVolleyParticleBeam, line.Seq), dangerWeight: weight, actionId: AidRazingVolleyParticleBeam);
                 if (line.EndSec < curDeadline)
                     sink.SubmitHazard(in spec);
                 else
@@ -1478,7 +1482,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                     f.EndSec,
                     isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: f.TargetId,
-                    id: AidFlareAoe + (uint)i,
+                    id: HazardSpec.InstanceId(AidFlareAoe, f.TargetId),
                     dangerWeight: isSelf ? 1f : 4f,
                     actionId: AidFlareAoe));
             }
@@ -1499,7 +1503,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                         s.EndSec,
                         HazardCertainty.DeterministicStatic,
                         s.TargetId,
-                        AidUnholyDarknessAoe ^ (uint)(i + 1),
+                        HazardSpec.InstanceId(AidUnholyDarknessAoe, s.TargetId),
                         dangerWeight: 3.5f,
                         actionId: AidUnholyDarknessAoe));
                 }
@@ -1771,7 +1775,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                 var center = CellCenter(i);
                 if (_isBroken[i])
                 {
-                    sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, world.NowSec + 1f, backLengthYalms: 3f, id: 0x020000u + (uint)i, dangerWeight: 5f, actionId: AidFloodOfDarkness2));
+                    sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, world.NowSec + 3600f, backLengthYalms: 3f, id: HazardSpec.InstanceId(0x020000u, (ulong)i), dangerWeight: 5f, actionId: AidFloodOfDarkness2));
                 }
                 else
                 {
@@ -1779,15 +1783,15 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                     if (i == playerCell)
                     {
                         if (rem < 6f)
-                            sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, MathF.Max(world.NowSec + 0.5f, bt), backLengthYalms: 3f, id: 0x020000u + (uint)i, dangerWeight: 4f, actionId: AidFloodOfDarkness2));
+                            sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, MathF.Max(world.NowSec + 0.5f, bt), backLengthYalms: 3f, id: HazardSpec.InstanceId(0x020000u, (ulong)i), dangerWeight: 4f, actionId: AidFloodOfDarkness2));
                     }
                     else if (rem < 6f)
                     {
-                        sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, MathF.Max(world.NowSec + 0.5f, bt), backLengthYalms: 3f, id: 0x020000u + (uint)i, dangerWeight: 2.5f, actionId: AidFloodOfDarkness2));
+                        sink.SubmitHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, MathF.Max(world.NowSec + 0.5f, bt), backLengthYalms: 3f, id: HazardSpec.InstanceId(0x020000u, (ulong)i), dangerWeight: 2.5f, actionId: AidFloodOfDarkness2));
                     }
                     else
                     {
-                        sink.SubmitFutureHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, bt, backLengthYalms: 3f, id: 0x020000u + (uint)i, dangerWeight: 2f, actionId: AidFloodOfDarkness2));
+                        sink.SubmitFutureHazard(HazardSpec.Rect(center, 0f, 3f, 3f, world.NowSec, bt, backLengthYalms: 3f, id: HazardSpec.InstanceId(0x020000u, (ulong)i), dangerWeight: 2f, actionId: AidFloodOfDarkness2));
                     }
                 }
             }
@@ -1925,7 +1929,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                     e.ExpireSec,
                     isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: e.EntityId,
-                    id: AidDarkEnergyParticleBeam + (uint)i,
+                    id: HazardSpec.InstanceId(AidDarkEnergyParticleBeam, e.EntityId),
                     dangerWeight: isSelf ? 1.5f : 3f,
                     actionId: AidDarkEnergyParticleBeam));
             }
@@ -2136,7 +2140,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                 if (kind == 1 || kind == 2)
                 {
                     var offset = kind == 1 ? 90f * DegToRad : -90f * DegToRad;
-                    sink.SubmitHazard(HazardSpec.Cone(addPos, MechanicsMath.NormalizeSignedAngle(addFacing + offset), 15f, 90f * DegToRad, world.NowSec, act, id: AidArtOfDarknessAoeL + (uint)i, dangerWeight: 4f, actionId: AidArtOfDarknessAoeL));
+                    sink.SubmitHazard(HazardSpec.Cone(addPos, MechanicsMath.NormalizeSignedAngle(addFacing + offset), 15f, 90f * DegToRad, world.NowSec, act, id: HazardSpec.InstanceId(AidArtOfDarknessAoeL, q.EntityId), dangerWeight: 4f, actionId: AidArtOfDarknessAoeL));
                 }
                 else if (kind == 3 || kind == 4)
                 {
@@ -2166,7 +2170,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                             ref readonly var target = ref world.Party[_sortOrder[k]];
                             var facing = MechanicsMath.FacingBetween(addPos, target.PosXZ);
                             var isSelf = target.EntityId == world.Player.EntityId;
-                            sink.SubmitHazard(HazardSpec.Rect(addPos, facing, 22f, 2.5f, world.NowSec, act, certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic, ownerEntityId: target.EntityId, id: AidHyperFocusedParticleBeamAoe + (uint)(i * 8 + k), dangerWeight: isSelf ? 1.5f : 3.5f, actionId: AidHyperFocusedParticleBeamAoe));
+                            sink.SubmitHazard(HazardSpec.Rect(addPos, facing, 22f, 2.5f, world.NowSec, act, certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic, ownerEntityId: target.EntityId, id: HazardSpec.InstanceId(HazardSpec.InstanceId(AidHyperFocusedParticleBeamAoe, q.EntityId), target.EntityId), dangerWeight: isSelf ? 1.5f : 3.5f, actionId: AidHyperFocusedParticleBeamAoe));
                         }
                     }
                     else
@@ -2682,6 +2686,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
 
         private struct SeedCast
         {
+            public uint Seq;
             public Vector2 OriginXZ;
             public float StartSec;
             public float EndSec;
@@ -2698,6 +2703,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
         private int _baitCount;
         private readonly SeedCast[] _casts = new SeedCast[MaxEntries];
         private int _castCount;
+        private uint _nextCastSeq;
         private readonly VineTether[] _tethers = new VineTether[MaxEntries];
         private int _tetherCount;
         private readonly ulong[] _vineBaiters = new ulong[MaxEntries];
@@ -2711,6 +2717,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             _baitCount = 0;
             Array.Clear(_casts, 0, _castCount);
             _castCount = 0;
+            _nextCastSeq = 0u;
             Array.Clear(_tethers, 0, _tetherCount);
             _tetherCount = 0;
             Array.Clear(_vineBaiters, 0, _vineBaiterCount);
@@ -2748,6 +2755,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             _baitCount = 0;
             _casts[_castCount++] = new SeedCast
             {
+                Seq = ++_nextCastSeq,
                 OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 StartSec = nowSec,
                 EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f
@@ -2835,7 +2843,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             for (var i = 0; i < _castCount; i++)
             {
                 ref readonly var c = ref _casts[i];
-                sink.SubmitHazard(HazardSpec.Circle(c.OriginXZ, 5f, c.StartSec, c.EndSec, id: AidEvilSeedAoe + (uint)i, dangerWeight: 3f, actionId: AidEvilSeedAoe));
+                sink.SubmitHazard(HazardSpec.Circle(c.OriginXZ, 5f, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(AidEvilSeedAoe, c.Seq), dangerWeight: 3f, actionId: AidEvilSeedAoe));
             }
 
             // Live EvilSeed voidzones (EventState != 7).
@@ -2843,7 +2851,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             {
                 ref readonly var actor = ref world.Actors[i];
                 if (actor.DataId == OidEvilSeed && actor.EventState != 7)
-                    sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, 5f, world.NowSec, world.NowSec + 1f, id: OidEvilSeed + (uint)i, dangerWeight: 2.5f, actionId: AidEvilSeedAoe));
+                    sink.SubmitHazard(HazardSpec.Circle(actor.PosXZ, 5f, world.NowSec, world.NowSec + 3600f, id: HazardSpec.InstanceId(OidEvilSeed, actor.EntityId), dangerWeight: 2.5f, actionId: AidEvilSeedAoe));
             }
 
             // Thorny Vine chains: stretch >= 25y away from partner.
@@ -3033,7 +3041,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                         _diffusiveEndSec,
                         isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: m.EntityId,
-                        id: AidDiffusiveForceParticleBeam + (uint)i,
+                        id: HazardSpec.InstanceId(AidDiffusiveForceParticleBeam, m.EntityId),
                         dangerWeight: isSelf ? 1f : 3.5f,
                         actionId: AidDiffusiveForceParticleBeam));
                 }
@@ -3053,7 +3061,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                         _diffusiveEndSec,
                         HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: a.EntityId,
-                        id: AidDiffusiveForceParticleBeam + 100u + (uint)allianceIdx,
+                        id: HazardSpec.InstanceId(AidDiffusiveForceParticleBeam, a.EntityId),
                         dangerWeight: 3.5f,
                         actionId: AidDiffusiveForceParticleBeam));
                     allianceIdx++;
@@ -3165,7 +3173,7 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                 // 9y half-width beam needs >1.7s to clear at 6y/s; give step 0 a 3.5s warning window.
                 var leadSec = step == 0 ? 3.5f : 1.6f;
                 var startSec = MathF.Max(world.NowSec, endSec - leadSec);
-                var spec = HazardSpec.Rect(_originXZ, facing, 40f, 9f, startSec, endSec, backLengthYalms: 40f, id: AidActivePivotParticleBeamAoe + (uint)step, dangerWeight: step == 0 ? 4.5f : 2.5f, actionId: AidActivePivotParticleBeamAoe);
+                var spec = HazardSpec.Rect(_originXZ, facing, 40f, 9f, startSec, endSec, backLengthYalms: 40f, id: HazardSpec.InstanceId(AidActivePivotParticleBeamAoe, (ulong)(5 - _remaining + step)), dangerWeight: step == 0 ? 4.5f : 2.5f, actionId: AidActivePivotParticleBeamAoe);
                 if (step == 0)
                     sink.SubmitHazard(in spec);
                 else

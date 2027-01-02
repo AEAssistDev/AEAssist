@@ -388,7 +388,9 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
             private int _prisonCount;
             private ulong _occupiedPrisonOwner;
             private readonly Vector2[] _hellmakerAoes = new Vector2[MaxHellmakerAoes];
+            private readonly uint[] _hellmakerAoeSeqs = new uint[MaxHellmakerAoes];
             private int _hellmakerAoeCount;
+            private uint _nextHellmakerSeq;
 
             public CellAndPrisonsComponent(EncounterModule module) : base(module) { }
 
@@ -402,6 +404,7 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                 _prisonCount = 0;
                 _occupiedPrisonOwner = 0UL;
                 _hellmakerAoeCount = 0;
+                _nextHellmakerSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -435,7 +438,11 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                             return;
                     }
                     if (_hellmakerAoeCount < MaxHellmakerAoes)
-                        _hellmakerAoes[_hellmakerAoeCount++] = pos;
+                    {
+                        _hellmakerAoes[_hellmakerAoeCount] = pos;
+                        _hellmakerAoeSeqs[_hellmakerAoeCount] = ++_nextHellmakerSeq;
+                        _hellmakerAoeCount++;
+                    }
                 }
                 else if (mapEffect.State == 0x00200004u)
                 {
@@ -443,7 +450,9 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                     {
                         if ((_hellmakerAoes[i] - pos).LengthSquared() < 0.25f)
                         {
-                            _hellmakerAoes[i] = _hellmakerAoes[--_hellmakerAoeCount];
+                            var last = --_hellmakerAoeCount;
+                            _hellmakerAoes[i] = _hellmakerAoes[last];
+                            _hellmakerAoeSeqs[i] = _hellmakerAoeSeqs[last];
                             return;
                         }
                     }
@@ -616,9 +625,9 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                             8f,
                             8f,
                             world.NowSec,
-                            world.NowSec + 1.0f,
+                            world.NowSec + 3600f,
                             backLengthYalms: 8f,
-                            id: 4359900u + (uint)i);
+                            id: HazardSpec.InstanceId(4359900u, _hellmakerAoeSeqs[i]));
                         sink.SubmitHazard(in spec);
                     }
                 }
@@ -1487,6 +1496,7 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
 
             private struct RectAoe
             {
+                public ulong CasterId;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -1516,6 +1526,7 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
                     var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f) + 3f;
                     _aoes[_count++] = new RectAoe
                     {
+                        CasterId = caster.EntityId,
                         OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                         FacingRad = cast.RotationRad,
                         EndSec = endSec,
@@ -1526,8 +1537,52 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (cast.ActionId == AidKeraunography)
-                    _count = 0;
+                if (cast.ActionId != AidKeraunography)
+                    return;
+
+                var removed = false;
+                if (caster.EntityId != 0UL)
+                {
+                    for (var i = _count - 1; i >= 0; i--)
+                    {
+                        if (_aoes[i].CasterId == caster.EntityId)
+                        {
+                            RemoveAt(i);
+                            removed = true;
+                        }
+                    }
+                }
+
+                if (!removed)
+                {
+                    var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    for (var i = _count - 1; i >= 0; i--)
+                    {
+                        if (Vector2.DistanceSquared(_aoes[i].OriginXZ, pos) <= 1f
+                            && MathF.Abs(MechanicsMath.NormalizeSignedAngle(_aoes[i].FacingRad - cast.RotationRad)) < 0.1f)
+                        {
+                            RemoveAt(i);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _aoes[i].EndSec + 1.5f)
+                        RemoveAt(i);
+                }
+            }
+
+            private void RemoveAt(int index)
+            {
+                var rem = _count - index - 1;
+                if (rem > 0)
+                    Array.Copy(_aoes, index + 1, _aoes, index, rem);
+                _aoes[--_count] = default;
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)

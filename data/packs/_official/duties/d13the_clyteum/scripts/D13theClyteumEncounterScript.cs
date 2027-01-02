@@ -273,7 +273,7 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
                 var distanceSq = Vector2.DistanceSquared(world.Player.PosXZ, ArenaCenter);
                 if (distanceSq > SafeRadius * SafeRadius && distanceSq <= FloorRadius * FloorRadius)
                     sink.SubmitHazard(HazardSpec.Donut(ArenaCenter, SafeRadius, FloorRadius,
-                        world.NowSec, world.NowSec + 1f, id: RingIndex, actionId: 0u));
+                        world.NowSec, world.NowSec + 3600f, id: RingIndex, actionId: 0u));
             }
         }
 

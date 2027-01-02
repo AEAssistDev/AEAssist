@@ -212,9 +212,9 @@
       "kind": "Interactable",
       "label": "Magitek Terminal",
       "position": {
-        "x": 174.78,
+        "x": 175.08,
         "y": 76,
-        "z": 3.76
+        "z": 3.66
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -231,6 +231,25 @@
       "maxInteractDistanceYalms": 3.5,
       "searchRadiusYalms": 20,
       "interactTimeoutSec": 15
+    },
+    {
+      "id": "trans_9b",
+      "kind": "Transition",
+      "label": "cutscene_transition",
+      "position": {
+        "x": 175.08,
+        "y": 76,
+        "z": 3.66
+      },
+      "toleranceYalms": 2.5,
+      "bypassNavmesh": true,
+      "expectedDestination": {
+        "x": 174.68,
+        "y": 102,
+        "z": -66.46
+      },
+      "transitionMinDisplacementYalms": 25,
+      "transitionTimeoutSec": 25
     },
     {
       "id": "pull_dsc_10",
@@ -396,9 +415,9 @@
       "kind": "Interactable",
       "label": "Magitek Terminal",
       "position": {
-        "x": -238.41,
-        "y": -104,
-        "z": -19.2
+        "x": -237.71,
+        "y": -103.997,
+        "z": -18.9
       },
       "toleranceYalms": 2.5,
       "waypoints": [
@@ -431,9 +450,9 @@
       "kind": "Transition",
       "label": "cutscene_transition",
       "position": {
-        "x": -238.41,
-        "y": -104,
-        "z": -19.2
+        "x": -237.71,
+        "y": -103.997,
+        "z": -18.9
       },
       "toleranceYalms": 2.5,
       "bypassNavmesh": true,

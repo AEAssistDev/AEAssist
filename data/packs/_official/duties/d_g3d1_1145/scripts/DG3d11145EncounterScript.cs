@@ -57,6 +57,7 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
 
             private struct ChargeLine
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -64,10 +65,15 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
 
             private readonly ChargeLine[] _lines = new ChargeLine[8];
             private int _count;
+            private uint _nextSeq;
 
             public bool HasActiveLines => _count > 0;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -84,6 +90,7 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
                 var endSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.5f) - 0.2f;
                 _lines[_count++] = new ChargeLine
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
                     EndSec = MathF.Max(nowSec + 0.1f, endSec)
@@ -124,7 +131,7 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var l = ref _lines[i];
                     var weight = i == 0 && _count > 1 ? 2.0f : 1.0f;
-                    sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 40.5f, 3f, MathF.Max(world.NowSec, l.EndSec - 0.35f), l.EndSec, id: HaywireTelegraphActionId + (uint)i, dangerWeight: weight, actionId: WildSpeedActionId));
+                    sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 40.5f, 3f, MathF.Max(world.NowSec, l.EndSec - 0.35f), l.EndSec, id: HazardSpec.InstanceId(WildSpeedActionId, l.Seq), dangerWeight: weight, actionId: WildSpeedActionId));
                 }
             }
         }
@@ -497,7 +504,6 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
                     var delta = target.PosXZ - caster.PosXZ;
                     if (delta.LengthSquared() < 0.01f)
                         continue;
-
                     var startSec = MathF.Max(world.NowSec, b.EndSec - SnapshotWindowSec);
                     var id = HazardSpec.InstanceId(HitActionId, b.TargetId) ^ unchecked((uint)caster.EntityId);
                     sink.SubmitHazard(HazardSpec.Rect(

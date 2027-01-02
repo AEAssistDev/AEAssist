@@ -241,7 +241,7 @@ public sealed class T05rubicanteEncounterScript : EcsEncounterModule
                     endSec: endSec,
                     certainty: HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: m.EntityId,
-                    id: AidShatteringHeatInstant ^ unchecked((uint)(i + 1)),
+                    id: HazardSpec.InstanceId(AidShatteringHeatInstant, m.EntityId),
                     dangerWeight: 2.5f,
                     actionId: AidShatteringHeatInstant));
             }

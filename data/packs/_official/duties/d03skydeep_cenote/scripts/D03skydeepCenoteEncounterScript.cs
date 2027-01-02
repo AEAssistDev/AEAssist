@@ -795,7 +795,7 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
                 if (_spawning)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
-                        ArenaCenterXZ, 5f, world.NowSec, world.NowSec + 1.5f,
+                        ArenaCenterXZ, 5f, world.NowSec, world.NowSec + 3600f,
                         id: 0x031100u, dangerWeight: 2f,
                         actionId: _spawningActionId != 0u ? _spawningActionId : AidBlowingBubbles));
                 }

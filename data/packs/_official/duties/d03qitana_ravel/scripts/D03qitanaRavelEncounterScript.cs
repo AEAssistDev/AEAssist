@@ -226,6 +226,8 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
         {
             private struct ConeAoe
             {
+                public ulong CasterId;
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -233,27 +235,34 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
 
             private readonly ConeAoe[] _aoes = new ConeAoe[8];
             private int _count;
+            private uint _nextSeq;
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _nextSeq = 0u;
+            }
+
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(15512u);
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)
             {
                 if (actor.DataId == 0x1EAACDu && _count < _aoes.Length)
-                    _aoes[_count++] = new ConeAoe { OriginXZ = actor.PosXZ, FacingRad = actor.FacingRad, EndSec = nowSec + 12f };
+                    _aoes[_count++] = new ConeAoe { CasterId = 0UL, Seq = ++_nextSeq, OriginXZ = actor.PosXZ, FacingRad = actor.FacingRad, EndSec = nowSec + 12f };
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId != 15512u)
                     return;
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                 for (var i = 0; i < _count; i++)
                 {
-                    if (Vector2.DistanceSquared(_aoes[i].OriginXZ, caster.PosXZ) < 0.25f)
+                    if ((caster.EntityId != 0UL && _aoes[i].CasterId == caster.EntityId)
+                        || Vector2.DistanceSquared(_aoes[i].OriginXZ, caster.PosXZ) < 0.25f
+                        || Vector2.DistanceSquared(_aoes[i].OriginXZ, origin) < 0.25f)
                     {
-                        var rem = _count - i - 1;
-                        if (rem > 0) Array.Copy(_aoes, i + 1, _aoes, i, rem);
-                        _count--;
+                        RemoveAt(i);
                         break;
                     }
                 }
@@ -261,7 +270,9 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                 {
                     _aoes[_count++] = new ConeAoe
                     {
-                        OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                        CasterId = caster.EntityId,
+                        Seq = ++_nextSeq,
+                        OriginXZ = origin,
                         FacingRad = cast.RotationRad,
                         EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f
                     };
@@ -271,7 +282,22 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId == 15512u)
-                    _count = 0;
+                    RemoveByCasterOrPos(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 15512u)
+                    RemoveByCasterOrPos(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _aoes[i].EndSec + 1.0f)
+                        RemoveAt(i);
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -280,9 +306,44 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var a = ref _aoes[i];
-                    var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 15f, halfAngle, MathF.Max(world.NowSec, a.EndSec - 0.35f), a.EndSec, id: 15512u + (uint)i, actionId: 15512u);
+                    var id = HazardSpec.InstanceId(15512u, a.CasterId != 0UL ? a.CasterId : a.Seq);
+                    var spec = HazardSpec.Cone(a.OriginXZ, a.FacingRad, 15f, halfAngle, MathF.Max(world.NowSec, a.EndSec - 0.35f), a.EndSec, ownerEntityId: a.CasterId, id: id, actionId: 15512u);
                     sink.SubmitHazard(in spec);
                 }
+            }
+
+            private void RemoveByCasterOrPos(ulong casterId, Vector2 posXZ)
+            {
+                var removed = false;
+                if (casterId != 0UL)
+                {
+                    for (var i = _count - 1; i >= 0; i--)
+                    {
+                        if (_aoes[i].CasterId == casterId)
+                        {
+                            RemoveAt(i);
+                            removed = true;
+                        }
+                    }
+                }
+                if (removed)
+                    return;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (Vector2.DistanceSquared(_aoes[i].OriginXZ, posXZ) < 0.25f)
+                    {
+                        RemoveAt(i);
+                        return;
+                    }
+                }
+            }
+
+            private void RemoveAt(int index)
+            {
+                var rem = _count - index - 1;
+                if (rem > 0)
+                    Array.Copy(_aoes, index + 1, _aoes, index, rem);
+                _aoes[--_count] = default;
             }
         }
     }
@@ -515,7 +576,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                         var innerRadius = MathF.Sqrt(MathF.Max(0f, (dist * dist) - (PoolRadiusYalms * PoolRadiusYalms)));
                         var spec = new HazardSpec
                         {
-                            Id = AidInhale ^ (0x100u + (uint)i),
+                            Id = HazardSpec.InstanceId(AidInhale, (ulong)i),
                             ActionId = AidInhale,
                             Shape = HazardShape.DonutSector,
                             Certainty = HazardCertainty.DeterministicStatic,
@@ -543,7 +604,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                         var pool = _activePools[i];
                         var spec = new HazardSpec
                         {
-                            Id = AidHeavingBreath ^ (0x200u + (uint)i),
+                            Id = HazardSpec.InstanceId(AidHeavingBreath, (ulong)i),
                             ActionId = AidHeavingBreath,
                             Shape = HazardShape.Capsule,
                             Certainty = HazardCertainty.DeterministicStatic,
@@ -808,7 +869,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var a = ref _aoes[i];
-                    var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, a.Length, 4f, MathF.Max(world.NowSec, a.EndSec - 0.35f), a.EndSec, id: 15918u + (uint)i, actionId: 15918u);
+                    var spec = HazardSpec.Rect(a.OriginXZ, a.FacingRad, a.Length, 4f, MathF.Max(world.NowSec, a.EndSec - 0.35f), a.EndSec, id: HazardSpec.InstanceId(15918u, (ulong)i), actionId: 15918u);
                     sink.SubmitHazard(in spec);
                 }
             }

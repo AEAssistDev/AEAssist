@@ -249,7 +249,7 @@ public sealed class D07neverreapEncounterScript : MultiBossEncounterScript
                         startSec,
                         _endSec,
                         ownerEntityId: a.EntityId,
-                        id: 41090u + (uint)i,
+                        id: HazardSpec.InstanceId(AidSacredTotem, a.EntityId),
                         dangerWeight: 2.0f,
                         actionId: AidSacredTotem));
                 }

@@ -262,7 +262,7 @@ public sealed class Pilgrimstraverse1287EncounterScript : EncounterModule, IEnco
             {
                 ref readonly var e = ref _entries[i];
                 var weight = i == 0 && _count > 1 ? 2.5f : 1f;
-                sink.SubmitHazard(HazardSpec.Cone(e.OriginXZ, e.FacingRad, 40f, MathF.PI * 0.25f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: weight));
+                sink.SubmitHazard(HazardSpec.Cone(e.OriginXZ, e.FacingRad, 40f, MathF.PI * 0.25f, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: weight, actionId: AidSwipe1));
             }
         }
     }

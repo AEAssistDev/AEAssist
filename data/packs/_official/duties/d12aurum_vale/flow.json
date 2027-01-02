@@ -158,6 +158,13 @@
         "z": -127.835
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -48.292,
+          "y": -15.878,
+          "z": -117.835
+        }
+      ],
       "dataId": 0,
       "interactableKind": "Chest",
       "requiresYesNo": false,
@@ -176,6 +183,28 @@
         "z": -128.139
       },
       "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -46.663,
+          "y": -19.396,
+          "z": -138.139
+        },
+        {
+          "x": -52.663,
+          "y": -21.575,
+          "z": -144.139
+        },
+        {
+          "x": -68.663,
+          "y": -23.935,
+          "z": -144.139
+        },
+        {
+          "x": -84.663,
+          "y": -27.177,
+          "z": -140.139
+        }
+      ],
       "waitCondition": "None",
       "waitThreshold": 2.5,
       "waitTimeoutSec": 7.5

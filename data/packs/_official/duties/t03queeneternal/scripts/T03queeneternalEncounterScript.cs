@@ -681,6 +681,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
 
         private readonly WallEntry[] _walls = new WallEntry[MaxWalls];
         private int _count;
+        private uint _waveSeq;
         private float _endSec;
 
         public CastellationComponent(EncounterModule module) : base(module) { }
@@ -689,6 +690,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
         {
             Array.Clear(_walls, 0, _count);
             _count = 0;
+            _waveSeq = 0u;
             _endSec = 0f;
         }
 
@@ -710,6 +712,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
             switch (mapEffect.State)
             {
                 case 0x08000400u:
+                    _waveSeq++;
                     _count = 3;
                     _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
                     _walls[1] = new WallEntry { OriginXZ = new Vector2(101f, 80f), HalfWidth = 9f, ActionId = AidBesiegement5 };
@@ -718,6 +721,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
                     break;
                 case 0x00200010u:
                 case 0x00800040u:
+                    _waveSeq++;
                     _count = 4;
                     _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
                     _walls[1] = new WallEntry { OriginXZ = new Vector2(105f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
@@ -758,7 +762,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
                 ref readonly var w = ref _walls[i];
                 sink.SubmitHazard(HazardSpec.Rect(
                     w.OriginXZ, 0f, WallLengthYalms, w.HalfWidth,
-                    startSec, endSec, id: w.ActionId ^ (uint)(i + 1), dangerWeight: 4.5f, actionId: w.ActionId));
+                    startSec, endSec, id: HazardSpec.InstanceId(w.ActionId, ((ulong)_waveSeq << 4) | (uint)i), dangerWeight: 4.5f, actionId: w.ActionId));
             }
         }
     }

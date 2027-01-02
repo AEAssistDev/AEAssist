@@ -391,10 +391,10 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                     }
                     else
                     {
-                        var h = HazardSpec.Rect(ToadSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 1.5f, backLengthYalms: 4f, id: AidDownpour, actionId: AidDownpour);
+                        var h = HazardSpec.Rect(ToadSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 3600f, backLengthYalms: 4f, id: AidDownpour, actionId: AidDownpour);
                         sink.SubmitHazard(in h);
                     }
-                    var miniH = HazardSpec.Rect(MiniSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 1.5f, backLengthYalms: 4f, id: AidChakram, actionId: AidChakram);
+                    var miniH = HazardSpec.Rect(MiniSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 3600f, backLengthYalms: 4f, id: AidChakram, actionId: AidChakram);
                     sink.SubmitHazard(in miniH);
                 }
                 else
@@ -415,10 +415,10 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                     }
                     else
                     {
-                        var h = HazardSpec.Rect(MiniSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 1.5f, backLengthYalms: 4f, id: AidChakram, actionId: AidChakram);
+                        var h = HazardSpec.Rect(MiniSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 3600f, backLengthYalms: 4f, id: AidChakram, actionId: AidChakram);
                         sink.SubmitHazard(in h);
                     }
-                    var toadH = HazardSpec.Rect(ToadSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 1.5f, backLengthYalms: 4f, id: AidDownpour, actionId: AidDownpour);
+                    var toadH = HazardSpec.Rect(ToadSquare, 0f, 4f, 4f, world.NowSec, world.NowSec + 3600f, backLengthYalms: 4f, id: AidDownpour, actionId: AidDownpour);
                     sink.SubmitHazard(in toadH);
                 }
             }
@@ -594,8 +594,8 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
                 if (!_active)
                     return;
                 var center = world.Arena.CenterXZ;
-                var c = HazardSpec.Circle(center, 18f, world.NowSec, world.NowSec + 1.5f, id: 25348u, dangerWeight: 2.5f, actionId: 25348u);
-                var r = HazardSpec.Rect(center, 0f, 20f, 20f, world.NowSec, world.NowSec + 1.5f, id: 25349u, dangerWeight: 1.5f, actionId: 25349u);
+                var c = HazardSpec.Circle(center, 18f, world.NowSec, world.NowSec + 3600f, id: 25348u, dangerWeight: 2.5f, actionId: 25348u);
+                var r = HazardSpec.Rect(center, 0f, 20f, 20f, world.NowSec, world.NowSec + 3600f, id: 25349u, dangerWeight: 1.5f, actionId: 25349u);
                 sink.SubmitHazard(in c);
                 sink.SubmitHazard(in r);
             }

@@ -57,14 +57,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/uwu/scripts",
-      "sha256": "cbf823e331e4beb0b17bbd830df1cd708d8206fb1cb692c6db66cda3c79b29b6",
+      "sha256": "d22070442fdaa20b2a51c3efdd956bb8e949256d004d553de41e03cfbd850658",
       "sourceId": "_official",
       "territoryId": 777,
       "scriptDirectory": "duties/uwu/scripts",
       "files": [
         {
           "path": "duties/uwu/scripts/UwuEncounterScript.cs",
-          "sha256": "07fd3a44828ac18c4e318ff7e25d653665801da209389a912ed3ff007962171e"
+          "sha256": "a16cefa5316e5bba02919c74cda48df797fd6f3e935621142e2d6e7d00c19ff6"
         }
       ]
     },

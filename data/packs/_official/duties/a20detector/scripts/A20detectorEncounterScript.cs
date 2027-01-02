@@ -476,7 +476,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     {
                         sink.SubmitHazard(HazardSpec.Circle(
                             pos, 3f, startSec, _resolveAtSec,
-                            id: AidDeadlyHold1 + (uint)i, dangerWeight: 4f, actionId: AidDeadlyHold1));
+                            id: HazardSpec.InstanceId(AidDeadlyHold1, (ulong)i), dangerWeight: 4f, actionId: AidDeadlyHold1));
                     }
                 }
 
@@ -773,6 +773,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct CircleEntry
             {
+                public uint Seq;
                 public float Radius;
                 public Vector2 OriginXZ;
                 public float EndSec;
@@ -782,6 +783,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly CircleEntry[] _entries = new CircleEntry[4];
             private int _count;
+            private uint _nextSeq;
             private bool _hasLeftArm;
             private bool _hasRightArm;
             private Vector2 _leftArmPos;
@@ -795,6 +797,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _hasLeftArm = false;
                 _hasRightArm = false;
                 _leftArmPos = Vector2.Zero;
@@ -945,7 +948,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     var startSec = MathF.Max(world.NowSec, e.EndSec - SnapshotWindowSec);
                     sink.SubmitHazard(HazardSpec.Circle(
                         e.OriginXZ, e.Radius, startSec, e.EndSec,
-                        id: e.ActionId ^ (uint)i, dangerWeight: 2f, actionId: e.ActionId));
+                        id: HazardSpec.InstanceId(e.ActionId, e.Seq), dangerWeight: 2f, actionId: e.ActionId));
                 }
             }
 
@@ -970,6 +973,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     return;
                 _entries[_count++] = new CircleEntry
                 {
+                    Seq = ++_nextSeq,
                     Radius = radius,
                     OriginXZ = pos,
                     EndSec = endSec,
@@ -1006,6 +1010,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct RectEntry
             {
+                public uint Seq;
                 public float HalfWidth;
                 public Vector2 OriginXZ;
                 public float FacingRad;
@@ -1017,6 +1022,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly RectEntry[] _entries = new RectEntry[6];
             private int _count;
+            private uint _nextSeq;
             private bool _hasLeftArm;
             private bool _hasRightArm;
             private Vector2 _leftArmPos;
@@ -1032,6 +1038,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _hasLeftArm = false;
                 _hasRightArm = false;
                 _leftArmPos = Vector2.Zero;
@@ -1163,7 +1170,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     var spec = HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, 60f, e.HalfWidth,
                         startSec, e.EndSec,
-                        id: e.ActionId ^ ((uint)i * 31u), dangerWeight: 2f, actionId: e.ActionId);
+                        id: HazardSpec.InstanceId(e.ActionId, e.Seq), dangerWeight: 2f, actionId: e.ActionId);
 
                     if (e.EndSec <= earliestEnd + 1.5f)
                         sink.SubmitHazard(in spec);
@@ -1214,6 +1221,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     return;
                 _entries[_count++] = new RectEntry
                 {
+                    Seq = ++_nextSeq,
                     HalfWidth = halfWidth,
                     OriginXZ = origin,
                     FacingRad = facing,
@@ -1535,6 +1543,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct RayEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float Length;
@@ -1545,6 +1554,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly RayEntry[] _rays = new RayEntry[6];
             private int _rayCount;
+            private uint _nextRaySeq;
             private readonly ulong[] _screenIds = new ulong[8];
             private readonly Vector2[] _screenPositions = new Vector2[8];
             private int _screenCount;
@@ -1560,6 +1570,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_rays, 0, _rayCount);
                 _rayCount = 0;
+                _nextRaySeq = 0u;
                 Array.Clear(_screenIds, 0, _screenCount);
                 Array.Clear(_screenPositions, 0, _screenCount);
                 _screenCount = 0;
@@ -1656,7 +1667,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         r.OriginXZ, r.FacingRad, r.Length, r.HalfWidth,
                         startSec, r.EndSec,
-                        id: r.ActionId ^ ((uint)i * 17u), dangerWeight: 2f, actionId: r.ActionId));
+                        id: HazardSpec.InstanceId(r.ActionId, r.Seq), dangerWeight: 2f, actionId: r.ActionId));
                 }
             }
 
@@ -1737,6 +1748,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     return;
                 _rays[_rayCount++] = new RayEntry
                 {
+                    Seq = ++_nextRaySeq,
                     OriginXZ = origin,
                     FacingRad = facing,
                     Length = length,
@@ -1763,6 +1775,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct MissileEntry
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -1772,6 +1785,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly MissileEntry[] _entries = new MissileEntry[16];
             private int _count;
+            private uint _nextSeq;
 
             public SurfaceMissileComponent(EncounterModule module) : base(module) { }
 
@@ -1781,6 +1795,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1802,6 +1817,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
                 _entries[_count++] = new MissileEntry
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = origin,
                     FacingRad = rot,
                     EndSec = nowSec + delay,
@@ -1850,6 +1866,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                 {
                     _entries[_count++] = new MissileEntry
                     {
+                        Seq = ++_nextSeq,
                         OriginXZ = origin,
                         FacingRad = cast.RotationRad,
                         EndSec = endSec,
@@ -1917,7 +1934,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, 12f, 10f,
                         startSec, e.EndSec,
-                        id: AidSurfaceMissile ^ ((uint)i * 29u), dangerWeight: 2f, actionId: AidSurfaceMissile));
+                        id: HazardSpec.InstanceId(AidSurfaceMissile, e.Seq), dangerWeight: 2f, actionId: AidSurfaceMissile));
                 }
 
                 var maxFuture = Math.Min(_count, 8);
@@ -1930,7 +1947,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     var futureSpec = HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, 12f, 10f,
                         startSec, e.EndSec,
-                        id: AidSurfaceMissile ^ ((uint)i * 29u), dangerWeight: 2f, actionId: AidSurfaceMissile);
+                        id: HazardSpec.InstanceId(AidSurfaceMissile, e.Seq), dangerWeight: 2f, actionId: AidSurfaceMissile);
                     sink.SubmitFutureHazard(in futureSpec);
                 }
             }
@@ -1962,6 +1979,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct ActiveMissile
             {
+                public uint Seq;
                 public ulong CasterId;
                 public Vector2 OriginXZ;
                 public float EndSec;
@@ -1971,6 +1989,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             private int _baitCount;
             private readonly ActiveMissile[] _missiles = new ActiveMissile[24];
             private int _missileCount;
+            private uint _nextMissileSeq;
             private float _activationSec;
 
             public TrajectoryProjectionComponent(EncounterModule module) : base(module) { }
@@ -1983,6 +2002,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                 _baitCount = 0;
                 Array.Clear(_missiles, 0, _missileCount);
                 _missileCount = 0;
+                _nextMissileSeq = 0u;
                 _activationSec = 0f;
             }
 
@@ -2012,6 +2032,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     {
                         _missiles[_missileCount++] = new ActiveMissile
                         {
+                            Seq = ++_nextMissileSeq,
                             CasterId = caster.EntityId,
                             OriginXZ = CastOriginOrCaster(in caster, in cast),
                             EndSec = ResolveEndSec(in cast, nowSec, 1.0f)
@@ -2134,7 +2155,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Circle(
                         m.OriginXZ, 6f, startSec, m.EndSec,
                         certainty: HazardCertainty.DeterministicStatic,
-                        id: AidGuidedMissile ^ unchecked((uint)m.CasterId) ^ (uint)i,
+                        id: HazardSpec.InstanceId(AidGuidedMissile, m.Seq),
                         dangerWeight: 2f,
                         actionId: AidGuidedMissile));
                 }
@@ -2168,6 +2189,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct ConeEntry
             {
+                public uint Seq;
                 public Vector2 TrueOriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -2177,6 +2199,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly ConeEntry[] _cones = new ConeEntry[4];
             private int _count;
+            private uint _nextSeq;
 
             public OmegaBlasterComponent(EncounterModule module) : base(module) { }
 
@@ -2186,6 +2209,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_cones, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -2205,6 +2229,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
                 var entry = new ConeEntry
                 {
+                    Seq = ++_nextSeq,
                     TrueOriginXZ = CastOriginOrCaster(in caster, in cast),
                     FacingRad = cast.RotationRad,
                     EndSec = ResolveEndSec(in cast, nowSec, cast.ActionId == AidFirst ? 6.5f : 8.8f),
@@ -2268,7 +2293,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Cone(
                         origin, c.FacingRad, 50f, MathF.PI * 0.5f,
                         startSec, c.EndSec,
-                        id: c.ActionId ^ (uint)i, dangerWeight: 2f, actionId: c.ActionId));
+                        id: HazardSpec.InstanceId(c.ActionId, c.Seq), dangerWeight: 2f, actionId: c.ActionId));
                 }
             }
 
@@ -2961,6 +2986,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct EstocEntry
             {
+                public uint Seq;
                 public ulong ActorId;
                 public Vector2 OriginXZ;
                 public float FacingRad;
@@ -2970,6 +2996,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly EstocEntry[] _entries = new EstocEntry[16];
             private int _count;
+            private uint _nextSeq;
 
             public SublimeEstocComponent(EncounterModule module) : base(module) { }
 
@@ -2979,6 +3006,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -3004,6 +3032,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
                 _entries[_count++] = new EstocEntry
                 {
+                    Seq = ++_nextSeq,
                     ActorId = actor.EntityId,
                     OriginXZ = actor.PosXZ,
                     FacingRad = actor.FacingRad,
@@ -3036,6 +3065,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                 {
                     _entries[_count++] = new EstocEntry
                     {
+                        Seq = ++_nextSeq,
                         ActorId = caster.EntityId,
                         OriginXZ = origin,
                         FacingRad = cast.RotationRad,
@@ -3077,7 +3107,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, 40f, 2.5f,
                         startSec, e.EndSec,
-                        id: AidSublimeEstoc ^ ((uint)i * 19u), dangerWeight: 2f, actionId: AidSublimeEstoc));
+                        id: HazardSpec.InstanceId(AidSublimeEstoc, e.Seq), dangerWeight: 2f, actionId: AidSublimeEstoc));
                 }
             }
 
@@ -3328,6 +3358,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private struct TileAoe
             {
+                public uint Seq;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -3337,6 +3368,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
             private readonly TileAoe[] _entries = new TileAoe[16];
             private int _count;
+            private uint _nextSeq;
             private bool _phase2;
 
             public DuplicateComponent(EncounterModule module) : base(module) { }
@@ -3347,6 +3379,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_entries, 0, _count);
                 _count = 0;
+                _nextSeq = 0u;
                 _phase2 = false;
             }
 
@@ -3431,6 +3464,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                 {
                     _entries[_count++] = new TileAoe
                     {
+                        Seq = ++_nextSeq,
                         OriginXZ = origin,
                         FacingRad = cast.RotationRad,
                         EndSec = endSec,
@@ -3473,7 +3507,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         e.OriginXZ, e.FacingRad, 16f, 8f,
                         startSec, e.EndSec,
-                        id: e.ActionId ^ ((uint)i * 23u), dangerWeight: 2f, actionId: e.ActionId));
+                        id: HazardSpec.InstanceId(e.ActionId, e.Seq), dangerWeight: 2f, actionId: e.ActionId));
                 }
             }
 
@@ -3502,6 +3536,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
 
                 _entries[_count++] = new TileAoe
                 {
+                    Seq = ++_nextSeq,
                     OriginXZ = origin,
                     FacingRad = 0f,
                     EndSec = endSec,
@@ -3682,7 +3717,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
                         var futureSpec = HazardSpec.Rect(
                             nextPos, line.FacingRad, 4f, 12f,
                             startSec, hitSec,
-                            id: unchecked(line.WaveId + (uint)step), dangerWeight: 2f, actionId: AidRest);
+                            id: HazardSpec.InstanceId(AidRest, ((ulong)line.WaveId << 4) | (uint)step), dangerWeight: 2f, actionId: AidRest);
                         sink.SubmitFutureHazard(in futureSpec);
                     }
                 }

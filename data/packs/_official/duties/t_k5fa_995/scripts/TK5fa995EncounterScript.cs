@@ -463,15 +463,23 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
     {
         private readonly Vector2[] _centers = new Vector2[16];
         private int _count;
+        private uint _waveSeq;
         private float _endSec;
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            _count = 0;
+            _waveSeq = 0u;
+        }
         public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(26061u);
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
             if (actor.DataId is not (0x1EB24Cu or 0x1EB24Du))
                 return;
+
+            if (_count == 0)
+                _waveSeq++;
 
             var c = Module.CurrentBounds.CenterXZ;
             var dir = MechanicsMath.DirectionFromFacing(actor.FacingRad);
@@ -521,7 +529,7 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
             var start = MathF.Max(world.NowSec, endSec - 0.35f);
             for (var i = 0; i < _count; i++)
             {
-                var spec = HazardSpec.Circle(_centers[i], 6f, start, endSec, id: 0x26061000u + (uint)i, actionId: 26061u);
+                var spec = HazardSpec.Circle(_centers[i], 6f, start, endSec, id: HazardSpec.InstanceId(26061u, ((ulong)_waveSeq << 5) | (uint)i), actionId: 26061u);
                 sink.SubmitHazard(in spec);
             }
         }

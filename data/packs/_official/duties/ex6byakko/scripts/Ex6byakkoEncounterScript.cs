@@ -621,7 +621,7 @@ public sealed class Ex6byakkoEncounterScript : EcsEncounterModule
                     nowSec + 1.0f,
                     HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: member.EntityId,
-                    id: (uint)(i + 1),
+                    id: HazardSpec.InstanceId(AidOminousWindAoe, member.EntityId),
                     actionId: AidOminousWindAoe));
             }
         }

@@ -81,8 +81,8 @@ public sealed class D13sohrKhaiEncounterScript : MultiBossEncounterScript
                     var id = VenomActionId ^ unchecked((uint)actor.EntityId);
                     sink.SubmitHazard(HazardSpec.Cone(
                         actor.PosXZ, facing, RangeYalms, HalfAngleRad,
-                        world.NowSec, world.NowSec + 1.5f,
-                        ownerEntityId: actor.EntityId, id: id, actionId: VenomActionId));
+                        world.NowSec, world.NowSec + 3600f,
+                        ownerEntityId: actor.EntityId, id: id, actionId: VenomActionId) with { IsContinuousAvoidance = true });
                 }
             }
         }
@@ -231,7 +231,7 @@ public sealed class D13sohrKhaiEncounterScript : MultiBossEncounterScript
                         : boss.FacingRad;
                     sink.SubmitHazard(HazardSpec.Cone(
                         boss.PosXZ, facing, RangeYalms, HalfAngleRad,
-                        world.NowSec, endSec, ownerEntityId: boss.EntityId, id: CleaveActionId, actionId: CleaveActionId));
+                        world.NowSec, world.NowSec + 3600f, ownerEntityId: boss.EntityId, id: CleaveActionId, actionId: CleaveActionId) with { IsContinuousAvoidance = true });
                 }
                 else
                 {
@@ -627,7 +627,7 @@ public sealed class D13sohrKhaiEncounterScript : MultiBossEncounterScript
                         sink.SubmitHazard(HazardSpec.Rect(
                             new Vector2(ArenaCenterXZ.X, wallZ), 0f, 5f, 4.5f,
                             _startSec, _endSec, backLengthYalms: 5f,
-                            ownerEntityId: _casterId, id: GallopKbActionId ^ (uint)(i + 1), dangerWeight: 3f, actionId: GallopKbActionId) with { KnockbackDependent = true });
+                            ownerEntityId: _casterId, id: HazardSpec.InstanceId(GallopKbActionId, (ulong)i), dangerWeight: 3f, actionId: GallopKbActionId) with { KnockbackDependent = true });
                     }
                 }
 

@@ -440,10 +440,10 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
                     var leftCenter = ArenaCenterXZ + new Vector2(-5f - 10f * x, -10f + 10f * z);
                     var rightCenter = ArenaCenterXZ + new Vector2(5f + 10f * x, -10f + 10f * z);
                     sink.SubmitHazard(HazardSpec.Rect(
-                        leftCenter, 0f, 5f, 5f, world.NowSec, world.NowSec + 1.0f,
+                        leftCenter, 0f, 5f, 5f, world.NowSec, world.NowSec + 3600f,
                         backLengthYalms: 5f, id: idBase++, dangerWeight: 2.5f, actionId: 36840u));
                     sink.SubmitHazard(HazardSpec.Rect(
-                        rightCenter, 0f, 5f, 5f, world.NowSec, world.NowSec + 1.0f,
+                        rightCenter, 0f, 5f, 5f, world.NowSec, world.NowSec + 3600f,
                         backLengthYalms: 5f, id: idBase++, dangerWeight: 2.5f, actionId: 36840u));
                 }
             }

@@ -167,7 +167,7 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var l = ref _lasers[i];
                     var endSec = l.EndSec > world.NowSec ? l.EndSec : world.NowSec + 0.5f;
-                    sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 20.5f, 5f, l.StartSec, endSec, id: AidTailLaserFrontFirst + (uint)i, actionId: AidTailLaserFrontFirst));
+                    sink.SubmitHazard(HazardSpec.Rect(l.OriginXZ, l.FacingRad, 20.5f, 5f, l.StartSec, endSec, id: HazardSpec.InstanceId(AidTailLaserFrontFirst, (ulong)i), actionId: AidTailLaserFrontFirst));
                 }
             }
         }
@@ -715,7 +715,7 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
                             continue;
 
                         var facing = MechanicsMath.FacingBetween(src.PosXZ, member.PosXZ);
-                        sink.SubmitHazard(HazardSpec.Rect(src.PosXZ, facing, 40.5f, 3f, c.StartSec, c.EndSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: src.EntityId, id: AidArtOfTheSwordVisual1 ^ unchecked((uint)member.EntityId) ^ unchecked((uint)(i * 17)), actionId: AidArtOfTheSwordVisual1));
+                        sink.SubmitHazard(HazardSpec.Rect(src.PosXZ, facing, 40.5f, 3f, c.StartSec, c.EndSec, certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: src.EntityId, id: HazardSpec.InstanceId(HazardSpec.InstanceId(AidArtOfTheSwordVisual1, src.EntityId), member.EntityId), actionId: AidArtOfTheSwordVisual1));
                     }
                 }
             }

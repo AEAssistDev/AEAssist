@@ -380,7 +380,8 @@ public sealed class D10anamnesisAnyderEncounterScript : MultiBossEncounterScript
                         MathF.Max(world.NowSec, aoe.EndSec - 0.5f),
                         aoe.EndSec,
                         id: aoe.HazardId,
-                        dangerWeight: weight);
+                        dangerWeight: weight,
+                        actionId: AidWavebreaker1);
                     sink.SubmitHazard(in spec);
                 }
             }

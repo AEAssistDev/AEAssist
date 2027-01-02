@@ -388,16 +388,27 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
 
         private sealed class EclipsingExhaustKnockbackComponent(EncounterModule module) : EncounterComponent(module)
         {
+            private struct PeacefireEntry
+            {
+                public ulong CasterId;
+                public uint Seq;
+                public Vector2 OriginXZ;
+                public float EndSec;
+            }
+
             private readonly KnockbackComponent _inner = new(module, 25931u, 11f, isRadial: true, ignoreImmunity: false, isDrawIn: false);
-            private readonly Vector2[] _peacefireOrigins = new Vector2[8];
+            private readonly PeacefireEntry[] _peacefires = new PeacefireEntry[8];
             private int _peacefireCount;
+            private uint _nextSeq;
             private bool _kbActive;
             private float _kbEndSec;
 
             public override void Reset()
             {
                 _inner.Reset();
+                Array.Clear(_peacefires, 0, _peacefireCount);
                 _peacefireCount = 0;
+                _nextSeq = 0u;
                 _kbActive = false;
             }
 
@@ -411,9 +422,15 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
                     _kbActive = true;
                     _kbEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
                 }
-                else if (cast.ActionId == 25934u && _peacefireCount < _peacefireOrigins.Length)
+                else if (cast.ActionId == 25934u && _peacefireCount < _peacefires.Length)
                 {
-                    _peacefireOrigins[_peacefireCount++] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    _peacefires[_peacefireCount++] = new PeacefireEntry
+                    {
+                        CasterId = caster.EntityId,
+                        Seq = ++_nextSeq,
+                        OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f
+                    };
                 }
             }
 
@@ -422,11 +439,68 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
                 _inner.OnCastFinished(in caster, in cast, nowSec);
                 if (cast.ActionId == 25931u)
                     _kbActive = false;
-                else if (cast.ActionId == 25934u && _peacefireCount > 0)
-                    _peacefireCount = 0;
+                else if (cast.ActionId == 25934u)
+                    RemovePeacefire(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
             }
 
-            public override void Update(in EncounterWorldView world) => _inner.Update(in world);
+            public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                _inner.OnCastCancelled(in caster, in cast, nowSec);
+                if (cast.ActionId == 25931u)
+                    _kbActive = false;
+                else if (cast.ActionId == 25934u)
+                    RemovePeacefire(caster.EntityId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                _inner.Update(in world);
+                for (var i = _peacefireCount - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _peacefires[i].EndSec + 0.5f)
+                        RemovePeacefireAt(i);
+                }
+            }
+
+            private void RemovePeacefire(ulong casterId, Vector2 posXZ)
+            {
+                if (casterId != 0UL)
+                {
+                    for (var i = _peacefireCount - 1; i >= 0; i--)
+                    {
+                        if (_peacefires[i].CasterId == casterId)
+                        {
+                            RemovePeacefireAt(i);
+                            return;
+                        }
+                    }
+                    return;
+                }
+
+                if (_peacefireCount == 0)
+                    return;
+
+                var bestIdx = 0;
+                var bestDistSq = Vector2.DistanceSquared(_peacefires[0].OriginXZ, posXZ);
+                for (var i = 1; i < _peacefireCount; i++)
+                {
+                    var dSq = Vector2.DistanceSquared(_peacefires[i].OriginXZ, posXZ);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestIdx = i;
+                    }
+                }
+                RemovePeacefireAt(bestIdx);
+            }
+
+            private void RemovePeacefireAt(int index)
+            {
+                var remaining = _peacefireCount - index - 1;
+                if (remaining > 0)
+                    Array.Copy(_peacefires, index + 1, _peacefires, index, remaining);
+                _peacefires[--_peacefireCount] = default;
+            }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
@@ -438,11 +512,11 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
                 var start = MathF.Max(world.NowSec, _kbEndSec - 0.35f);
                 for (var i = 0; i < _peacefireCount; i++)
                 {
-                    var d = _peacefireOrigins[i] - ArenaCenter;
+                    var d = _peacefires[i].OriginXZ - ArenaCenter;
                     if (d.LengthSquared() < 1e-4f)
                         continue;
                     var facing = MathF.Atan2(d.X, d.Y);
-                    var cone = HazardSpec.Cone(ArenaCenter, facing, 16f, halfAngle, start, _kbEndSec, id: 25931u + 1u + (uint)i, actionId: 25931u);
+                    var cone = HazardSpec.Cone(ArenaCenter, facing, 16f, halfAngle, start, _kbEndSec, id: HazardSpec.InstanceId(25931u, _peacefires[i].Seq), actionId: 25931u);
                     sink.SubmitHazard(in cone);
                 }
             }

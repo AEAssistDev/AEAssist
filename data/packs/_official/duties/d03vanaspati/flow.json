@@ -380,6 +380,18 @@
       "partyGatherDistanceYalms": 25
     },
     {
+      "id": "wp_6_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -295,
+        "y": 41.53,
+        "z": -393.5
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_automove_6",
       "kind": "Transition",
       "label": "auto_move_for",
@@ -389,13 +401,6 @@
         "z": -406.51
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": -295,
-          "y": 41.53,
-          "z": -393.5
-        }
-      ],
       "bypassNavmesh": true,
       "directMoveDurationSec": 5,
       "expectedDestination": {

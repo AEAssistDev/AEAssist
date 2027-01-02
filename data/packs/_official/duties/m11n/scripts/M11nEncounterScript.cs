@@ -859,6 +859,7 @@ public sealed class M11nEncounterScript : EcsEncounterModule
     {
         private struct CastEntry
         {
+            public uint Seq;
             public ulong CasterId;
             public uint ActionId;
             public Vector2 OriginXZ;
@@ -869,6 +870,7 @@ public sealed class M11nEncounterScript : EcsEncounterModule
 
         private readonly CastEntry[] _casts = new CastEntry[8];
         private int _count;
+        private uint _nextSeq;
 
         public bool HasSafePlatform { get; private set; }
         public bool SafePlatformWest { get; private set; }
@@ -881,6 +883,7 @@ public sealed class M11nEncounterScript : EcsEncounterModule
         {
             Array.Clear(_casts, 0, _count);
             _count = 0;
+            _nextSeq = 0u;
             HasSafePlatform = false;
             SafePlatformWest = false;
         }
@@ -920,6 +923,7 @@ public sealed class M11nEncounterScript : EcsEncounterModule
             {
                 _casts[_count++] = new CastEntry
                 {
+                    Seq = ++_nextSeq,
                     CasterId = caster.EntityId,
                     ActionId = aid,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
@@ -968,7 +972,7 @@ public sealed class M11nEncounterScript : EcsEncounterModule
                     c.EndSec,
                     0f,
                     ownerEntityId: c.CasterId,
-                    id: c.ActionId ^ (uint)i,
+                    id: HazardSpec.InstanceId(c.ActionId, c.Seq),
                     dangerWeight: 5f,
                     actionId: c.ActionId);
 

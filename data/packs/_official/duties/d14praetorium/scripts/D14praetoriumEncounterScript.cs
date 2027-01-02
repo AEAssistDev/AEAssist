@@ -308,7 +308,7 @@ public sealed class D14praetoriumEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var e = ref _entries[i];
                     var endSec = MathF.Max(e.EndSec, world.NowSec + 0.5f);
-                    var hazard = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, world.NowSec, endSec, id: TripleActionId ^ (uint)i);
+                    var hazard = HazardSpec.Rect(e.OriginXZ, e.FacingRad, 40f, 2f, world.NowSec, endSec, id: HazardSpec.InstanceId(TripleActionId, e.EntityId));
                     sink.SubmitHazard(in hazard);
                 }
             }

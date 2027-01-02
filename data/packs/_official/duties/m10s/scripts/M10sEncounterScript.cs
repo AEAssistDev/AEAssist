@@ -864,7 +864,7 @@ public sealed class M10sEncounterScript : EcsEncounterModule
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             var startSec = world.NowSec;
-            var endSec = world.NowSec + 1.5f;
+            var endSec = world.NowSec + 3600f;
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var p = ref _puddles[i];

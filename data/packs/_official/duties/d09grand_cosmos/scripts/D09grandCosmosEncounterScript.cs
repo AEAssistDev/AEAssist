@@ -175,9 +175,9 @@ public sealed class D09grandCosmosEncounterScript : MultiBossEncounterScript
                             HalfSize,
                             HalfSize,
                             world.NowSec,
-                            world.NowSec + 1.5f,
+                            world.NowSec + 3600f,
                             backLengthYalms: HalfSize,
-                            id: 18205u + (uint)i,
+                            id: HazardSpec.InstanceId(18205u, (ulong)i),
                             dangerWeight: 2.5f,
                             targetPartyMask: mask);
                         sink.SubmitHazard(in spec);
@@ -503,7 +503,7 @@ public sealed class D09grandCosmosEncounterScript : MultiBossEncounterScript
                             ref readonly var furn = ref world.Actors[f];
                             if (!IsFurnitureDataId(furn.DataId, includeChandelier))
                                 continue;
-                            var fc = HazardSpec.Circle(furn.PosXZ, 10f, world.NowSec, world.NowSec + 1.5f, id: HazardSpec.InstanceId(18273u + 10u, furn.EntityId), actionId: 18271u);
+                            var fc = HazardSpec.Circle(furn.PosXZ, 10f, world.NowSec, world.NowSec + 3600f, id: HazardSpec.InstanceId(18273u + 10u, furn.EntityId), actionId: 18271u);
                             sink.SubmitHazard(in fc);
                         }
                         for (var p = 0; p < world.Party.Length; p++)

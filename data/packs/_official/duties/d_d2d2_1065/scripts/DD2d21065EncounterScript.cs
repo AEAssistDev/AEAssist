@@ -455,7 +455,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
                         safeRad,
                         40f,
                         world.NowSec,
-                        world.NowSec + 1f,
+                        world.NowSec + 3600f,
                         id: HazardSpec.InstanceId(SablePriceDataId, fetter.EntityId),
                         dangerWeight: 1.5f,
                         actionId: SableWeaveActionId));

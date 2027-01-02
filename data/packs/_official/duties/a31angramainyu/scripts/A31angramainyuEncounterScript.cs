@@ -673,7 +673,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
                             vz.PosXZ,
                             Radius,
                             world.NowSec,
-                            world.NowSec + 1.5f,
+                            world.NowSec + 3600f,
                             ownerEntityId: vz.EntityId,
                             id: SlabberVoidzoneOid ^ unchecked((uint)vz.EntityId),
                             dangerWeight: 2f));
@@ -1781,9 +1781,9 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
                         ConeRadius,
                         ConeHalfAngleRad,
                         world.NowSec,
-                        world.NowSec + 1.5f,
+                        world.NowSec + 3600f,
                         ownerEntityId: mine.EntityId,
-                        id: BlackHoleActionId, actionId: BlackHoleActionId));
+                        id: BlackHoleActionId, actionId: BlackHoleActionId) with { IsContinuousAvoidance = true });
                 }
                 else
                 {

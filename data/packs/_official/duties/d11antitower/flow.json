@@ -128,6 +128,25 @@
       "transitionTimeoutSec": 10
     },
     {
+      "id": "wp_3_approach",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -364.99,
+        "y": 290,
+        "z": -121.03
+      },
+      "toleranceYalms": 2.5,
+      "waypoints": [
+        {
+          "x": -365.15,
+          "y": 290,
+          "z": -81.64
+        }
+      ],
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
       "id": "trans_automove_3",
       "kind": "Transition",
       "label": "auto_move_for",
@@ -137,18 +156,6 @@
         "z": -129.88
       },
       "toleranceYalms": 2.5,
-      "waypoints": [
-        {
-          "x": -365.15,
-          "y": 290,
-          "z": -81.64
-        },
-        {
-          "x": -364.99,
-          "y": 290,
-          "z": -121.03
-        }
-      ],
       "bypassNavmesh": true,
       "directMoveDurationSec": 3.7,
       "expectedDestination": {
@@ -157,25 +164,6 @@
         "z": -254.27
       },
       "transitionMinDisplacementYalms": 20,
-      "transitionTimeoutSec": 10
-    },
-    {
-      "id": "trans_4",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": -365.51,
-        "y": 290.1,
-        "z": -129.88
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": -364.94,
-        "y": 325,
-        "z": -254.27
-      },
-      "transitionMinDisplacementYalms": 25,
       "transitionTimeoutSec": 18
     },
     {
@@ -227,25 +215,6 @@
         "z": 231.03
       },
       "transitionMinDisplacementYalms": 20,
-      "transitionTimeoutSec": 17
-    },
-    {
-      "id": "trans_6",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": -365.04,
-        "y": 325,
-        "z": -277.05
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": 191.18,
-        "y": 8,
-        "z": 231.03
-      },
-      "transitionMinDisplacementYalms": 25,
       "transitionTimeoutSec": 18
     },
     {
@@ -309,25 +278,6 @@
         "z": -80.06
       },
       "transitionMinDisplacementYalms": 20,
-      "transitionTimeoutSec": 13
-    },
-    {
-      "id": "trans_8",
-      "kind": "Transition",
-      "label": "auto_transition",
-      "position": {
-        "x": 217.47,
-        "y": -22,
-        "z": 137.32
-      },
-      "toleranceYalms": 2.5,
-      "bypassNavmesh": true,
-      "expectedDestination": {
-        "x": 252.06,
-        "y": 0.68,
-        "z": -80.06
-      },
-      "transitionMinDisplacementYalms": 25,
       "transitionTimeoutSec": 18
     },
     {
@@ -428,13 +378,12 @@
         }
       ],
       "dataId": 2000139,
-      "interactableKind": "Portal",
+      "interactableKind": "Generic",
       "requiresYesNo": true,
       "allowInCombat": false,
       "maxInteractDistanceYalms": 3.5,
       "searchRadiusYalms": 20,
-      "interactTimeoutSec": 15,
-      "transitionMinDisplacementYalms": 0
+      "interactTimeoutSec": 15
     }
   ]
 }

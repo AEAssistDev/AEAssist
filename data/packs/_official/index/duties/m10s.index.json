@@ -37,14 +37,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m10s/scripts",
-      "sha256": "6d1979e88d58d2b0c5a76e4854926f3463584b6cc5f0c90d85bfc1668f52909e",
+      "sha256": "c590d6ebdb20153c935ac640a703fa420749c4934d7b0de71c9fd77865011518",
       "sourceId": "_official",
       "territoryId": 1323,
       "scriptDirectory": "duties/m10s/scripts",
       "files": [
         {
           "path": "duties/m10s/scripts/M10sEncounterScript.cs",
-          "sha256": "3aa1376c314396b38c42ae9744d4b42abde8cf04d304903e785260a20f19d6cc"
+          "sha256": "d9f9453308dfdbb1c81a15757a69dd5b86074a5a7ebe946cf9305d136cd9ee46"
         }
       ]
     },

@@ -147,8 +147,8 @@ public sealed class Deepdungeon596EncounterScript : EncounterModule, IEncounterS
             {
                 sink.SubmitHazard(HazardSpec.Cone(
                     boss.PosXZ, facing, Range, HalfAngleRad,
-                    world.NowSec, world.NowSec + 1.5f,
-                    ownerEntityId: boss.EntityId, id: ScaldingActionId, actionId: ScaldingActionId));
+                    world.NowSec, world.NowSec + 3600f,
+                    ownerEntityId: boss.EntityId, id: ScaldingActionId, actionId: ScaldingActionId) with { IsContinuousAvoidance = true });
             }
             else
             {

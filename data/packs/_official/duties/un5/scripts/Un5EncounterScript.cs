@@ -105,6 +105,8 @@ public sealed class Un5EncounterScript : EcsEncounterModule
 
     public override string DutyKey => Key;
     public override uint TerritoryId => MapTerritoryId;
+    // Players remain on the upper P3 platform after clearing Shinryu; reset to P1 only when back at P1 elevation (Y < -100).
+    protected override bool AutoResetArenaBoundsOutOfCombat => false;
 
     public Un5EncounterScript()
         : base(ArenaBoundsSpec.Rect(Vector2.Zero, 30f, 30f))
@@ -207,6 +209,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
         private int _lastBrokenMask;
         private float _phase1StartSec;
         private bool _phase1Started;
+        private bool _observedInCombat;
 
         private readonly Un5EncounterScript _script;
 
@@ -223,6 +226,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
             _lastBrokenMask = 0;
             _phase1StartSec = 0f;
             _phase1Started = false;
+            _observedInCombat = false;
             _script.ClearArenaModifierSynced(ModIdP3Arena);
             _script.ClearArenaModifierSynced(ModIdP2Platform);
             _script.ClearArenaModifierSynced(ModIdP1BrokenTiles);
@@ -256,6 +260,21 @@ public sealed class Un5EncounterScript : EcsEncounterModule
 
         public override void Update(in EncounterWorldView world)
         {
+            if (world.Player.InCombat)
+                _observedInCombat = true;
+
+            var shouldCheckReset = (!world.Player.InCombat && (_observedInCombat || world.Player.IsDead))
+                || (world.HasPrimaryBoss && world.PrimaryBoss.IsDead);
+
+            if (shouldCheckReset && world.Player.PositionYalms.Y < -100f)
+            {
+                if (_p3 || _touchdown || _lastBrokenMask != 0 || _arena > 0)
+                    Reset();
+                else
+                    _observedInCombat = false;
+                return;
+            }
+
             var bossY = world.HasPrimaryBoss ? world.PrimaryBoss.PositionYalms.Y : -380f;
             var arena = _p3 ? 2 : (_touchdown && bossY >= 0f ? 1 : 0);
 
@@ -570,7 +589,9 @@ public sealed class Un5EncounterScript : EcsEncounterModule
         private const int MaxIcicles = 6;
         private readonly Vector2[] _iciclePos = new Vector2[MaxIcicles];
         private readonly float[] _icicleStart = new float[MaxIcicles];
+        private readonly uint[] _icicleSeq = new uint[MaxIcicles];
         private int _icicleCount;
+        private uint _nextIcicleSeq;
 
         private bool _levinboltP1;
         private float _levinboltP1End;
@@ -703,6 +724,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                         var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                         _iciclePos[_icicleCount] = pos;
                         _icicleStart[_icicleCount] = nowSec;
+                        _icicleSeq[_icicleCount] = ++_nextIcicleSeq;
                         _icicleCount++;
                     }
                     break;
@@ -735,7 +757,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
             {
                 sink.SubmitHazard(HazardSpec.Circle(
                     _iciclePos[i], 6f, _icicleStart[i], now + 4f,
-                    HazardCertainty.DeterministicStatic, id: (uint)(AidIcicleImpact + i), actionId: AidIcicleImpact));
+                    HazardCertainty.DeterministicStatic, id: HazardSpec.InstanceId(AidIcicleImpact, _icicleSeq[i]), actionId: AidIcicleImpact));
             }
 
             // Levinbolt P1 and P3 spread circles on all party members.
@@ -837,7 +859,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                 var pos = a.PosXZ;
                 if (_waterAvoidEnd > 0f)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(pos, 6f, now, _waterAvoidEnd, id: (uint)(OidWaterPuddle + (uint)i), actionId: OidWaterPuddle));
+                    sink.SubmitHazard(HazardSpec.Circle(pos, 6f, now, _waterAvoidEnd, id: HazardSpec.InstanceId(OidWaterPuddle, a.EntityId), actionId: OidWaterPuddle));
                 }
                 else
                 {
@@ -900,6 +922,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                     _icicleCount--;
                     _iciclePos[i] = _iciclePos[_icicleCount];
                     _icicleStart[i] = _icicleStart[_icicleCount];
+                    _icicleSeq[i] = _icicleSeq[_icicleCount];
                     return;
                 }
             }
@@ -911,7 +934,9 @@ public sealed class Un5EncounterScript : EcsEncounterModule
         private const int MaxAkhRhai = 16;
         private readonly Vector2[] _akhRhaiPos = new Vector2[MaxAkhRhai];
         private readonly float[] _akhRhaiEnd = new float[MaxAkhRhai];
+        private readonly uint[] _akhRhaiSeq = new uint[MaxAkhRhai];
         private int _akhRhaiCount;
+        private uint _nextAkhRhaiSeq;
 
         private bool _akhRhaiBaitActive;
         private float _akhRhaiBaitEnd;
@@ -1123,6 +1148,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                 {
                     _akhRhaiPos[_akhRhaiCount] = pos;
                     _akhRhaiEnd[_akhRhaiCount] = end;
+                    _akhRhaiSeq[_akhRhaiCount] = ++_nextAkhRhaiSeq;
                     _akhRhaiCount++;
                 }
             }
@@ -1143,6 +1169,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                     _akhRhaiCount--;
                     _akhRhaiPos[i] = _akhRhaiPos[_akhRhaiCount];
                     _akhRhaiEnd[i] = _akhRhaiEnd[_akhRhaiCount];
+                    _akhRhaiSeq[i] = _akhRhaiSeq[_akhRhaiCount];
                 }
             }
             for (var i = _chainCount - 1; i >= 0; i--)
@@ -1230,7 +1257,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
             }
             for (var i = 0; i < _akhRhaiCount; i++)
             {
-                sink.SubmitHazard(HazardSpec.Circle(_akhRhaiPos[i], 4f, now, _akhRhaiEnd[i], id: AidAkhRhai2 + (uint)i, actionId: AidAkhRhai2));
+                sink.SubmitHazard(HazardSpec.Circle(_akhRhaiPos[i], 4f, now, _akhRhaiEnd[i], id: HazardSpec.InstanceId(AidAkhRhai2, _akhRhaiSeq[i]), actionId: AidAkhRhai2));
             }
 
             // Earth Breath cones from boss toward Earthshaker icon targets.
@@ -1667,7 +1694,7 @@ public sealed class Un5EncounterScript : EcsEncounterModule
                         ref readonly var a = ref world.Actors[i];
                         if (a.DataId == OidDoomPuddle && a.EventState != 7)
                         {
-                            sink.SubmitHazard(HazardSpec.Circle(world.PrimaryBoss.PosXZ, 14f, now, now + 2f, id: HazardSpec.InstanceId(OidDoomPuddle, a.EntityId), actionId: AidWormwail));
+                            sink.SubmitHazard(HazardSpec.Circle(world.PrimaryBoss.PosXZ, 14f, now, now + 3600f, id: HazardSpec.InstanceId(OidDoomPuddle, a.EntityId), actionId: AidWormwail));
                             break;
                         }
                     }

@@ -221,8 +221,8 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
             for (var i = 0; i < Centers.Length; i++)
             {
                 sink.SubmitHazard(HazardSpec.Circle(
-                    Centers[i], Radii[i], world.NowSec, world.NowSec + 1.5f,
-                    id: AidLiquefaction ^ (uint)(i + 1), dangerWeight: 1.5f, actionId: AidLiquefaction));
+                    Centers[i], Radii[i], world.NowSec, world.NowSec + 3600f,
+                    id: HazardSpec.InstanceId(AidLiquefaction, (ulong)i), dangerWeight: 1.5f, actionId: AidLiquefaction));
             }
         }
     }

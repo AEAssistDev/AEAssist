@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Mechanics;
 using AEAssist4.Scripting;
@@ -281,6 +282,177 @@ internal static class GroupingGuardrailChecker
                     addError($"{cueScope} {label} references missing waymark '{wmKey}' in waymarks.json.");
             }
         }
+    }
+
+    /// <summary>
+    /// 结合实例化脚本的 <c>DefaultBounds</c>，校验 <c>strategies.json</c> 中静态可解析锚点
+    /// （<c>ArenaWorld</c>/<c>ArenaCenter</c>/<c>Waymark</c>）是否落于默认场地可行走范围内。
+    /// 当脚本声明动态场地变更且默认场地为组合挖空（<see cref="ArenaBoundsKind.Composite"/>）时，
+    /// 仅校验外轮廓边界以避免后续阶段场地与 P1 挖空误报。
+    /// </summary>
+    public static void ValidateStrategyAnchorsAgainstBounds(
+        string dutyKey,
+        IEncounterScript instance,
+        DutyStrategiesDocument doc,
+        DutyWaymarksDocument? waymarks,
+        Action<string> addError,
+        bool hasDynamicArenaModifiers = false)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(addError);
+
+        ArenaBounds? bounds = instance switch
+        {
+            EncounterModule module => module.DefaultBounds.ToArenaBounds(),
+            MultiBossEncounterScript multi => multi.ActiveBossModule?.DefaultBounds.ToArenaBounds(),
+            _ => null
+        };
+        if (bounds is null || bounds.Value.IsUnbounded)
+            return;
+
+        var defaultBounds = bounds.Value;
+        // Multi-phase duties with dynamic arena modifiers (e.g. ex74 Cars 1-6) may have P1-only cutouts
+        // in DefaultBounds that do not exist in later phases; check outer boundary instead of P1 cutouts.
+        if (hasDynamicArenaModifiers
+            && defaultBounds.Kind == ArenaBoundsKind.Composite
+            && defaultBounds.Holes.Length > 0)
+        {
+            defaultBounds = defaultBounds.Holes[0];
+        }
+
+        if (doc.Strategies is null || doc.Strategies.Count == 0)
+            return;
+
+        for (var p = 0; p < doc.Strategies.Count; p++)
+        {
+            var profile = doc.Strategies[p];
+            if (profile?.Choreography is null || profile.Choreography.Count == 0)
+                continue;
+
+            var profileLabel = string.IsNullOrWhiteSpace(profile.StrategyId) ? $"#{p}" : profile.StrategyId.Trim();
+            var profileScope = $"[{dutyKey}:{profileLabel}]";
+            var preset = waymarks is not null
+                ? ChoreographyParsing.ResolveWaymarkPreset(waymarks, profile.StrategyId)
+                : null;
+
+            for (var c = 0; c < profile.Choreography.Count; c++)
+            {
+                var cue = profile.Choreography[c];
+                if (cue?.Assignments is null || cue.Assignments.Count == 0)
+                    continue;
+
+                var cueId = string.IsNullOrWhiteSpace(cue.Id) ? $"#{c}" : cue.Id.Trim();
+                var cueScope = $"{profileScope} [DG_STRATEGY_ANCHOR_BOUNDS] cue '{cueId}'";
+                ChoreographyParsing.TryParseCueKind(cue.Kind, out var kind);
+
+                for (var a = 0; a < cue.Assignments.Count; a++)
+                {
+                    var assign = cue.Assignments[a];
+                    if (assign is null)
+                        continue;
+
+                    if (kind == ChoreographyCueKind.BranchMinimax && assign.Branches is not null)
+                    {
+                        for (var b = 0; b < assign.Branches.Count; b++)
+                        {
+                            ValidateSingleAnchorBounds(
+                                cueScope,
+                                $"assignment #{a} branch #{b}",
+                                assign.Branches[b],
+                                preset,
+                                in defaultBounds,
+                                addError);
+                        }
+                    }
+                    else if (assign.Anchor is not null)
+                    {
+                        ValidateSingleAnchorBounds(
+                            cueScope,
+                            $"assignment #{a} anchor",
+                            assign.Anchor,
+                            preset,
+                            in defaultBounds,
+                            addError);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateSingleAnchorBounds(
+        string cueScope,
+        string label,
+        ChoreographyAnchorDto? anchor,
+        DutyWaymarkPreset? preset,
+        in ArenaBounds bounds,
+        Action<string> addError)
+    {
+        if (anchor is null || !ChoreographyParsing.TryParseFrame(anchor.Frame, out var frame))
+            return;
+
+        if (frame is not (ChoreographyReferenceFrame.ArenaWorld
+            or ChoreographyReferenceFrame.ArenaCenter
+            or ChoreographyReferenceFrame.Waymark))
+        {
+            return;
+        }
+
+        var baked = ChoreographyParsing.BakeAnchor(anchor, preset);
+        if (!TryResolveStaticAnchorXZ(in baked, bounds.Center, out var worldXZ))
+            return;
+
+        if (bounds.ContainsPlayer(worldXZ))
+            return;
+
+        var signedDist = bounds.SignedDistanceInside(worldXZ, applyPlayerInset: true);
+        var outsideDetail = bounds.ContainsRawPoint(worldXZ)
+            ? "inside raw geometry but outside player edge inset"
+            : "outside raw arena geometry";
+        addError(
+            $"{cueScope} {label} ({anchor.Frame}) resolves to ({worldXZ.X:F2}, {worldXZ.Y:F2}) outside DefaultBounds (signedDist={signedDist:F2}y, {outsideDetail}).");
+    }
+
+    private static bool TryResolveStaticAnchorXZ(
+        in BakedAnchorSpec anchor,
+        Vector2 arenaCenterXZ,
+        out Vector2 worldXZ)
+    {
+        if (anchor.Frame == ChoreographyReferenceFrame.ArenaWorld)
+        {
+            worldXZ = new Vector2(anchor.X, anchor.Z);
+            return float.IsFinite(worldXZ.X) && float.IsFinite(worldXZ.Y);
+        }
+
+        Vector2 originXZ;
+        switch (anchor.Frame)
+        {
+            case ChoreographyReferenceFrame.ArenaCenter:
+                originXZ = arenaCenterXZ;
+                break;
+
+            case ChoreographyReferenceFrame.Waymark:
+                if (!anchor.HasResolvedWaymark)
+                {
+                    worldXZ = default;
+                    return false;
+                }
+                originXZ = new Vector2(anchor.WaymarkWorldX, anchor.WaymarkWorldZ);
+                break;
+
+            default:
+                worldXZ = default;
+                return false;
+        }
+
+        var refNorth = MechanicsMath.TrueNorthXZ;
+        var refEast = new Vector2(-refNorth.Y, refNorth.X);
+        var (sinCw, cosCw) = MathF.SinCos(anchor.ClockwiseRad);
+        worldXZ = originXZ
+            + (anchor.RadiusYalms * ((cosCw * refNorth) + (sinCw * refEast)))
+            + (anchor.X * refEast)
+            + (anchor.Z * (-refNorth));
+        return float.IsFinite(worldXZ.X) && float.IsFinite(worldXZ.Y);
     }
 
     private static void CheckOnEventIconTargetEntityId(

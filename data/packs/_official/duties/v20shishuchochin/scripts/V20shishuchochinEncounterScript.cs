@@ -486,10 +486,12 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly Entry[] _entries = new Entry[MaxItems];
             private int _count;
+            private uint _nextSeq;
 
             public SeasonsOfTheFleetingComponent(EncounterModule module) : base(module) { }
 
@@ -527,7 +529,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     Shape = shape,
                     OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                     FacingRad = cast.RotationRad,
-                    EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 2f) + 7.4f
+                    EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 2f) + 7.4f,
+                    Seq = ++_nextSeq
                 };
             }
 
@@ -552,8 +555,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     ref readonly var e = ref _entries[i];
                     var weight = (_count > 4 && i < 4) ? 1.5f : 1f;
                     var spec = e.Shape == HazardShape.Rect
-                        ? HazardSpec.Rect(e.OriginXZ, e.FacingRad, 46f, 2.5f, world.NowSec, e.EndSec, id: 33667u + (uint)i, dangerWeight: weight, actionId: AidFireWaterTelegraph)
-                        : HazardSpec.Cone(e.OriginXZ, e.FacingRad, 70f, 22.5f * DegToRad, world.NowSec, e.EndSec, id: 33668u + (uint)i, dangerWeight: weight, actionId: AidEarthLightningTelegraph);
+                        ? HazardSpec.Rect(e.OriginXZ, e.FacingRad, 46f, 2.5f, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(AidFireWaterTelegraph, e.Seq), dangerWeight: weight, actionId: AidFireWaterTelegraph)
+                        : HazardSpec.Cone(e.OriginXZ, e.FacingRad, 70f, 22.5f * DegToRad, world.NowSec, e.EndSec, id: HazardSpec.InstanceId(AidEarthLightningTelegraph, e.Seq), dangerWeight: weight, actionId: AidEarthLightningTelegraph);
                     sink.SubmitHazard(in spec);
                 }
             }
@@ -569,18 +572,21 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
 
             private struct AoeItem
             {
+                public uint ActionId;
                 public HazardShape Shape;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float Param1;
                 public float Param2;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly Element[] _elements = new Element[4];
             private int _elementCount;
             private readonly AoeItem[] _aoes = new AoeItem[MaxAoes];
             private int _aoeCount;
+            private uint _nextSeq;
 
             public SealOfRiotousBloomComponent(EncounterModule module) : base(module) { }
 
@@ -687,7 +693,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     FacingRad = facing,
                     Param1 = p1,
                     Param2 = p2,
-                    EndSec = endSec
+                    EndSec = endSec,
+                    Seq = ++_nextSeq
                 };
             }
 
@@ -712,9 +719,9 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     ref readonly var a = ref _aoes[i];
                     var spec = a.Shape switch
                     {
-                        HazardShape.Donut => HazardSpec.Donut(a.OriginXZ, a.Param2, a.Param1, world.NowSec, a.EndSec, id: 33652u + (uint)i),
-                        HazardShape.Cone => HazardSpec.Cone(a.OriginXZ, a.FacingRad, a.Param1, a.Param2, world.NowSec, a.EndSec, id: 33652u + (uint)i),
-                        _ => HazardSpec.Circle(a.OriginXZ, a.Param1, world.NowSec, a.EndSec, id: 33652u + (uint)i)
+                        HazardShape.Donut => HazardSpec.Donut(a.OriginXZ, a.Param2, a.Param1, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(33652u, a.Seq)),
+                        HazardShape.Cone => HazardSpec.Cone(a.OriginXZ, a.FacingRad, a.Param1, a.Param2, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(33652u, a.Seq)),
+                        _ => HazardSpec.Circle(a.OriginXZ, a.Param1, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(33652u, a.Seq))
                     };
                     sink.SubmitHazard(in spec);
                 }
@@ -801,7 +808,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     var spec = HazardSpec.Rect(
                         _originXZ, facing, 30f, 3.5f, world.NowSec, hitSec,
                         backLengthYalms: 30f,
-                        id: AidFirst + (uint)i,
+                        id: HazardSpec.InstanceId(AidFirst, (ulong)i),
                         dangerWeight: i == 0 ? 1.5f : 1f,
                         isRotating: true,
                         angularVelocityRadPerSec: angVel,
@@ -1223,7 +1230,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 var end = start + MechanicsMath.DirectionFromFacing(flame.FacingRad) * Length;
                 var capsule = new HazardSpec
                 {
-                    Id = 342140u + (uint)i,
+                    Id = HazardSpec.InstanceId(342140u, flame.EntityId),
                     Shape = HazardShape.Capsule,
                     OriginXZ = start,
                     SecondaryXZ = end,
@@ -1235,7 +1242,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 };
                 sink.SubmitHazard(in capsule);
 
-                var circle = HazardSpec.Circle(start, Radius, world.NowSec, world.NowSec + 0.5f, id: 342160u + (uint)i, dangerWeight: 1.5f);
+                var circle = HazardSpec.Circle(start, Radius, world.NowSec, world.NowSec + 0.5f, id: HazardSpec.InstanceId(342160u, flame.EntityId), dangerWeight: 1.5f);
                 sink.SubmitHazard(in circle);
             }
         }
@@ -1252,6 +1259,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             public float FacingRad;
             public float NextHitSec;
             public int Remaining;
+            public uint Seq;
         }
 
         private readonly uint _actorDataId;
@@ -1264,6 +1272,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
         private readonly int _maxShown;
         private readonly Line[] _lines = new Line[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public MokoSpearmanOrdersComponent(
             EncounterModule module,
@@ -1307,7 +1316,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 StepDirXZ = dir * _stepDistance,
                 FacingRad = actor.FacingRad,
                 NextHitSec = nowSec + 7.8f,
-                Remaining = _totalSteps
+                Remaining = _totalSteps,
+                Seq = ++_nextSeq
             };
         }
 
@@ -1351,7 +1361,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     var rect = HazardSpec.Rect(
                         pos, line.FacingRad, _length, _halfWidth,
                         world.NowSec, end, backLengthYalms: _backLength,
-                        id: _actionId + (uint)(i * 16 + s),
+                        id: HazardSpec.InstanceId(_actionId, ((ulong)line.Seq << 4) | (uint)s),
                         dangerWeight: s == 0 ? 1.5f : 1f,
                         actionId: _actionId);
                     sink.SubmitHazard(in rect);
@@ -1488,10 +1498,12 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             public float FacingRad;
             public float NextHitSec;
             public int Remaining;
+            public uint Seq;
         }
 
         private readonly Line[] _lines = new Line[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public MokoUpwellRestComponent(EncounterModule module) : base(module) { }
 
@@ -1535,7 +1547,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 StepDirXZ = step,
                 FacingRad = facing,
                 NextHitSec = endSec,
-                Remaining = explosions
+                Remaining = explosions,
+                Seq = ++_nextSeq
             };
         }
 
@@ -1586,7 +1599,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     var rect = HazardSpec.Rect(
                         pos, line.FacingRad, 30f, 2.5f, world.NowSec, end,
                         backLengthYalms: 30f,
-                        id: AidUpwellRest + (uint)(i * 4 + s),
+                        id: HazardSpec.InstanceId(AidUpwellRest, ((ulong)line.Seq << 4) | (uint)s),
                         dangerWeight: s == 0 ? 1.5f : 1f,
                         actionId: AidUpwellRest);
                     sink.SubmitHazard(in rect);
@@ -1962,16 +1975,19 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
 
             private struct AoeItem
             {
+                public uint ActionId;
                 public HazardShape Shape;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float Param1;
                 public float Param2;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly AoeItem[] _aoes = new AoeItem[MaxAoes];
             private int _count;
+            private uint _nextSeq;
             private byte _pendingMode;
             private float _pendingEndSec;
 
@@ -2023,38 +2039,40 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     {
                         if (mode == 1)
                         {
-                            Add(HazardShape.Rect, actor.PosXZ, actor.FacingRad, 46f, 5f, endSec);
+                            Add(AidFireExpand, HazardShape.Rect, actor.PosXZ, actor.FacingRad, 46f, 5f, endSec);
                         }
                         else
                         {
                             var fwd = MechanicsMath.DirectionFromFacing(actor.FacingRad);
                             var orthoL = new Vector2(-fwd.Y, fwd.X) * 7.5f;
-                            Add(HazardShape.Rect, actor.PosXZ + orthoL, actor.FacingRad, 46f, 2.5f, endSec);
-                            Add(HazardShape.Rect, actor.PosXZ - orthoL, actor.FacingRad, 46f, 2.5f, endSec);
+                            Add(AidFireSplit, HazardShape.Rect, actor.PosXZ + orthoL, actor.FacingRad, 46f, 2.5f, endSec);
+                            Add(AidFireSplit, HazardShape.Rect, actor.PosXZ - orthoL, actor.FacingRad, 46f, 2.5f, endSec);
                         }
                     }
                     else if (actor.DataId == OidRock)
                     {
                         if (mode == 1)
-                            Add(HazardShape.Circle, actor.PosXZ, 0f, 11f, 0f, endSec);
+                            Add(AidRockExpand, HazardShape.Circle, actor.PosXZ, 0f, 11f, 0f, endSec);
                         else
-                            Add(HazardShape.Donut, actor.PosXZ, 0f, 16f, 5f, endSec);
+                            Add(AidRockSplit, HazardShape.Donut, actor.PosXZ, 0f, 16f, 5f, endSec);
                     }
                 }
             }
 
-            private void Add(HazardShape shape, Vector2 origin, float facing, float p1, float p2, float endSec)
+            private void Add(uint actionId, HazardShape shape, Vector2 origin, float facing, float p1, float p2, float endSec)
             {
                 if (_count >= MaxAoes)
                     return;
                 _aoes[_count++] = new AoeItem
                 {
+                    ActionId = actionId,
                     Shape = shape,
                     OriginXZ = origin,
                     FacingRad = facing,
                     Param1 = p1,
                     Param2 = p2,
-                    EndSec = endSec
+                    EndSec = endSec,
+                    Seq = ++_nextSeq
                 };
             }
 
@@ -2074,9 +2092,9 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     ref readonly var a = ref _aoes[i];
                     var spec = a.Shape switch
                     {
-                        HazardShape.Rect => HazardSpec.Rect(a.OriginXZ, a.FacingRad, a.Param1, a.Param2, world.NowSec, a.EndSec, id: 340080u + (uint)i),
-                        HazardShape.Donut => HazardSpec.Donut(a.OriginXZ, a.Param2, a.Param1, world.NowSec, a.EndSec, id: 340080u + (uint)i),
-                        _ => HazardSpec.Circle(a.OriginXZ, a.Param1, world.NowSec, a.EndSec, id: 340080u + (uint)i)
+                        HazardShape.Rect => HazardSpec.Rect(a.OriginXZ, a.FacingRad, a.Param1, a.Param2, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(a.ActionId, a.Seq), actionId: a.ActionId),
+                        HazardShape.Donut => HazardSpec.Donut(a.OriginXZ, a.Param2, a.Param1, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(a.ActionId, a.Seq), actionId: a.ActionId),
+                        _ => HazardSpec.Circle(a.OriginXZ, a.Param1, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(a.ActionId, a.Seq), actionId: a.ActionId)
                     };
                     sink.SubmitHazard(in spec);
                 }
@@ -2096,10 +2114,12 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 public Vector2 OriginXZ;
                 public float Radius;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly OrbAoe[] _aoes = new OrbAoe[MaxAoes];
             private int _count;
+            private uint _nextSeq;
             private int _createdCounter;
             private ulong _pendingSmallOrbId;
             private float _pendingEndSec;
@@ -2125,7 +2145,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             {
                 if (_createdCounter < 2 && actor.DataId == OidOrb && _count < MaxAoes)
                 {
-                    _aoes[_count++] = new OrbAoe { OriginXZ = actor.PosXZ, Radius = 18f, EndSec = nowSec + 10.8f };
+                    _aoes[_count++] = new OrbAoe { OriginXZ = actor.PosXZ, Radius = 18f, EndSec = nowSec + 10.8f, Seq = ++_nextSeq };
                     _createdCounter++;
                 }
             }
@@ -2158,7 +2178,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     {
                         OriginXZ = orb.PosXZ,
                         Radius = orb.EntityId == smallId ? 8f : 18f,
-                        EndSec = endSec
+                        EndSec = endSec,
+                        Seq = ++_nextSeq
                     };
                 }
             }
@@ -2178,7 +2199,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var a = ref _aoes[i];
-                    var circle = HazardSpec.Circle(a.OriginXZ, a.Radius, world.NowSec, a.EndSec, id: 340360u + (uint)i, actionId: a.Radius <= 8.5f ? AidShockSmall : AidShockLarge);
+                    var aid = a.Radius <= 8.5f ? AidShockSmall : AidShockLarge;
+                    var circle = HazardSpec.Circle(a.OriginXZ, a.Radius, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(aid, a.Seq), actionId: aid);
                     sink.SubmitHazard(in circle);
                 }
             }
@@ -2351,12 +2373,14 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 public Vector2 OriginXZ;
                 public float Radius;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly Cloud[] _clouds = new Cloud[MaxClouds];
             private int _cloudCount;
             private readonly CloudAoe[] _aoes = new CloudAoe[MaxAoes];
             private int _aoeCount;
+            private uint _nextSeq;
 
             public ShishioRokujoComponent(EncounterModule module) : base(module) { }
 
@@ -2419,7 +2443,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                         break;
                     case AidThriceVisual:
                         for (var i = 0; i < _cloudCount && _aoeCount < MaxAoes; i++)
-                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[i].PosXZ, Radius = 23f, EndSec = baseEnd + 7.1f };
+                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[i].PosXZ, Radius = 23f, EndSec = baseEnd + 7.1f, Seq = ++_nextSeq };
                         break;
                 }
             }
@@ -2431,7 +2455,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     if (IsPointInRect(_clouds[i].PosXZ, origin, facingRad, 30f, 30f, 7f))
                     {
                         if (_aoeCount < MaxAoes)
-                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[i].PosXZ, Radius = radius, EndSec = initialEnd };
+                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[i].PosXZ, Radius = radius, EndSec = initialEnd, Seq = ++_nextSeq };
                         RemoveCloudAt(i);
                     }
                 }
@@ -2465,7 +2489,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     {
                         var idx = nextIndices[k];
                         if (_aoeCount < MaxAoes)
-                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[idx].PosXZ, Radius = radius, EndSec = nextEnd };
+                            _aoes[_aoeCount++] = new CloudAoe { OriginXZ = _clouds[idx].PosXZ, Radius = radius, EndSec = nextEnd, Seq = ++_nextSeq };
                         RemoveCloudAt(idx);
                     }
                 }
@@ -2495,7 +2519,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 {
                     ref readonly var a = ref _aoes[i];
                     var weight = (_aoeCount > 2 && i < 2) ? 1.5f : 1f;
-                    var circle = HazardSpec.Circle(a.OriginXZ, a.Radius, world.NowSec, a.EndSec, id: 337580u + (uint)i, dangerWeight: weight);
+                    var circle = HazardSpec.Circle(a.OriginXZ, a.Radius, world.NowSec, a.EndSec, id: HazardSpec.InstanceId(AidLevin1, a.Seq), dangerWeight: weight);
                     sink.SubmitHazard(in circle);
                 }
             }
@@ -2509,6 +2533,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
 
             private struct BurstItem
             {
+                public ulong EntityId;
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
@@ -2533,6 +2558,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 {
                     _items[_count++] = new BurstItem
                     {
+                        EntityId = actor.EntityId,
                         OriginXZ = actor.PosXZ,
                         FacingRad = actor.FacingRad,
                         EndSec = nowSec + 6.9f
@@ -2556,7 +2582,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                     ref readonly var item = ref _items[i];
                     var rect = HazardSpec.Rect(
                         item.OriginXZ, item.FacingRad, 5f, 20f,
-                        world.NowSec, item.EndSec, backLengthYalms: 5f, id: AidLevinburst + (uint)i, actionId: AidLevinburst);
+                        world.NowSec, item.EndSec, backLengthYalms: 5f, id: HazardSpec.InstanceId(AidLevinburst, item.EntityId), actionId: AidLevinburst);
                     sink.SubmitHazard(in rect);
                 }
             }
@@ -2918,10 +2944,12 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 public Vector2 OriginXZ;
                 public float FacingRad;
                 public float EndSec;
+                public uint Seq;
             }
 
             private readonly FireItem[] _items = new FireItem[MaxItems];
             private int _count;
+            private uint _nextSeq;
 
             public IntoTheFireComponent(EncounterModule module) : base(module) { }
 
@@ -2965,7 +2993,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 {
                     OriginXZ = new Vector2(MathF.Round(rawPos.X), MathF.Round(rawPos.Y)),
                     FacingRad = MechanicsMath.NormalizeSignedAngle(facing),
-                    EndSec = nowSec + 16.6f
+                    EndSec = nowSec + 16.6f,
+                    Seq = ++_nextSeq
                 };
             }
 
@@ -2984,7 +3013,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
                 for (var i = 0; i < _count; i++)
                 {
                     ref readonly var item = ref _items[i];
-                    var rect = HazardSpec.Rect(item.OriginXZ, item.FacingRad, 50f, 25f, world.NowSec, item.EndSec, id: AidIntoTheFire + (uint)i, actionId: AidIntoTheFire);
+                    var rect = HazardSpec.Rect(item.OriginXZ, item.FacingRad, 50f, 25f, world.NowSec, item.EndSec, id: HazardSpec.InstanceId(AidIntoTheFire, item.Seq), actionId: AidIntoTheFire);
                     sink.SubmitHazard(in rect);
                 }
             }

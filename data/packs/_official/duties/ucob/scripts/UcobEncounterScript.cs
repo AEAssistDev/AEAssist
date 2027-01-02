@@ -379,6 +379,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             public Vector2 PosXZ;
             public float StartSec;
             public float EndSec;
+            public ulong EntityId;
         }
 
         private readonly PersistedSpatialMarker[] _nlBuf = new PersistedSpatialMarker[4];
@@ -543,7 +544,8 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                     Active = true,
                     PosXZ = actor.PosXZ,
                     StartSec = nowSec,
-                    EndSec = nowSec + 12f
+                    EndSec = nowSec + 12f,
+                    EntityId = actor.EntityId
                 };
             }
         }
@@ -602,7 +604,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             {
                 sink.SubmitHazard(HazardSpec.Circle(_twisterPred[i].PosXZ, 2.0f,
                     _twisterPred[i].StartSec, _twisterPred[i].EndSec,
-                    id: AidTwisterAoe + (uint)i, dangerWeight: 8f, actionId: AidTwisterAoe));
+                    id: HazardSpec.InstanceId(AidTwisterAoe, _twisterPred[i].EntityId), dangerWeight: 8f, actionId: AidTwisterAoe));
             }
 
             if (_twisterHintEndSec > now)
@@ -624,7 +626,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidVoidzoneLiquidHell && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 40.0f))
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6.0f, now, now + 1.5f,
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6.0f, now, now + 3600f,
                         ownerEntityId: a.EntityId, id: AidLiquidHell ^ unchecked((uint)a.EntityId), dangerWeight: 5f, actionId: AidLiquidHell));
                 }
                 else if (a.DataId == OidOviform && !a.IsDead && _hatchEndSec > now)
@@ -935,7 +937,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                                 continue;
                             sink.SubmitHazard(HazardSpec.Circle(world.Party[i].PosXZ, radius, now, actSec,
                                 certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: world.Party[i].EntityId,
-                                id: _pending[0] + (uint)i, dangerWeight: 4f, actionId: _pending[0]));
+                                id: HazardSpec.InstanceId(_pending[0], world.Party[i].EntityId), dangerWeight: 4f, actionId: _pending[0]));
                         }
                     }
                     break;
@@ -968,10 +970,12 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             public float HalfWidth;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly ActiveRect[] _cauterizes = new ActiveRect[6];
         private readonly ActiveRect[] _bursts = new ActiveRect[8];
+        private uint _nextBurstSeq;
         private readonly byte[] _cauterizeOrder = new byte[8];
         private int _cauterizeAssigned;
         private bool _clawActive;
@@ -1113,7 +1117,8 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                                 Length = 24.5f,
                                 HalfWidth = 11.25f * DegToRad,
                                 EndSec = nowSec + dur,
-                                ActionId = AidThermionicBurst
+                                ActionId = AidThermionicBurst,
+                                Seq = ++_nextBurstSeq
                             };
                             break;
                         }
@@ -1333,7 +1338,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             if (_pillarActive)
             {
                 sink.SubmitHazard(HazardSpec.Rect(_pillarOriginXZ, _pillarFacingRad, 5f, 5f,
-                    now, now + 1.5f, backLengthYalms: 5f, id: AidHeavensfall, dangerWeight: 7f, actionId: AidHeavensfall));
+                    now, now + 3600f, backLengthYalms: 5f, id: AidHeavensfall, dangerWeight: 7f, actionId: AidHeavensfall));
             }
 
             for (var i = 0; i < _bursts.Length; i++)
@@ -1342,7 +1347,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Cone(_bursts[i].OriginXZ, _bursts[i].FacingRad,
                         _bursts[i].Length, _bursts[i].HalfWidth, now, _bursts[i].EndSec,
-                        id: AidThermionicBurst + (uint)i, dangerWeight: 6f, actionId: AidThermionicBurst));
+                        id: HazardSpec.InstanceId(AidThermionicBurst, _bursts[i].Seq), dangerWeight: 6f, actionId: AidThermionicBurst));
                 }
             }
 
@@ -1367,7 +1372,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidVoidzoneHypernova && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 20.0f))
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 1.5f,
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 3600f,
                         ownerEntityId: a.EntityId, id: AidHypernova ^ unchecked((uint)a.EntityId), dangerWeight: 6f, actionId: AidHypernova));
                 }
                 else if (a.DataId == OidVoidzoneSalvation && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 15.0f) && _doomMask.Bits != 0UL)
@@ -1514,7 +1519,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Circle(tm.PosXZ, 5.0f, now, tEnd,
                         certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: tm.EntityId,
-                        id: AidChainLightningAoe + (uint)s, dangerWeight: 6f, actionId: AidChainLightningAoe));
+                        id: HazardSpec.InstanceId(AidChainLightningAoe, tm.EntityId), dangerWeight: 6f, actionId: AidChainLightningAoe));
                 }
                 sink.SubmitCombatHint(new CombatHintSpec
                 {
@@ -1745,12 +1750,12 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 ref readonly var a = ref world.Actors[i];
                 if (a.DataId == OidBahamutMoon && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 35.0f))
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 8.0f, now, now + 1.5f,
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 8.0f, now, now + 3600f,
                         ownerEntityId: a.EntityId, id: AidSeventhUmbralEra ^ unchecked((uint)a.EntityId), dangerWeight: 6f, actionId: AidSeventhUmbralEra));
                 }
                 else if (a.DataId == OidVoidzoneEarthShaker && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 20.0f))
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 1.5f,
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 3600f,
                         ownerEntityId: a.EntityId, id: AidEarthShakerAoe ^ unchecked((uint)a.EntityId), dangerWeight: 5f, actionId: AidEarthShakerAoe));
                 }
             }
@@ -1780,11 +1785,13 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             public float Radius;
             public float EndSec;
             public uint ActionId;
+            public uint Seq;
         }
 
         private readonly ActiveDive[] _dives = new ActiveDive[8];
         private readonly ActiveCircle[] _puddles = new ActiveCircle[8];
         private readonly ActiveCircle[] _towers = new ActiveCircle[8];
+        private uint _nextCircleSeq;
         private readonly ulong[] _esTargets = new ulong[8];
         private int _esCount;
         private float _esEndSec;
@@ -1958,13 +1965,13 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             }
         }
 
-        private static void AddCircle(ActiveCircle[] buf, Vector2 pos, float radius, float endSec, uint aid)
+        private void AddCircle(ActiveCircle[] buf, Vector2 pos, float radius, float endSec, uint aid)
         {
             for (var i = 0; i < buf.Length; i++)
             {
                 if (!buf[i].Active)
                 {
-                    buf[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = radius, EndSec = endSec, ActionId = aid };
+                    buf[i] = new ActiveCircle { Active = true, PosXZ = pos, Radius = radius, EndSec = endSec, ActionId = aid, Seq = ++_nextCircleSeq };
                     return;
                 }
             }
@@ -2025,7 +2032,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 if (_puddles[i].Active)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(_puddles[i].PosXZ, _puddles[i].Radius,
-                        now, _puddles[i].EndSec, id: AidMegaflarePuddle + (uint)i, dangerWeight: 6f, actionId: AidMegaflarePuddle));
+                        now, _puddles[i].EndSec, id: HazardSpec.InstanceId(AidMegaflarePuddle, _puddles[i].Seq), dangerWeight: 6f, actionId: AidMegaflarePuddle));
                 }
             }
 
@@ -2146,7 +2153,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                         var facing = MechanicsMath.FacingFromDirection(dir);
                         sink.SubmitHazard(HazardSpec.Cone(bahaPos, facing, 60f, 45f * DegToRad,
                             now, _esEndSec, certainty: HazardCertainty.AllyOwnedDynamic,
-                            ownerEntityId: esTarget.EntityId, id: AidEarthShakerAoe + (uint)i, dangerWeight: 6f, actionId: AidEarthShakerAoe));
+                            ownerEntityId: esTarget.EntityId, id: HazardSpec.InstanceId(AidEarthShakerAoe, esTarget.EntityId), dangerWeight: 6f, actionId: AidEarthShakerAoe));
                     }
                 }
             }
@@ -2657,9 +2664,11 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             public float NextSec;
             public float IntervalSec;
             public int Remaining;
+            public uint Seq;
         }
 
         private readonly ExaflareLine[] _lines = new ExaflareLine[8];
+        private uint _nextLineSeq;
         private bool _teraflareActive;
         private float _teraflareEndSec;
         private bool _rebirthActive;
@@ -2732,7 +2741,8 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                                 StepXZ = MechanicsMath.DirectionFromFacing(cast.RotationRad) * 8.0f,
                                 NextSec = nowSec + dur,
                                 IntervalSec = 1.5f,
-                                Remaining = 6
+                                Remaining = 6,
+                                Seq = ++_nextLineSeq
                             };
                             break;
                         }
@@ -2931,7 +2941,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
 
                 var line = _lines[i];
                 sink.SubmitHazard(HazardSpec.Circle(line.NextXZ, 6.0f, now, MathF.Max(now + 0.1f, line.NextSec),
-                    id: AidExaflareFirst + (uint)i, dangerWeight: 8f, isTrailingWave: true, actionId: AidExaflareFirst));
+                    id: HazardSpec.InstanceId(AidExaflareFirst, line.Seq), dangerWeight: 8f, isTrailingWave: true, actionId: AidExaflareFirst));
 
                 var maxLook = Math.Min(2, line.Remaining - 1);
                 for (var step = 1; step <= maxLook; step++)
@@ -2941,7 +2951,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                     sink.SubmitFutureHazard(HazardSpec.Circle(futPos, 6.0f,
                         MathF.Max(now, futEnd - 1.5f), futEnd,
                         certainty: HazardCertainty.DeterministicStatic,
-                        id: AidExaflareRest + (uint)(i * 2 + step), dangerWeight: 6f, isTrailingWave: true, actionId: AidExaflareRest));
+                        id: HazardSpec.InstanceId(AidExaflareRest, ((ulong)line.Seq << 4) | (uint)step), dangerWeight: 6f, isTrailingWave: true, actionId: AidExaflareRest));
                 }
             }
 

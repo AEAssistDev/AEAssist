@@ -310,7 +310,6 @@ public sealed class D07smiletonEncounterScript : MultiBossEncounterScript
                 }
 
                 var startSec = MathF.Max(world.NowSec, c.EndSec - SnapshotWindowSec);
-                var hazardId = 0x0763_0000u + (uint)i;
                 sink.SubmitHazard(HazardSpec.Rect(
                     originXZ: c.OriginXZ,
                     facingRad: c.FacingRad,
@@ -319,7 +318,7 @@ public sealed class D07smiletonEncounterScript : MultiBossEncounterScript
                     startSec: startSec,
                     endSec: c.EndSec,
                     ownerEntityId: c.CasterId,
-                    id: hazardId,
+                    id: HazardSpec.InstanceId(c.ActionId, c.CasterId),
                     dangerWeight: weight,
                     actionId: c.ActionId));
             }

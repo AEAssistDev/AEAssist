@@ -130,7 +130,7 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
                 return;
 
             var facing = MechanicsMath.FacingBetween(boss.PosXZ, target.PosXZ);
-            sink.SubmitHazard(HazardSpec.Cone(boss.PosXZ, facing, 11f, MathF.PI * 0.25f, world.NowSec, world.NowSec + 0.5f, id: AidAutoAttack, actionId: AidAutoAttack, dangerWeight: 1f));
+            sink.SubmitHazard(HazardSpec.Cone(boss.PosXZ, facing, 11f, MathF.PI * 0.25f, world.NowSec, world.NowSec + 3600f, id: AidAutoAttack, actionId: AidAutoAttack, dangerWeight: 1f) with { IsContinuousAvoidance = true });
         }
     }
 

@@ -45,14 +45,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/dmad/scripts",
-      "sha256": "30f3788d00a2658b7e738b568a7a7608f5ad58310b2d4ee893dfd487d4082362",
+      "sha256": "57cca59d0ca15eea69772575aae024d2f51a5c8067e06a78789c2b7873b57f62",
       "sourceId": "_official",
       "territoryId": 1363,
       "scriptDirectory": "duties/dmad/scripts",
       "files": [
         {
           "path": "duties/dmad/scripts/DmadEncounterScript.cs",
-          "sha256": "8692dbf7849f5ca63dd1b2947d09b2bb04a12389ff55e3911508192325b1e4ad"
+          "sha256": "2294dfa7997add69e698a9b62e97370e49de46afeadcbeca6bd29d3060cbd7eb"
         }
       ]
     },

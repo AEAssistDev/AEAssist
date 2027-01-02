@@ -1936,11 +1936,11 @@ public sealed class M2sEncounterScript : EcsEncounterModule
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId != AidPoisonStingAoe)
+            if (cast.ActionId != AidPoisonStingAoe || cast.TargetEntityId == 0UL)
                 return;
             for (var i = _baitCount - 1; i >= 0; i--)
             {
-                if (cast.TargetEntityId == 0UL || _baits[i].TargetId == cast.TargetEntityId)
+                if (_baits[i].TargetId == cast.TargetEntityId)
                 {
                     _baits[i] = _baits[--_baitCount];
                     _baits[_baitCount] = default;
@@ -2025,7 +2025,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 if (!z.Active || z.Expired)
                     continue;
                 sink.SubmitHazard(HazardSpec.Circle(
-                    z.PosXZ, 6f, world.NowSec, world.NowSec + 1f,
+                    z.PosXZ, 6f, world.NowSec, world.NowSec + 3600f,
                     HazardCertainty.DeterministicStatic, z.EntityId, AidPoisonStingAoe ^ unchecked((uint)z.EntityId),
                     dangerWeight: 1f, actionId: AidPoisonStingAoe));
             }

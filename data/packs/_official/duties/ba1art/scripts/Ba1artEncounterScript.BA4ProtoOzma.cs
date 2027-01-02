@@ -328,7 +328,7 @@ public sealed partial class Ba1artEncounterScript
                     sink.SubmitHazard(HazardSpec.Rect(
                         origin, facing, 40.5f, 2f, _baitStartSec, _baitEndSec,
                         certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: tid,
-                        id: 0xB4020000u + (uint)i, dangerWeight: 1.5f, actionId: AidAutoAttackCube));
+                        id: HazardSpec.InstanceId(AidAutoAttackCube, tid), dangerWeight: 1.5f, actionId: AidAutoAttackCube));
                 }
             }
 

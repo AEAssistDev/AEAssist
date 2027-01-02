@@ -406,7 +406,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 if (world.TryFindActor(_baitTargetIds[i], out var target))
                 {
                     sink.SubmitHazard(HazardSpec.Circle(target.PosXZ, 10f, _startSec, _endSec,
-                        HazardCertainty.AllyOwnedDynamic, ownerEntityId: target.EntityId, id: 435400u + (uint)i, dangerWeight: 0.6f));
+                        HazardCertainty.AllyOwnedDynamic, ownerEntityId: target.EntityId, id: HazardSpec.InstanceId(4354u, target.EntityId), dangerWeight: 0.6f));
                 }
             }
         }
@@ -542,6 +542,7 @@ public sealed partial class Criticalengagement1252EncounterScript
     {
         private struct TowerEntry
         {
+            public ulong CasterId;
             public Vector2 Pos;
             public float StartSec;
             public float EndSec;
@@ -604,6 +605,7 @@ public sealed partial class Criticalengagement1252EncounterScript
 
             _towers[_towerCount++] = new TowerEntry
             {
+                CasterId = caster.EntityId,
                 Pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 StartSec = nowSec,
                 EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 21f,
@@ -613,8 +615,33 @@ public sealed partial class Criticalengagement1252EncounterScript
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == 41711u || cast.ActionId == 41713u)
-                _towerCount = 0;
+            if ((cast.ActionId != 41711u && cast.ActionId != 41713u) || caster.EntityId == 0UL)
+                return;
+
+            for (var i = _towerCount - 1; i >= 0; i--)
+            {
+                if (_towers[i].CasterId == caster.EntityId)
+                {
+                    var rem = _towerCount - i - 1;
+                    if (rem > 0)
+                        Array.Copy(_towers, i + 1, _towers, i, rem);
+                    _towers[--_towerCount] = default;
+                }
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _towerCount - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _towers[i].EndSec + 1.5f)
+                {
+                    var rem = _towerCount - i - 1;
+                    if (rem > 0)
+                        Array.Copy(_towers, i + 1, _towers, i, rem);
+                    _towers[--_towerCount] = default;
+                }
+            }
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -652,11 +679,17 @@ public sealed partial class Criticalengagement1252EncounterScript
 
     private sealed class Ftb1EraseGravityComponent : EncounterComponent
     {
+        private struct StatueEntry
+        {
+            public ulong CasterId;
+            public Vector2 PosXZ;
+            public float StartSec;
+            public float EndSec;
+        }
+
         private readonly Ftb1GravityTowersComponent _towers;
-        private readonly Vector2[] _statues = new Vector2[4];
+        private readonly StatueEntry[] _statues = new StatueEntry[4];
         private int _count;
-        private float _startSec;
-        private float _endSec;
 
         public Ftb1EraseGravityComponent(EncounterModule module, Ftb1GravityTowersComponent towers)
             : base(module)
@@ -664,23 +697,59 @@ public sealed partial class Criticalengagement1252EncounterScript
             _towers = towers;
         }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            Array.Clear(_statues, 0, _count);
+            _count = 0;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(41707u);
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId != 41707u || _count >= _statues.Length)
+            if (cast.ActionId != 41707u)
                 return;
-            _statues[_count++] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
-            _startSec = nowSec;
-            _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 14f;
+            var entry = new StatueEntry
+            {
+                CasterId = caster.EntityId,
+                PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                StartSec = nowSec,
+                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 14f
+            };
+            if (caster.EntityId != 0UL)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_statues[i].CasterId == caster.EntityId)
+                    {
+                        _statues[i] = entry;
+                        return;
+                    }
+                }
+            }
+            if (_count < _statues.Length)
+                _statues[_count++] = entry;
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == 41707u)
-                _count = 0;
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == 41707u)
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _statues[i].EndSec + 1.0f)
+                    RemoveAt(i);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -693,7 +762,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             var bestDist = float.MaxValue;
             for (var i = 0; i < _count; i++)
             {
-                var d = Vector2.DistanceSquared(playerPos, _statues[i]);
+                var d = Vector2.DistanceSquared(playerPos, _statues[i].PosXZ);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -701,17 +770,41 @@ public sealed partial class Criticalengagement1252EncounterScript
                 }
             }
 
+            ref readonly var chosen = ref _statues[bestIdx];
             sink.SubmitGoal(new GoalHintSpec
             {
                 Kind = GoalHintKind.SoakDisk,
-                TargetXZ = _statues[bestIdx],
+                TargetXZ = chosen.PosXZ,
                 RadiusYalms = 4f,
                 Weight = 10f,
-                StartSec = _startSec,
-                EndSec = _endSec,
+                StartSec = chosen.StartSec,
+                EndSec = chosen.EndSec,
                 IsMandatory = true,
                 TargetPartyMask = PartyBitMask.All8
             });
+        }
+
+        private void RemoveByCaster(ulong casterId)
+        {
+            if (casterId == 0UL)
+            {
+                if (_count > 0)
+                    RemoveAt(0);
+                return;
+            }
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_statues[i].CasterId == casterId)
+                    RemoveAt(i);
+            }
+        }
+
+        private void RemoveAt(int index)
+        {
+            var rem = _count - index - 1;
+            if (rem > 0)
+                Array.Copy(_statues, index + 1, _statues, index, rem);
+            _statues[--_count] = default;
         }
     }
 
@@ -939,9 +1032,10 @@ public sealed partial class Criticalengagement1252EncounterScript
         private readonly Ftb2DecisiveBattleStatusComponent _status;
         private readonly Vector2[] _origins = new Vector2[3];
         private readonly ulong[] _bossIds = new ulong[3];
+        private readonly float[] _startSecs = new float[3];
+        private readonly float[] _endSecs = new float[3];
         private int _count;
-        private float _startSec;
-        private float _endSec;
+        private bool _hasFullSet;
 
         public Ftb2DecisiveBattleAoesComponent(EncounterModule module, Ftb2DecisiveBattleStatusComponent status)
             : base(module)
@@ -949,7 +1043,11 @@ public sealed partial class Criticalengagement1252EncounterScript
             _status = status;
         }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            _count = 0;
+            _hasFullSet = false;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
@@ -961,29 +1059,78 @@ public sealed partial class Criticalengagement1252EncounterScript
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             var id = cast.ActionId;
-            if ((id != 42490u && id != 42491u && id != 42492u) || _count >= 3)
+            if (id != 42490u && id != 42491u && id != 42492u)
                 return;
 
-            _origins[_count] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f;
+            if (caster.EntityId != 0UL)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_bossIds[i] == caster.EntityId)
+                    {
+                        _origins[i] = origin;
+                        _startSecs[i] = nowSec;
+                        _endSecs[i] = endSec;
+                        return;
+                    }
+                }
+            }
+
+            if (_count >= 3)
+                return;
+
+            _origins[_count] = origin;
             _bossIds[_count] = caster.EntityId;
+            _startSecs[_count] = nowSec;
+            _endSecs[_count] = endSec;
             _count++;
-            _startSec = nowSec;
-            _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f;
+            if (_count == 3)
+                _hasFullSet = true;
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == 42490u)
-                _count = 0;
+            var id = cast.ActionId;
+            if (id == 42490u || id == 42491u || id == 42492u)
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            var id = cast.ActionId;
+            if (id == 42490u || id == 42491u || id == 42492u)
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _endSecs[i] + 1.0f)
+                    RemoveAt(i);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            if (_count < 3)
+            if (!_hasFullSet || _count == 0)
                 return;
 
-            // Sample exclusive ring points (inside exactly 1 boss 35y circle, outside other 2)
+            // Sample exclusive ring points (inside assigned active boss 35y circle, outside other active bosses)
             var assigned = _status.GetAssignedBossId(world.Player.EntityId);
+            var startSec = _startSecs[0];
+            var endSec = _endSecs[0];
+            for (var i = 1; i < _count; i++)
+            {
+                if (_endSecs[i] < endSec)
+                {
+                    startSec = _startSecs[i];
+                    endSec = _endSecs[i];
+                }
+            }
+
             var bestScore = -1f;
             var bestPos = Ftb2ArenaCenter;
             for (var s = 0; s < 36; s++)
@@ -993,7 +1140,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 var insideCount = 0;
                 var insideAssigned = false;
                 var minMargin = float.MaxValue;
-                for (var b = 0; b < 3; b++)
+                for (var b = 0; b < _count; b++)
                 {
                     var d = Vector2.Distance(p, _origins[b]);
                     if (d <= 35f)
@@ -1027,12 +1174,42 @@ public sealed partial class Criticalengagement1252EncounterScript
                     TargetXZ = bestPos,
                     RadiusYalms = 4f,
                     Weight = 14f,
-                    StartSec = _startSec,
-                    EndSec = _endSec,
+                    StartSec = startSec,
+                    EndSec = endSec,
                     IsMandatory = true,
                     TargetPartyMask = PartyBitMask.All8
                 });
             }
+        }
+
+        private void RemoveByCaster(ulong casterId)
+        {
+            if (casterId == 0UL)
+            {
+                if (_count > 0)
+                    RemoveAt(0);
+                return;
+            }
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_bossIds[i] == casterId)
+                    RemoveAt(i);
+            }
+        }
+
+        private void RemoveAt(int index)
+        {
+            var rem = _count - index - 1;
+            if (rem > 0)
+            {
+                Array.Copy(_origins, index + 1, _origins, index, rem);
+                Array.Copy(_bossIds, index + 1, _bossIds, index, rem);
+                Array.Copy(_startSecs, index + 1, _startSecs, index, rem);
+                Array.Copy(_endSecs, index + 1, _endSecs, index, rem);
+            }
+            _count--;
+            if (_count == 0)
+                _hasFullSet = false;
         }
     }
 
@@ -1195,10 +1372,12 @@ public sealed partial class Criticalengagement1252EncounterScript
             public Vector2 End;
             public float StartSec;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly ChargeEntry[] _charges = new ChargeEntry[6];
         private int _count;
+        private uint _nextSeq;
         private bool _playerVulnerable;
         private ulong _localPlayerId;
         private int _numCasts;
@@ -1210,6 +1389,7 @@ public sealed partial class Criticalengagement1252EncounterScript
         public override void Reset()
         {
             _count = 0;
+            _nextSeq = 0u;
             _playerVulnerable = false;
             _localPlayerId = 0UL;
             _numCasts = 0;
@@ -1230,7 +1410,8 @@ public sealed partial class Criticalengagement1252EncounterScript
                 Start = caster.PosXZ,
                 End = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                 StartSec = nowSec,
-                EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f) + 0.1f
+                EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 7f) + 0.1f,
+                Seq = ++_nextSeq
             };
         }
 
@@ -1266,7 +1447,7 @@ public sealed partial class Criticalengagement1252EncounterScript
                 var rot = OcAngleFromDir(delta);
                 if (_playerVulnerable)
                 {
-                    sink.SubmitHazard(HazardSpec.Rect(c.Start, rot, len, 5f, c.StartSec, c.EndSec, id: 424470u + (uint)i, actionId: 42447u));
+                    sink.SubmitHazard(HazardSpec.Rect(c.Start, rot, len, 5f, c.StartSec, c.EndSec, id: HazardSpec.InstanceId(42447u, c.Seq), actionId: 42447u));
                 }
                 else
                 {
@@ -1467,14 +1648,24 @@ public sealed partial class Criticalengagement1252EncounterScript
 
     private sealed class Ftb2ElementalImpactComponent : EncounterComponent
     {
-        private readonly Vector2[] _towers = new Vector2[4];
+        private struct TowerEntry
+        {
+            public ulong CasterId;
+            public Vector2 PosXZ;
+            public float StartSec;
+            public float EndSec;
+        }
+
+        private readonly TowerEntry[] _towers = new TowerEntry[4];
         private int _count;
-        private float _startSec;
-        private float _endSec;
 
         public Ftb2ElementalImpactComponent(EncounterModule module) : base(module) { }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            Array.Clear(_towers, 0, _count);
+            _count = 0;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
@@ -1486,18 +1677,51 @@ public sealed partial class Criticalengagement1252EncounterScript
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             var id = cast.ActionId;
-            if ((id != 42432u && id != 42433u && id != 42434u) || _count >= _towers.Length)
+            if (id != 42432u && id != 42433u && id != 42434u)
                 return;
-            _towers[_count++] = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
-            _startSec = nowSec;
-            _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
+            var entry = new TowerEntry
+            {
+                CasterId = caster.EntityId,
+                PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                StartSec = nowSec,
+                EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f
+            };
+            if (caster.EntityId != 0UL)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_towers[i].CasterId == caster.EntityId)
+                    {
+                        _towers[i] = entry;
+                        return;
+                    }
+                }
+            }
+            if (_count < _towers.Length)
+                _towers[_count++] = entry;
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             var id = cast.ActionId;
             if (id == 42432u || id == 42433u || id == 42434u)
-                _count = 0;
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            var id = cast.ActionId;
+            if (id == 42432u || id == 42433u || id == 42434u)
+                RemoveByCaster(caster.EntityId);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _towers[i].EndSec + 1.0f)
+                    RemoveAt(i);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -1523,14 +1747,15 @@ public sealed partial class Criticalengagement1252EncounterScript
 
             if (_count == 1)
             {
+                ref readonly var t0 = ref _towers[0];
                 sink.SubmitGoal(new GoalHintSpec
                 {
                     Kind = GoalHintKind.SoakDisk,
-                    TargetXZ = _towers[0],
+                    TargetXZ = t0.PosXZ,
                     RadiusYalms = 5f,
                     Weight = 12f,
-                    StartSec = _startSec,
-                    EndSec = _endSec,
+                    StartSec = t0.StartSec,
+                    EndSec = t0.EndSec,
                     IsMandatory = true,
                     TargetPartyMask = allowed
                 });
@@ -1539,12 +1764,15 @@ public sealed partial class Criticalengagement1252EncounterScript
 
             var slotCount = Math.Min(_count, 8);
             var slots = default(SlotCandidateBuffer8);
+            var minEndSec = _towers[0].EndSec;
             for (var i = 0; i < slotCount; i++)
             {
+                if (_towers[i].EndSec < minEndSec)
+                    minEndSec = _towers[i].EndSec;
                 slots[i] = new SlotCandidateSpec
                 {
                     SlotIndex = (byte)i,
-                    AnchorXZ = _towers[i],
+                    AnchorXZ = _towers[i].PosXZ,
                     CoreRadiusYalms = 5f,
                     AllowedPositions = PartyPositionMask.All,
                     IsVitalSlot = true,
@@ -1560,10 +1788,33 @@ public sealed partial class Criticalengagement1252EncounterScript
                 Mode = SlotAssignmentMode.PriorityQueue,
                 SlotCount = (byte)slotCount,
                 Slots = slots,
-                ResolveAtSec = _endSec,
+                ResolveAtSec = minEndSec,
                 AllowedPartyMask = allowed,
                 IsSingleSoakerTowerSet = true
             });
+        }
+
+        private void RemoveByCaster(ulong casterId)
+        {
+            if (casterId == 0UL)
+            {
+                if (_count > 0)
+                    RemoveAt(0);
+                return;
+            }
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_towers[i].CasterId == casterId)
+                    RemoveAt(i);
+            }
+        }
+
+        private void RemoveAt(int index)
+        {
+            var rem = _count - index - 1;
+            if (rem > 0)
+                Array.Copy(_towers, index + 1, _towers, index, rem);
+            _towers[--_count] = default;
         }
     }
 

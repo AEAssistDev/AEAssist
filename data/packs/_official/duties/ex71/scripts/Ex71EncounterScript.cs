@@ -369,7 +369,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     pos,
                     5f,
                     world.NowSec,
-                    world.NowSec + 1.0f,
+                    world.NowSec + 3600f,
                     id: id,
                     dangerWeight: 5.5f,
                     actionId: AidTwister));
@@ -739,7 +739,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Rect(
                         BridgeCenters[i], 0f, 2f, 3f, world.NowSec, _unsafeBridgeEndSec,
-                        backLengthYalms: 2f, id: (uint)(71010 + i), dangerWeight: 4f, actionId: AidVirtualShiftIce));
+                        backLengthYalms: 2f, id: HazardSpec.InstanceId(AidVirtualShiftIce, (ulong)i), dangerWeight: 4f, actionId: AidVirtualShiftIce));
                 }
             }
 
@@ -1115,6 +1115,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly ulong[] _baitSources = new ulong[MaxEntries];
@@ -1124,6 +1125,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
 
         private readonly LineEntry[] _aoes = new LineEntry[MaxEntries];
         private int _aoeCount;
+        private uint _nextAoeSeq;
 
         public DivideAndConquerComponent(EncounterModule module) : base(module) { }
 
@@ -1184,7 +1186,8 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     FacingLocked = true,
                     OriginXZ = caster.PosXZ,
                     FacingRad = cast.RotationRad,
-                    EndSec = end
+                    EndSec = end,
+                    Seq = ++_nextAoeSeq
                 };
             }
         }
@@ -1228,7 +1231,8 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                         FacingLocked = cast.TargetEntityId == 0UL,
                         OriginXZ = caster.PosXZ,
                         FacingRad = cast.RotationRad,
-                        EndSec = nowSec + MathF.Max(1.5f, 11.1f - idx)
+                        EndSec = nowSec + MathF.Max(1.5f, 11.1f - idx),
+                        Seq = ++_nextAoeSeq
                     };
                 }
             }
@@ -1236,10 +1240,41 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == AidDivideAndConquerAoe)
+            if (cast.ActionId != AidDivideAndConquerAoe || caster.EntityId == 0UL)
+                return;
+
+            var matchIdx = -1;
+            var bestAngleDiff = 0.25f;
+            for (var i = 0; i < _aoeCount; i++)
             {
-                _aoeCount = 0;
-                Array.Clear(_aoes, 0, MaxEntries);
+                if (_aoes[i].CasterId != caster.EntityId)
+                    continue;
+                var diff = MathF.Abs(MechanicsMath.NormalizeSignedAngle(_aoes[i].FacingRad - cast.RotationRad));
+                if (diff < bestAngleDiff)
+                {
+                    bestAngleDiff = diff;
+                    matchIdx = i;
+                }
+            }
+
+            if (matchIdx < 0)
+            {
+                var earliestEnd = float.PositiveInfinity;
+                for (var i = 0; i < _aoeCount; i++)
+                {
+                    if (_aoes[i].CasterId == caster.EntityId && _aoes[i].EndSec < earliestEnd)
+                    {
+                        earliestEnd = _aoes[i].EndSec;
+                        matchIdx = i;
+                    }
+                }
+            }
+
+            if (matchIdx >= 0)
+            {
+                for (var j = matchIdx; j < _aoeCount - 1; j++)
+                    _aoes[j] = _aoes[j + 1];
+                _aoes[--_aoeCount] = default;
             }
         }
 
@@ -1288,7 +1323,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Rect(
                     srcPos, facing, 60f, 2.5f, startSec, _baitEnds[i],
                     certainty: dst.EntityId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                    ownerEntityId: dst.EntityId, id: (uint)(71200 + i), dangerWeight: 3f, actionId: AidDivideAndConquerBait));
+                    ownerEntityId: dst.EntityId, id: HazardSpec.InstanceId(AidDivideAndConquerBait, dst.EntityId), dangerWeight: 3f, actionId: AidDivideAndConquerBait));
             }
 
             for (var i = 0; i < _aoeCount; i++)
@@ -1297,7 +1332,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 if (!a.Active)
                     continue;
                 var startSec = MathF.Max(world.NowSec, a.EndSec - SnapshotWindowSec);
-                var h = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 60f, 2.5f, startSec, a.EndSec, id: (uint)(71220 + i), dangerWeight: 4f, actionId: AidDivideAndConquerAoe);
+                var h = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 60f, 2.5f, startSec, a.EndSec, id: HazardSpec.InstanceId(AidDivideAndConquerAoe, a.Seq), dangerWeight: 4f, actionId: AidDivideAndConquerAoe);
                 if (i == 0)
                     sink.SubmitHazard(in h);
                 else
@@ -1512,7 +1547,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 ref readonly var g = ref _groups[i];
                 sink.SubmitHazard(HazardSpec.Rect(
                     g.SourcePosXZ, g.SourceFacingRad, 100f, 6f,
-                    startSec, _endSec, id: (uint)(71350 + i), dangerWeight: 5f, actionId: AidRuthlessRegalia));
+                    startSec, _endSec, id: HazardSpec.InstanceId(AidRuthlessRegalia, g.SourceId), dangerWeight: 5f, actionId: AidRuthlessRegalia));
 
                 if (g.LeftPartnerId == selfId || g.RightPartnerId == selfId)
                 {
@@ -2660,7 +2695,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Circle(
                     p.PosXZ, 10f, pillarStart, p.EndSec,
                     certainty: p.TargetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                    ownerEntityId: p.TargetId, id: (uint)(71520 + i), dangerWeight: 4f, actionId: AidGravityPillar));
+                    ownerEntityId: p.TargetId, id: HazardSpec.InstanceId(AidGravityPillar, p.TargetId), dangerWeight: 4f, actionId: AidGravityPillar));
             }
 
             if (_rayCount > 0 && world.HasPrimaryBoss)
@@ -2675,7 +2710,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Cone(
                         bossPos, facing, 50f, 30f * DegToRad, rayStart, _rays[i].EndSec,
                         certainty: _rays[i].TargetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                        ownerEntityId: _rays[i].TargetId, id: (uint)(71540 + i), dangerWeight: 4f, actionId: AidGravityRay));
+                        ownerEntityId: _rays[i].TargetId, id: HazardSpec.InstanceId(AidGravityRay, _rays[i].TargetId), dangerWeight: 4f, actionId: AidGravityRay));
                 }
             }
 
@@ -3203,7 +3238,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 var rushStart = MathF.Max(world.NowSec, r.EndSec - SnapshotWindowSec);
                 if (!r.Tethered)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(r.SourcePosXZ, 8f, rushStart, r.EndSec, id: (uint)(71600 + i), dangerWeight: 4f, actionId: AidRushFirstAoe));
+                    sink.SubmitHazard(HazardSpec.Circle(r.SourcePosXZ, 8f, rushStart, r.EndSec, id: HazardSpec.InstanceId(AidRushFirstAoe, r.SourceId), dangerWeight: 4f, actionId: AidRushFirstAoe));
                 }
                 else
                 {
@@ -3211,7 +3246,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         r.SourcePosXZ, facing, 80f, 2f, rushStart, r.EndSec,
                         certainty: r.TargetId == selfId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                        ownerEntityId: r.TargetId, id: (uint)(71600 + i), dangerWeight: 4f, actionId: AidRushFirstAoe));
+                        ownerEntityId: r.TargetId, id: HazardSpec.InstanceId(AidRushFirstAoe, r.SourceId), dangerWeight: 4f, actionId: AidRushFirstAoe));
 
                     if (r.TargetId == selfId)
                     {
@@ -3239,7 +3274,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Circle(
                     dartTarget.PosXZ, 16f, dartStart, dart.EndSec,
                     certainty: dart.TargetId == selfId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                    ownerEntityId: dart.TargetId, id: (uint)(71620 + i), dangerWeight: 4f, actionId: AidIceDart));
+                    ownerEntityId: dart.TargetId, id: HazardSpec.InstanceId(AidIceDart, dart.TargetId), dangerWeight: 4f, actionId: AidIceDart));
             }
 
             if (_raisedTributeTargetId != 0UL && world.TryFindActor(_raisedTributeTargetId, out var rtTarget))
@@ -3399,10 +3434,12 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             public Vector2 AdvanceXZ;
             public float NextSec;
             public int ExplosionsLeft;
+            public uint Seq;
         }
 
         private readonly ExaLine[] _lines = new ExaLine[MaxLines];
         private int _count;
+        private uint _nextSeq;
 
         public DimensionalDistortionComponent(EncounterModule module) : base(module) { }
 
@@ -3425,7 +3462,8 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 NextPosXZ = caster.PosXZ,
                 AdvanceXZ = dir * 8.5f,
                 NextSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f,
-                ExplosionsLeft = 5
+                ExplosionsLeft = 5,
+                Seq = ++_nextSeq
             };
         }
 
@@ -3461,17 +3499,18 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var line = ref _lines[i];
+                var step = (uint)Math.Max(0, 5 - line.ExplosionsLeft);
                 var h0Start = MathF.Max(world.NowSec, line.NextSec - SnapshotWindowSec);
-                var h0 = HazardSpec.Circle(line.NextPosXZ, 6f, h0Start, line.NextSec, id: (uint)(71700 + i), dangerWeight: 4f, isTrailingWave: true, actionId: AidDimensionalDistortionFirst);
+                var h0 = HazardSpec.Circle(line.NextPosXZ, 6f, h0Start, line.NextSec, id: HazardSpec.InstanceId(AidDimensionalDistortionFirst, ((ulong)line.Seq << 4) | step), dangerWeight: 4f, isTrailingWave: true, actionId: AidDimensionalDistortionFirst);
                 sink.SubmitHazard(in h0);
                 if (line.ExplosionsLeft >= 2)
                 {
-                    var h1 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ, 6f, line.NextSec, line.NextSec + 1.1f, id: (uint)(71720 + i), dangerWeight: 3f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
+                    var h1 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ, 6f, line.NextSec, line.NextSec + 1.1f, id: HazardSpec.InstanceId(AidDimensionalDistortionFirst, ((ulong)line.Seq << 4) | (step + 1u)), dangerWeight: 3f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
                     sink.SubmitFutureHazard(in h1);
                 }
                 if (line.ExplosionsLeft >= 3)
                 {
-                    var h2 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ * 2f, 6f, line.NextSec + 1.1f, line.NextSec + 2.2f, id: (uint)(71740 + i), dangerWeight: 2f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
+                    var h2 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ * 2f, 6f, line.NextSec + 1.1f, line.NextSec + 2.2f, id: HazardSpec.InstanceId(AidDimensionalDistortionFirst, ((ulong)line.Seq << 4) | (step + 2u)), dangerWeight: 2f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
                     sink.SubmitFutureHazard(in h2);
                 }
             }
@@ -3495,10 +3534,12 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             public ulong CasterId;
             public Vector2 PosXZ;
             public float EndSec;
+            public uint Seq;
         }
 
         private readonly TowerEntry[] _towers = new TowerEntry[4];
         private int _towerCount;
+        private uint _nextTowerSeq;
         private readonly ulong[] _takenTowerEntityIds = new ulong[4];
         private int _takenTowerEntityCount;
         private byte _takenTowerMask;
@@ -3545,7 +3586,8 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     {
                         CasterId = caster.EntityId,
                         PosXZ = cast.LocationXZ,
-                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.2f
+                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.2f,
+                        Seq = ++_nextTowerSeq
                     };
                 }
             }
@@ -3636,7 +3678,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                         var tStart = MathF.Max(world.NowSec, tEnd - 0.5f);
                         sink.SubmitHazard(HazardSpec.Circle(
                             _towers[i].PosXZ, 4f, tStart, tEnd,
-                            HazardCertainty.DeterministicStatic, id: 71810u + (uint)i, dangerWeight: 4.5f, actionId: AidTyrannysGraspTower1));
+                            HazardCertainty.DeterministicStatic, id: HazardSpec.InstanceId(AidTyrannysGraspTower1, _towers[i].Seq), dangerWeight: 4.5f, actionId: AidTyrannysGraspTower1));
                     }
                 }
                 else

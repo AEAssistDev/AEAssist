@@ -196,7 +196,7 @@ public sealed class EngineAuditGuardrailsTests
                             5f,
                             MathF.Max(world.NowSec, endSec - 0.35f),
                             endSec,
-                            id: AidBurst ^ (uint)(i + 1),
+                            id: HazardSpec.InstanceId(AidBurst, i + 1),
                             actionId: AidBurst));
                     }
                 }

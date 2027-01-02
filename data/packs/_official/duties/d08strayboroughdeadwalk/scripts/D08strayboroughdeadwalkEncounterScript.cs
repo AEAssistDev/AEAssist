@@ -992,7 +992,7 @@ public sealed class D08strayboroughdeadwalkEncounterScript : MultiBossEncounterS
                                 PanelAvoidRadiusYalms,
                                 panelStartSec,
                                 avoidEndSec,
-                                id: SidGhostlyGuise ^ (uint)(i + 1),
+                                id: HazardSpec.InstanceId(SidGhostlyGuise, (ulong)i),
                                 dangerWeight: 2.5f,
                                 actionId: reqActionId != 0u ? reqActionId : SidGhostlyGuise));
                         }

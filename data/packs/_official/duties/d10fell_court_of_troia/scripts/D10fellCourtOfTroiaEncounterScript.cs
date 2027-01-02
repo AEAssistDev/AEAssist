@@ -611,7 +611,7 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
                         var facing = MechanicsMath.FacingFromDirection(dir);
                         sink.SubmitHazard(HazardSpec.Cone(
                             ArenaCenterXZ, facing, DefaultRadius, GapSectorHalfAngleRad,
-                            _vacuumStartSec, _vacuumEndSec, id: 0x103B0000u + (uint)i, actionId: AidVacuumWave, dangerWeight: 3f));
+                            _vacuumStartSec, _vacuumEndSec, id: HazardSpec.InstanceId(AidVacuumWave, (ulong)i), actionId: AidVacuumWave, dangerWeight: 3f));
                     }
                     else
                     {
