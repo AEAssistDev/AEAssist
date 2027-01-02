@@ -25,8 +25,9 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
     public const float ArenaHalfExtentYalms = 20f;
     private const float DegToRad = MathF.PI / 180f;
 
-    // Verified normal-mode Boss OID.
+    // Verified normal-mode Boss & actor OIDs.
     public const uint OidBoss = 0x41C0u;
+    public const uint OidQueenEternal2 = 0x41C2u;
 
     // Verified normal-mode Action IDs (Lumina cn sqpack + combat-log-v1).
     public const uint AidProsecutionOfWar = 36602u;        // TankBuster (5s)
@@ -82,6 +83,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
     public const uint AidCrownPowerDonut = 40059u;         // Donut 70/6 (5s, Omen 360)
 
     // Verified normal-mode Status IDs.
+    public const uint SidGravitationalAnomaly = 3814u;     // Gravity float buff during Earth split arena
     public const uint SidAuthorityPetrifaction = 3815u;    // Gaze/petrifaction countdown
     public const uint SidAuthorityNoMovement = 4130u;      // Stop moving only (Acceleration Bomb)
 
@@ -108,6 +110,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
     {
         b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
         b.Oid(OidBoss, 10, isBoss: true);
+        b.Oid(OidQueenEternal2, 11, isBoss: false);
 
         b.SimpleAoe(AidRoyalBanishment, HazardShape.Cone, 100f, 0.262f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3.5f);
         b.SimpleAoe(AidCrownPowerDonut, HazardShape.Donut, 70f, 6f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5.0f);
@@ -151,8 +154,9 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new DivideAndConquerComponent(this));
         ActivatePersistentComponent(new CastellationComponent(this));
         ActivatePersistentComponent(new AbsoluteAuthorityComponent(this));
-        ActivatePersistentComponent(new KnockbackComponent(this, AidPowerfulGust, 20f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
-        ActivatePersistentComponent(new KnockbackComponent(this, AidDownburst, 10f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
+        ActivatePersistentComponent(new RuthlessRegaliaComponent(this));
+        ActivatePersistentComponent(new KnockbackComponent(this, AidPowerfulGust, 20f, isRadial: false, ignoreImmunity: false, isDrawIn: false, stopAfterWall: true));
+        ActivatePersistentComponent(new KnockbackComponent(this, AidDownburst, 10f, isRadial: true, ignoreImmunity: false, isDrawIn: false, stopAfterWall: true));
         ActivatePersistentComponent(new NormalOwnershipComponent(this));
     }
 
@@ -167,12 +171,8 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
         {
             sink.RegisterOwnedActionId(AidDownburstVisual);
             sink.RegisterOwnedActionId(AidPowerfulGustVisual);
-            sink.RegisterOwnedActionId(AidRuthlessRegalia);
             sink.RegisterOwnedActionId(AidBanishmentRayVisual);
             sink.RegisterOwnedActionId(AidBanishmentRayTick);
-            sink.RegisterOwnedHeadmarkerId(IconRuthlessRegalia);
-            sink.RegisterOwnedTetherId(TidRuthlessRegaliaA);
-            sink.RegisterOwnedTetherId(TidRuthlessRegaliaB);
         }
     }
 
@@ -682,6 +682,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
         private readonly WallEntry[] _walls = new WallEntry[MaxWalls];
         private int _count;
         private uint _waveSeq;
+        private int _waveCount;
         private float _endSec;
 
         public CastellationComponent(EncounterModule module) : base(module) { }
@@ -691,6 +692,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
             Array.Clear(_walls, 0, _count);
             _count = 0;
             _waveSeq = 0u;
+            _waveCount = 0;
             _endSec = 0f;
         }
 
@@ -706,29 +708,82 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
         {
+            if ((mapEffect.Index == 0x01 && mapEffect.State == 0x00040004u)
+                || (mapEffect.Index == 0x02 && mapEffect.State == 0x00080004u))
+            {
+                _waveCount = 0;
+                _count = 0;
+                _endSec = 0f;
+                return;
+            }
+
             if (mapEffect.Index != 0x03)
                 return;
 
+            var check = _waveCount != 1;
+            var newCount = 0;
             switch (mapEffect.State)
             {
-                case 0x08000400u:
-                    _waveSeq++;
-                    _count = 3;
-                    _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
-                    _walls[1] = new WallEntry { OriginXZ = new Vector2(101f, 80f), HalfWidth = 9f, ActionId = AidBesiegement5 };
-                    _walls[2] = new WallEntry { OriginXZ = new Vector2(85f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
-                    _endSec = mapEffect.ObservedAtSec + WallLeadSec;
-                    break;
                 case 0x00200010u:
-                case 0x00800040u:
-                    _waveSeq++;
-                    _count = 4;
-                    _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
-                    _walls[1] = new WallEntry { OriginXZ = new Vector2(105f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
-                    _walls[2] = new WallEntry { OriginXZ = new Vector2(94f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
-                    _walls[3] = new WallEntry { OriginXZ = new Vector2(84f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
-                    _endSec = mapEffect.ObservedAtSec + WallLeadSec;
+                    if (check)
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(114f, 80f), HalfWidth = 6f, ActionId = AidBesiegement4 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(90f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(101f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        _walls[3] = new WallEntry { OriginXZ = new Vector2(82f, 80f), HalfWidth = 2f, ActionId = AidBesiegement1 };
+                    }
+                    else
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(94f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(105f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        _walls[3] = new WallEntry { OriginXZ = new Vector2(84f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                    }
+                    newCount = 4;
                     break;
+                case 0x02000100u:
+                    if (check)
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(95f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(111f, 80f), HalfWidth = 9f, ActionId = AidBesiegement5 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(84f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        newCount = 3;
+                    }
+                    break;
+                case 0x08000400u:
+                    if (check)
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(101f, 80f), HalfWidth = 9f, ActionId = AidBesiegement5 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(85f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        newCount = 3;
+                    }
+                    break;
+                case 0x00800040u:
+                    if (check)
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(116f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(105f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(94f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[3] = new WallEntry { OriginXZ = new Vector2(84f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                    }
+                    else
+                    {
+                        _walls[0] = new WallEntry { OriginXZ = new Vector2(114f, 80f), HalfWidth = 6f, ActionId = AidBesiegement4 };
+                        _walls[1] = new WallEntry { OriginXZ = new Vector2(101f, 80f), HalfWidth = 5f, ActionId = AidBesiegement3 };
+                        _walls[2] = new WallEntry { OriginXZ = new Vector2(90f, 80f), HalfWidth = 4f, ActionId = AidBesiegement2 };
+                        _walls[3] = new WallEntry { OriginXZ = new Vector2(82f, 80f), HalfWidth = 2f, ActionId = AidBesiegement1 };
+                    }
+                    newCount = 4;
+                    break;
+            }
+
+            if (newCount > 0)
+            {
+                _waveCount++;
+                _waveSeq++;
+                _count = newCount;
+                _endSec = mapEffect.ObservedAtSec + WallLeadSec;
             }
         }
 
@@ -1113,36 +1168,197 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
         }
     }
 
+    /// <summary>
+    /// Tracks Ruthless Regalia (36634) tethered line laser from Queen Eternal 2 (0x41C2).
+    /// Tethered players receive a wide 12y half-width exclusion rect centered on their partner's Z
+    /// so they stretch apart cleanly; non-tethered players and post-untether frames avoid the 6y laser.
+    /// </summary>
+    private sealed class RuthlessRegaliaComponent : EncounterComponent
+    {
+        private const float LaserLengthYalms = 100f;
+        private const float LaserHalfWidthYalms = 6f;
+        private const float WideAvoidHalfWidthYalms = 12f;
+        private const float TimelineLeadSec = 11.1f;
+        private const float TetherFallbackLeadSec = 10.1f;
+
+        private bool _active;
+        private ulong _sourceEntityId;
+        private Vector2 _sourcePosXZ;
+        private float _sourceFacingRad;
+        private float _endSec;
+        private ulong _tethered0;
+        private ulong _tethered1;
+
+        public RuthlessRegaliaComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset()
+        {
+            _active = false;
+            _sourceEntityId = 0UL;
+            _sourcePosXZ = Vector2.Zero;
+            _sourceFacingRad = 0f;
+            _endSec = 0f;
+            _tethered0 = 0UL;
+            _tethered1 = 0UL;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidRuthlessRegalia);
+            sink.RegisterOwnedHeadmarkerId(IconRuthlessRegalia);
+            sink.RegisterOwnedTetherId(TidRuthlessRegaliaA);
+            sink.RegisterOwnedTetherId(TidRuthlessRegaliaB);
+        }
+
+        public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
+        {
+            if (actor.DataId != OidQueenEternal2 || timelineId != 0x11D2)
+                return;
+
+            _active = true;
+            _sourceEntityId = actor.EntityId;
+            _sourcePosXZ = actor.PosXZ;
+            _sourceFacingRad = actor.FacingRad;
+            _endSec = nowSec + TimelineLeadSec;
+        }
+
+        public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+        {
+            if (tether.TetherId is not (TidRuthlessRegaliaA or TidRuthlessRegaliaB))
+                return;
+
+            if (_tethered0 == 0UL || _tethered0 == source.EntityId)
+                _tethered0 = source.EntityId;
+            else if (_tethered1 == 0UL || _tethered1 == source.EntityId)
+                _tethered1 = source.EntityId;
+
+            if (!_active && tether.TargetEntityId != 0UL)
+            {
+                _active = true;
+                _sourceEntityId = tether.TargetEntityId;
+                _endSec = nowSec + TetherFallbackLeadSec;
+            }
+        }
+
+        public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+        {
+            if (tether.TetherId is TidRuthlessRegaliaA or TidRuthlessRegaliaB || tether.TetherId == 0u)
+            {
+                if (source.EntityId == 0UL || source.EntityId == _tethered0)
+                    _tethered0 = 0UL;
+                if (source.EntityId == 0UL || source.EntityId == _tethered1)
+                    _tethered1 = 0UL;
+            }
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidRuthlessRegalia)
+                Reset();
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (!_active)
+                return;
+
+            if (_sourceEntityId != 0UL && world.TryFindActor(_sourceEntityId, out var src))
+            {
+                _sourcePosXZ = src.PosXZ;
+                _sourceFacingRad = src.FacingRad;
+            }
+
+            if (world.NowSec > _endSec + 0.6f)
+                Reset();
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!_active)
+                return;
+
+            var endSec = MathF.Max(world.NowSec + 0.15f, _endSec);
+            var selfId = world.Player.EntityId;
+            var partnerId = 0UL;
+            if (_tethered0 != 0UL && _tethered1 != 0UL)
+            {
+                if (selfId == _tethered0)
+                    partnerId = _tethered1;
+                else if (selfId == _tethered1)
+                    partnerId = _tethered0;
+            }
+
+            if (partnerId != 0UL && world.TryFindActor(partnerId, out var partner) && !partner.IsDead)
+            {
+                var avoidOrigin = new Vector2(_sourcePosXZ.X, partner.PosXZ.Y);
+                sink.SubmitHazard(HazardSpec.Rect(
+                    avoidOrigin, _sourceFacingRad, LaserLengthYalms, WideAvoidHalfWidthYalms,
+                    world.NowSec, endSec, id: AidRuthlessRegalia, dangerWeight: 4.0f, actionId: AidRuthlessRegalia));
+                return;
+            }
+
+            var startSec = MathF.Max(world.NowSec, endSec - 4.0f);
+            sink.SubmitHazard(HazardSpec.Rect(
+                _sourcePosXZ, _sourceFacingRad, LaserLengthYalms, LaserHalfWidthYalms,
+                startSec, endSec, id: AidRuthlessRegalia, dangerWeight: 4.0f, actionId: AidRuthlessRegalia));
+        }
+    }
+
     private sealed class ArenaChangesComponent : EncounterComponent
     {
         private const ushort ModIdArena = 10;
         private const short ModPrioArena = 20;
+        private const float DiagHalfSpan = 2.5f * 1.41421356f; // 2.5 * sqrt(2)
+
         private static readonly ArenaBoundsSpec DefaultSquare = ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms);
-        // Verified normal-mode Earth platform is a connected 24x16 rect (X in [88,112], Z in [86,102]), NOT ex71 split islands.
-        private static readonly ArenaBoundsSpec EarthArena = ArenaBoundsSpec.Rect(new Vector2(100f, 94f), 12f, 8f);
+        private static readonly ArenaBoundsSpec EarthGravityArena = ArenaBoundsSpec.Rect(new Vector2(100f, 94f), 12f, 8f);
+        private static readonly ArenaBoundsSpec EarthWestIsland = ArenaBoundsSpec.Rect(new Vector2(92f, 94f), 4f, 8f);
+        private static readonly ArenaBoundsSpec EarthEastIsland = ArenaBoundsSpec.Rect(new Vector2(108f, 94f), 4f, 8f);
+        private static readonly ArenaBoundsSpec FinalArena = ArenaBoundsSpec.Rect(new Vector2(100f, 105f), 20f, 15f);
         private static readonly ArenaBoundsSpec XArena = ArenaBoundsSpec.FromComplexPolygon(ComplexPolygonArena.Create(
-        [
-            [new Vector2(87.5f, 80f), new Vector2(112.5f, 80f), new Vector2(112.5f, 85f), new Vector2(87.5f, 85f)],
-            [new Vector2(87.5f, 100f), new Vector2(112.5f, 100f), new Vector2(112.5f, 105f), new Vector2(87.5f, 105f)],
-            MakeRotatedRect(new Vector2(100f, 92.5f), 15f, 2.5f, 45f * DegToRad),
-            MakeRotatedRect(new Vector2(100f, 92.5f), 2.5f, 15f, 45f * DegToRad)
-        ]));
+            [
+                [
+                    new Vector2(87.5f, 80f),
+                    new Vector2(112.5f, 80f),
+                    new Vector2(112.5f, 85f),
+                    new Vector2(107.5f + DiagHalfSpan, 85f),
+                    new Vector2(100f + DiagHalfSpan, 92.5f),
+                    new Vector2(107.5f + DiagHalfSpan, 100f),
+                    new Vector2(112.5f, 100f),
+                    new Vector2(112.5f, 105f),
+                    new Vector2(87.5f, 105f),
+                    new Vector2(87.5f, 100f),
+                    new Vector2(92.5f - DiagHalfSpan, 100f),
+                    new Vector2(100f - DiagHalfSpan, 92.5f),
+                    new Vector2(92.5f - DiagHalfSpan, 85f),
+                    new Vector2(87.5f, 85f)
+                ]
+            ],
+            holes:
+            [
+                [
+                    new Vector2(92.5f + DiagHalfSpan, 85f),
+                    new Vector2(107.5f - DiagHalfSpan, 85f),
+                    new Vector2(100f, 92.5f - DiagHalfSpan)
+                ],
+                [
+                    new Vector2(92.5f + DiagHalfSpan, 100f),
+                    new Vector2(100f, 92.5f + DiagHalfSpan),
+                    new Vector2(107.5f - DiagHalfSpan, 100f)
+                ]
+            ]));
 
         private bool _earthActive;
+        private bool _selfHasGravity;
+        private byte _lastEarthMode; // 0=unset, 1=gravity full rect, 2=west island, 3=east island
 
         public ArenaChangesComponent(EncounterModule module) : base(module) { }
-
-        private static Vector2[] MakeRotatedRect(Vector2 center, float halfW, float halfL, float rad)
-        {
-            var (sin, cos) = MathF.SinCos(rad);
-            var rx = new Vector2(cos, -sin) * halfW;
-            var rz = new Vector2(sin, cos) * halfL;
-            return [center - rx - rz, center + rx - rz, center + rx + rz, center - rx + rz];
-        }
 
         public override void Reset()
         {
             _earthActive = false;
+            _selfHasGravity = false;
+            _lastEarthMode = 0;
             Module.ClearArenaModifier(ModIdArena);
         }
 
@@ -1152,6 +1368,7 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
                 || (mapEffect.Index == 0x02 && mapEffect.State == 0x00080004u))
             {
                 _earthActive = false;
+                _lastEarthMode = 0;
                 Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in DefaultSquare);
             }
             else if (mapEffect.State == 0x00020001u)
@@ -1159,13 +1376,67 @@ public sealed class T03queeneternalEncounterScript : EcsEncounterModule
                 if (mapEffect.Index == 0x02)
                 {
                     _earthActive = true;
-                    Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in EarthArena);
+                    _lastEarthMode = 0;
+                    if (_selfHasGravity)
+                    {
+                        _lastEarthMode = 1;
+                        Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in EarthGravityArena);
+                    }
                 }
                 else if (mapEffect.Index == 0x00 && !_earthActive)
                 {
                     Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in XArena);
                 }
             }
+        }
+
+        public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
+        {
+            if (timelineId != 0x2BFE)
+                return;
+
+            _earthActive = false;
+            _lastEarthMode = 0;
+            Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in FinalArena);
+        }
+
+        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        {
+            if (actor.IsLocalPlayer && status.StatusId == SidGravitationalAnomaly)
+                _selfHasGravity = true;
+        }
+
+        public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        {
+            if (actor.IsLocalPlayer && status.StatusId == SidGravitationalAnomaly)
+                _selfHasGravity = false;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (!_earthActive)
+                return;
+
+            var hasGravity = world.Player.EntityId != 0UL
+                && world.TryGetStatus(world.Player.EntityId, SidGravitationalAnomaly, out _);
+            _selfHasGravity = hasGravity;
+
+            byte desiredMode;
+            if (hasGravity)
+                desiredMode = 1;
+            else
+                desiredMode = world.Player.PosXZ.X < ArenaCenterXZ.X ? (byte)2 : (byte)3;
+
+            if (desiredMode == _lastEarthMode)
+                return;
+
+            _lastEarthMode = desiredMode;
+            if (desiredMode == 1)
+                Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in EarthGravityArena);
+            else if (desiredMode == 2)
+                Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in EarthWestIsland);
+            else
+                Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in EarthEastIsland);
         }
     }
 }

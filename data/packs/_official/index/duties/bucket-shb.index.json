@@ -948,14 +948,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/e08shiva/scripts",
-      "sha256": "ebcafca48943467ed22b2c68314a285bf77fc3b46d53a69ab957a2e9d010a444",
+      "sha256": "935db3893836e896cc65d212b71e02fedd32c7970009b1486f768c789ff742a8",
       "sourceId": "_official",
       "territoryId": 905,
       "scriptDirectory": "duties/e08shiva/scripts",
       "files": [
         {
           "path": "duties/e08shiva/scripts/E08shivaEncounterScript.cs",
-          "sha256": "a5e6af796735a9ac82de7dcff2010fef7b2d82111818773adf76fe1393da69ab"
+          "sha256": "ae23f5c0fc2c996a33deec105136369a92fad45a04e07844696f448546c83887"
         }
       ]
     },
@@ -965,11 +965,11 @@
       "variant": "ecs-e08shiva",
       "root": "bundle",
       "path": "duties/e08shiva/timeline/forecast.json",
-      "sha256": "10a8eac3c91015eeb2cad302bb92b46052be0f370609e660aa67aee49a4597be",
+      "sha256": "dd7ebd7f870375867d98dbe3aad95ad7f8e3b0d5ac575c6b87a2a5bc7ed8bfe0",
       "sourceId": "_official",
       "territoryId": 905,
       "encounterId": "ecs-e08shiva",
-      "encounterHash": "1ea93960c8b9805b"
+      "encounterHash": "a30cace3c0c4b27a"
     },
     {
       "dutyKey": "e09cloudofdarkness",

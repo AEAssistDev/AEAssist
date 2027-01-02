@@ -45,8 +45,10 @@ public sealed class E08shivaEncounterScript : EcsEncounterModule
     public const uint AidFrigidEruption = 19977u;           // 2.0s, CT=2, ER=5 circle
     public const uint AidIcicleImpact = 19978u;             // 8.0s, CT=2, ER=10 circle
     public const uint AidPathOfLightHit = 19979u;           // instant, CT=13, ER=40 cone (anonymous helper)
+    public const uint AidShiningArmor = 19953u;             // instant gaze after 20303 (stuns with 149)
     public const uint AidEndlessIceAge = 19991u;            // 45.0s, CT=2, ER=40 mitigation (must register manually)
     public const uint AidFreezeFloor = 19992u;              // 5.0s, CT=2, ER=40 raidwide
+    public const uint AidRedressHoly = 20303u;              // 4.0s cast before Shining Armor gaze (+5.1s)
 
     // Headmarker IDs (all 5 verified in 3/3 FFLogs clears).
     public const uint IconPathOfLight = 23u;                // 0x0017 (~5.96s before 19979 cone)
@@ -116,7 +118,180 @@ public sealed class E08shivaEncounterScript : EcsEncounterModule
         // Duration raised from 5.2s to 5.5s to cover observed 5.13s HM 87 -> 19976 delta cleanly.
         ActivatePersistentComponent(new SpreadFromIconComponent(this, IconFrigidWater, 15f, durationSec: 5.5f, clearActionId: AidFrigidWater));
         ActivatePersistentComponent(new PathOfLightBaitComponent(this));
+        ActivatePersistentComponent(new ShiningArmorGazeComponent(this));
+        ActivatePersistentComponent(new ShatteredWorldArenaComponent(this));
         ActivatePersistentComponent(new ShivaOwnershipComponent(this));
+    }
+
+    /// <summary>
+    /// Tracks Shining Armor (19953) full-room gaze triggered 5.1s after Redress (Holy) 20303 completes.
+    /// </summary>
+    private sealed class ShiningArmorGazeComponent : EncounterComponent
+    {
+        private const float GazeDelaySec = 5.1f;
+
+        private bool _active;
+        private float _endSec;
+
+        public ShiningArmorGazeComponent(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _endSec = 0f;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidRedressHoly);
+            sink.RegisterOwnedActionId(AidShiningArmor);
+            sink.RegisterOwnedHeadmarkerId(IconRedressBoss);
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidRedressHoly)
+                ActivateGaze(nowSec);
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidRedressHoly)
+                ActivateGaze(nowSec);
+            else if (cast.ActionId == AidShiningArmor)
+                _active = false;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.35f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!_active)
+                return;
+
+            var origin = Module.CurrentBounds.CenterXZ;
+            var bossId = 0UL;
+            if (world.HasPrimaryBoss && !world.PrimaryBoss.IsDead)
+            {
+                origin = world.PrimaryBoss.PosXZ;
+                bossId = world.PrimaryBoss.EntityId;
+            }
+
+            var endSec = MathF.Max(world.NowSec + 0.05f, _endSec);
+            sink.SubmitKinematicsOverride(new KinematicsSpec
+            {
+                Kind = KinematicsKind.Gaze,
+                ActionId = AidShiningArmor,
+                SourceEntityId = bossId,
+                OriginXZ = origin,
+                StartSec = MathF.Max(0f, _endSec - GazeDelaySec),
+                EndSec = endSec,
+                ExtraParam = 0,
+                TargetPartyMask = PartyBitMask.All8
+            });
+        }
+
+        private void ActivateGaze(float nowSec)
+        {
+            if (_active && _endSec > nowSec + 3.5f)
+                return;
+            _active = true;
+            _endSec = nowSec + GazeDelaySec;
+        }
+    }
+
+    /// <summary>
+    /// Switches arena bounds to the active Mothercrystal add platform during Shattered World
+    /// and restores the main circle arena once the player returns.
+    /// </summary>
+    private sealed class ShatteredWorldArenaComponent : EncounterComponent
+    {
+        private const ushort ModIdArena = 10;
+        private const short ModPrioArena = 20;
+        private const float PlatformRadius = 9.5f;
+        private const float PlatformEnterDistSq = 12f * 12f;
+        private const float MainReturnDistSq = 25f * 25f;
+
+        private static readonly Vector2 MainCenter = new(100f, 100f);
+        private static readonly Vector2 WestCrystal = new(67f, 168f);
+        private static readonly Vector2 EastCrystal = new(133f, 168f);
+
+        private bool _addsPhase;
+        private Vector2 _lastCenter;
+
+        public ShatteredWorldArenaComponent(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _addsPhase = false;
+            _lastCenter = Vector2.Zero;
+            Module.ClearArenaModifier(ModIdArena);
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var playerPos = world.Player.PosXZ;
+            if (!_addsPhase)
+            {
+                if (Vector2.DistanceSquared(playerPos, WestCrystal) < PlatformEnterDistSq
+                    || Vector2.DistanceSquared(playerPos, EastCrystal) < PlatformEnterDistSq)
+                {
+                    _addsPhase = true;
+                }
+            }
+
+            if (!_addsPhase)
+                return;
+
+            if (Vector2.DistanceSquared(playerPos, MainCenter) < MainReturnDistSq)
+            {
+                _addsPhase = false;
+                _lastCenter = Vector2.Zero;
+                Module.ClearArenaModifier(ModIdArena);
+                return;
+            }
+
+            var targetCenter = ResolveNearestCrystal(in world, playerPos);
+            if (_lastCenter != Vector2.Zero && Vector2.DistanceSquared(_lastCenter, targetCenter) < 0.04f)
+                return;
+
+            _lastCenter = targetCenter;
+            var spec = ArenaBoundsSpec.Circle(targetCenter, PlatformRadius);
+            Module.SetArenaModifier(ModIdArena, ModPrioArena, ArenaModifierOp.ReplaceOuter, in spec);
+        }
+
+        private static Vector2 ResolveNearestCrystal(in EncounterWorldView world, Vector2 playerPos)
+        {
+            var distWest = Vector2.DistanceSquared(playerPos, WestCrystal);
+            var distEast = Vector2.DistanceSquared(playerPos, EastCrystal);
+            var best = distWest <= distEast ? WestCrystal : EastCrystal;
+            var bestDist = MathF.Min(distWest, distEast);
+
+            Span<EncounterActor> crystals = stackalloc EncounterActor[4];
+            var found = world.FindActorsByDataId(OidMothercrystal, crystals);
+            for (var i = 0; i < found; i++)
+            {
+                if (crystals[i].IsDead)
+                    continue;
+                var d = Vector2.DistanceSquared(playerPos, crystals[i].PosXZ);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = crystals[i].PosXZ;
+                }
+            }
+            return best;
+        }
     }
 
     /// <summary>
@@ -281,8 +456,8 @@ public sealed class E08shivaEncounterScript : EcsEncounterModule
         private static readonly uint[] OwnedActionIds =
         [
             AidEndlessIceAge,
-            19800u, 19924u, 19950u, 19952u, 19953u, 19980u, 19981u, 19984u, 19985u,
-            19986u, 19987u, 20008u, 20009u, 20070u, 20302u, 20303u, 20424u, 20425u, 20426u
+            19800u, 19924u, 19950u, 19952u, 19980u, 19981u, 19984u, 19985u,
+            19986u, 19987u, 20008u, 20009u, 20070u, 20302u, 20424u, 20425u, 20426u
         ];
 
         public ShivaOwnershipComponent(EncounterModule module)
@@ -296,7 +471,6 @@ public sealed class E08shivaEncounterScript : EcsEncounterModule
                 sink.RegisterOwnedActionId(OwnedActionIds[i]);
             sink.RegisterOwnedHeadmarkerId(IconDiamondFrostOther);
             sink.RegisterOwnedHeadmarkerId(IconDiamondFrostSecond);
-            sink.RegisterOwnedHeadmarkerId(IconRedressBoss);
             sink.RegisterOwnedTetherId(TetherAether);
             sink.RegisterOwnedTetherId(TetherGaia);
         }

@@ -236,6 +236,16 @@ public readonly struct KnockbackPreImage
                 return KnockbackLandingSafety.OutOfBounds;
         }
 
+        if (!arena.IsUnbounded
+            && preImage.StopAfterWall
+            && !preImage.StopAtWall
+            && !clampedBySafeWall
+            && !clampedByArenaWall
+            && TryFindWallTransitBreach(originPlayerPos, predictedLanding, in arena, out _, out _))
+        {
+            return KnockbackLandingSafety.OutOfBounds;
+        }
+
         var nowF = (float)nowSec;
         var impactSec = MathF.Max(nowF, preImage.ImpactSec);
         var winStart = MathF.Max(nowF, impactSec - 0.10f);
@@ -302,7 +312,50 @@ public readonly struct KnockbackPreImage
         return minSdf;
     }
 
-    /// <summary>统一计算考虑 <see cref="ScopeShape"/>、<see cref="MinDistanceYalms"/>、<see cref="SafeWalls"/> 与 <see cref="StopAtWall"/>/<see cref="StopAfterWall"/> 的有效击退落点（零堆分配）。</summary>
+    /// <summary>检测击退滑行线段 <c>[start, landing]</c> 在非凸/多洞场地上是否中途穿出可行走区域（零堆分配）。</summary>
+    internal static bool TryFindWallTransitBreach(
+        Vector2 start,
+        Vector2 landing,
+        in ArenaBounds arena,
+        out float worstInsideSdf,
+        out float firstBreachDist)
+    {
+        worstInsideSdf = float.PositiveInfinity;
+        firstBreachDist = 0f;
+
+        if (arena.IsUnbounded || arena.Kind is not (ArenaBoundsKind.ComplexPolygon or ArenaBoundsKind.Composite))
+            return false;
+
+        var moveVec = landing - start;
+        var moveDist = moveVec.Length();
+        if (!float.IsFinite(moveDist) || moveDist <= 1e-4f)
+            return false;
+
+        var dir = moveVec / moveDist;
+        var steps = Math.Clamp((int)MathF.Ceiling(moveDist / 0.5f), 2, 64);
+        var breached = false;
+
+        for (var k = 1; k < steps; k++)
+        {
+            var t = moveDist * (k / (float)steps);
+            var pt = start + (dir * t);
+            var sdf = arena.SignedDistanceInside(pt, applyPlayerInset: false);
+            if (!float.IsFinite(sdf) || sdf < -1e-4f)
+            {
+                if (!breached)
+                {
+                    breached = true;
+                    firstBreachDist = t;
+                }
+                if (sdf < worstInsideSdf)
+                    worstInsideSdf = sdf;
+            }
+        }
+
+        return breached;
+    }
+
+    /// <summary>统一计算考虑 <see cref="ScopeShape"/>、<see cref="MinDistanceYalms"/>、<see cref="SafeWalls"/> 与 <see cref="StopAtWall"/> 的有效击退落点（零堆分配）。</summary>
     internal static Vector2 ComputeEffectiveLandingPoint(
         in KnockbackPreImage preImage,
         Vector2 originPlayerPos,
@@ -334,7 +387,7 @@ public readonly struct KnockbackPreImage
                 clampedBySafeWall = true;
             }
 
-            if ((preImage.StopAtWall || preImage.StopAfterWall) && !arena.IsUnbounded && moveDist > 1e-5f)
+            if (preImage.StopAtWall && !arena.IsUnbounded && moveDist > 1e-5f)
             {
                 if (arena.TryRaycastExit(originPlayerPos, moveDir, moveDist, out _, out var exitPt, applyPlayerInset: true))
                 {

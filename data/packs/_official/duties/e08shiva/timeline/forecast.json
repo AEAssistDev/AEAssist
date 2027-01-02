@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "e08shiva",
   "encounterId": "ecs-e08shiva",
-  "encounterHash": "1ea93960c8b9805b",
-  "liveCasts": {"contentHash":"1ea93960c8b9805b3509012da1b8d4915a928c037c6f89f856654291b744e0bf","cast":[19929,19951],"area":[19931,19932,19938,19939,19948,19966,19967,19968,19976,19977,19978,19979],"damage":[19927,19930,19937,19944,19945,19991,19992],"knockback":[19928]},
+  "encounterHash": "a30cace3c0c4b27a",
+  "liveCasts": {"contentHash":"a30cace3c0c4b27aa5802511e169d7175d86b60c3dda6a9521c0694c735ffb89","cast":[19929,19951,19953,20303],"area":[19931,19932,19938,19939,19948,19966,19967,19968,19976,19977,19978,19979],"damage":[19927,19930,19937,19944,19945,19991,19992],"knockback":[19928]},
   "coverage": [],
   "windows": []
 }

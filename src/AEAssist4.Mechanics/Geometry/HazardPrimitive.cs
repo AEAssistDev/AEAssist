@@ -1285,6 +1285,11 @@ public readonly struct HazardPrimitive
                     var hypSdf = arena.SignedDistanceInside(hypLanding, applyPlayerInset: true);
                     if ((hypSafeWallClamped || hypWallClamped) && hypSdf >= -0.05f)
                         hypSdf = MathF.Max(0f, arena.SignedDistanceInside(hypLanding, applyPlayerInset: false));
+                    if (extras.StopAfterWall && !extras.StopAtWall && !hypSafeWallClamped && !hypWallClamped
+                        && KnockbackPreImage.TryFindWallTransitBreach(p, hypLanding, in arena, out var hypBreachSdf, out _))
+                    {
+                        hypSdf = MathF.Min(hypSdf, hypBreachSdf);
+                    }
                     return hypSdf < 0f ? scopeSdf : float.PositiveInfinity;
                 }
             }
@@ -1295,9 +1300,17 @@ public readonly struct HazardPrimitive
             var landing = KnockbackPreImage.ComputeEffectiveLandingPoint(
                 in preImage, p, in arena, out var clampedBySafeWall, out var clampedByArenaWall);
             var landingSdf = arena.SignedDistanceInside(landing, applyPlayerInset: true);
-            return (clampedBySafeWall || clampedByArenaWall) && landingSdf >= -0.05f
+            var effectiveSdf = (clampedBySafeWall || clampedByArenaWall) && landingSdf >= -0.05f
                 ? MathF.Max(0f, arena.SignedDistanceInside(landing, applyPlayerInset: false))
                 : landingSdf;
+            if (!clampedBySafeWall && !clampedByArenaWall
+                && extras.StopAfterWall && !extras.StopAtWall
+                && KnockbackPreImage.TryFindWallTransitBreach(p, landing, in arena, out var breachSdf, out var firstBreachDist))
+            {
+                var moveDist = Vector2.Distance(p, landing);
+                effectiveSdf = MathF.Min(effectiveSdf, MathF.Min(breachSdf, -(moveDist - firstBreachDist)));
+            }
+            return effectiveSdf;
         }
 
         if (KnockbackMode == KnockbackPreImageMode.SplitLeftRight)

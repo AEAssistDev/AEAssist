@@ -436,6 +436,81 @@ public sealed class E08ShivaMechanicsTests
         }
     }
 
+    [Fact]
+    public void ShiningArmor_AfterRedressHoly_EmitsGazeAndClearsOnShiningArmor()
+    {
+        var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            var bossPos = new Vector2(99.8f, 102.0f);
+
+            var finishSec = Step(module, tracker, sink, 27_423L, ref frameIdx, new Vector2(100f, 108f), new Vector2(108f, 100f),
+                new EntitySnapshot[] { MakeBoss(bossPos) },
+                [
+                    new CombatEvent(CombatEventKind.CastFinished, BossEntityId, 20303u, 27_423L, 0, 1UL, TargetObjectId: BossEntityId)
+                ]);
+            Assert.Single(sink.Gazes.ToArray());
+            var gaze = sink.Gazes[0];
+            Assert.Equal(KinematicsKind.Gaze, gaze.Kind);
+            Assert.Equal(19953u, gaze.ActionId);
+            Assert.Equal(bossPos.X, gaze.OriginXZ.X, 2);
+            Assert.Equal(bossPos.Y, gaze.OriginXZ.Y, 2);
+            Assert.Equal(0, gaze.ExtraParam);
+            Assert.InRange(gaze.EndSec - finishSec, 5.0f, 5.2f);
+
+            Step(module, tracker, sink, 32_471L, ref frameIdx, new Vector2(100f, 108f), new Vector2(108f, 100f),
+                new EntitySnapshot[] { MakeBoss(bossPos), MakeHelper() },
+                [
+                    new CombatEvent(CombatEventKind.ActionEffect, HelperEntityId, 19953u, 32_471L, 0, 2UL, TargetObjectId: SelfPlayerId)
+                ]);
+            Assert.Empty(sink.Gazes.ToArray());
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void ShatteredWorld_SwitchesToCrystalPlatformAndRestoresMainArena()
+    {
+        var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            var bossPos = new Vector2(100f, 100f);
+
+            // 日志实测西水晶平台坐标 (66.725, 162.774) -> 切到 Circle((67, 168), 9.5f)。
+            Step(module, tracker, sink, 204_558L, ref frameIdx, new Vector2(66.725f, 162.774f), new Vector2(67f, 168f),
+                new EntitySnapshot[] { MakeBoss(bossPos) }, Array.Empty<CombatEvent>());
+            var addBounds = module.CurrentBounds.ToArenaBounds();
+            Assert.Equal(ArenaBoundsKind.Circle, addBounds.Kind);
+            Assert.Equal(67f, addBounds.Center.X, 1);
+            Assert.Equal(168f, addBounds.Center.Y, 1);
+            Assert.Equal(9.5f, addBounds.Param1, 2);
+            Assert.True(addBounds.ContainsRawPoint(new Vector2(66.725f, 162.774f)));
+
+            // 返回主场地 (100, 100) -> 恢复主圆台 Circle((100, 100), 20f)。
+            Step(module, tracker, sink, 280_000L, ref frameIdx, new Vector2(100f, 105f), new Vector2(100f, 95f),
+                new EntitySnapshot[] { MakeBoss(bossPos) }, Array.Empty<CombatEvent>());
+            var mainBounds = module.CurrentBounds.ToArenaBounds();
+            Assert.Equal(ArenaBoundsKind.Circle, mainBounds.Kind);
+            Assert.Equal(new Vector2(100f, 100f), mainBounds.Center);
+            Assert.Equal(20f, mainBounds.Param1, 2);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
     private static void AssertActionDuration(IReadOnlyList<ActionFact> actions, uint actionId, float expectedParam1, float expectedDurationSec)
     {
         for (var i = 0; i < actions.Count; i++)

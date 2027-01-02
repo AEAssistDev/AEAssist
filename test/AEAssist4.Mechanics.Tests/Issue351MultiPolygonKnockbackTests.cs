@@ -211,4 +211,72 @@ public sealed class Issue351MultiPolygonKnockbackTests
         Assert.InRange(kLanding.X, 88f, 112f);
         Assert.InRange(kLanding.Y, -19.5f, 29.5f);
     }
+
+    [Fact]
+    public void StopAfterWall_OnXArenaWithHoles_RejectsHoleCrossingAndAcceptsSafePaths()
+    {
+        const float s = 2.5f * 1.41421356f;
+        var xPoly = ComplexPolygonArena.Create(
+            [
+                [
+                    new Vector2(87.5f, 80f),
+                    new Vector2(112.5f, 80f),
+                    new Vector2(112.5f, 85f),
+                    new Vector2(107.5f + s, 85f),
+                    new Vector2(100f + s, 92.5f),
+                    new Vector2(107.5f + s, 100f),
+                    new Vector2(112.5f, 100f),
+                    new Vector2(112.5f, 105f),
+                    new Vector2(87.5f, 105f),
+                    new Vector2(87.5f, 100f),
+                    new Vector2(92.5f - s, 100f),
+                    new Vector2(100f - s, 92.5f),
+                    new Vector2(92.5f - s, 85f),
+                    new Vector2(87.5f, 85f)
+                ]
+            ],
+            holes:
+            [
+                [new Vector2(92.5f + s, 85f), new Vector2(107.5f - s, 85f), new Vector2(100f, 92.5f - s)],
+                [new Vector2(92.5f + s, 100f), new Vector2(100f, 92.5f + s), new Vector2(107.5f - s, 100f)]
+            ]);
+        var arena = ArenaBounds.CreateComplexPolygon(xPoly);
+
+        // Downburst (107.5, 100) 10y 径向击退 + StopAfterWall=true：
+        var downburst = KnockbackPreImage.CreateRadial(new Vector2(107.5f, 100f), 10f, impactSec: 10f) with
+        {
+            StopAfterWall = true
+        };
+        var downburstPrim = downburst.ToHazardPrimitive(in arena, id: 36610u);
+
+        // 日志死位 (102.59, 90.28) 落点虽在北横条内，但中途穿过北三角形空洞 -> OutOfBounds 且 SDF < 0。
+        Assert.Equal(KnockbackLandingSafety.OutOfBounds, KnockbackPreImage.EvaluateLandingSafety(
+            in downburst, new Vector2(102.59f, 90.28f), in arena, ReadOnlySpan<HazardPrimitive>.Empty, 8f, out _, out _));
+        Assert.True(downburstPrim.SignedDistance(new Vector2(102.59f, 90.28f)) < 0f);
+
+        // 沿南横条与对角臂全程不穿洞 -> Safe 且 SDF > 0。
+        Assert.Equal(KnockbackLandingSafety.Safe, KnockbackPreImage.EvaluateLandingSafety(
+            in downburst, new Vector2(103.5f, 100.5f), in arena, ReadOnlySpan<HazardPrimitive>.Empty, 8f, out _, out _));
+        Assert.True(downburstPrim.SignedDistance(new Vector2(103.5f, 100.5f)) > 0f);
+        Assert.Equal(KnockbackLandingSafety.Safe, KnockbackPreImage.EvaluateLandingSafety(
+            in downburst, new Vector2(104.0f, 96.5f), in arena, ReadOnlySpan<HazardPrimitive>.Empty, 8f, out _, out _));
+        Assert.True(downburstPrim.SignedDistance(new Vector2(104.0f, 96.5f)) > 0f);
+
+        // PowerfulGust (+X 定向 20y) + StopAfterWall=true：
+        var gust = KnockbackPreImage.CreateDirectional(new Vector2(1f, 0f), 20f, impactSec: 10f) with
+        {
+            StopAfterWall = true
+        };
+        var gustPrim = gust.ToHazardPrimitive(in arena, id: 36612u);
+
+        // 南横条西端 (90, 102.5) -> (110, 102.5) 全程在横条内 -> Safe。
+        Assert.Equal(KnockbackLandingSafety.Safe, KnockbackPreImage.EvaluateLandingSafety(
+            in gust, new Vector2(90f, 102.5f), in arena, ReadOnlySpan<HazardPrimitive>.Empty, 8f, out _, out _));
+        Assert.True(gustPrim.SignedDistance(new Vector2(90f, 102.5f)) > 0f);
+
+        // 左斜臂 (92.5, 90.0) 穿东侧凹口 -> OutOfBounds。
+        Assert.Equal(KnockbackLandingSafety.OutOfBounds, KnockbackPreImage.EvaluateLandingSafety(
+            in gust, new Vector2(92.5f, 90.0f), in arena, ReadOnlySpan<HazardPrimitive>.Empty, 8f, out _, out _));
+        Assert.True(gustPrim.SignedDistance(new Vector2(92.5f, 90.0f)) < 0f);
+    }
 }
