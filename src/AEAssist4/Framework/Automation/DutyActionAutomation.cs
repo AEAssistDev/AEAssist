@@ -26,6 +26,7 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
     public void Reset()
     {
         _retryAt.Clear();
+        _occultCrescent.Reset();
         _variantDungeon.Reset();
     }
 
