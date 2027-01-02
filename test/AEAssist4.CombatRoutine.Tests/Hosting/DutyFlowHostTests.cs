@@ -479,6 +479,33 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Null(_control.LastQueuedDutySupportConditionId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LevelQueueStartedByInDutyResumeReportsNewMissingGearAfterExit(bool stopFirst)
+    {
+        const byte paladin = (byte)JobId.Paladin;
+        var plan = LevelQueue(new DutyLevelJob(paladin));
+        plan.SkipUnavailableLevelJobs = false;
+        _control.JobLevels[paladin] = 64;
+        _control.JobGearsetIssues[paladin] = DutyLevelJobIssue.MissingMainHand;
+        _control.MissingLevelGear[paladin] = [1234u];
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.Error);
+        Assert.Equal([1234u], _duty.MissingLevelGear(paladin));
+
+        if (stopFirst) _duty.StopCycle();
+        _control.MissingLevelGear[paladin] = [5678u];
+        Inside(started: true);
+        Frame();
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.NearestValidNode, -1, out var feedback), feedback);
+        Encounter(DutyState.Complete, started: false);
+        RunUntilLeft();
+        Outside();
+        RunUntil(DutyCycleState.Error);
+        Assert.Equal([5678u], _duty.MissingLevelGear(paladin));
+    }
+
     [Fact]
     public void LevelQueueSkipsLockedJobAndRegistersForNextCurrentJobByDefault()
     {

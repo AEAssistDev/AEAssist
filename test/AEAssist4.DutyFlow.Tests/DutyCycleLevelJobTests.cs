@@ -107,6 +107,59 @@ public sealed partial class DutyCycleLoopTests
     }
 
     [Fact]
+    public void StrictQueueChecksTheCurrentJobsGearsetBeforeSwitchingAway()
+    {
+        _plan.SkipUnavailableLevelJobs = false;
+        _plan.LevelJobs = [new(25, 100), new(23, 100)];
+        _ports.JobLevels[25] = 80;
+        _ports.JobLevels[23] = 100; // 当前职业以本帧等级为准。
+        _ports.GearsetIssues[23] = DutyLevelJobIssue.NoGearset;
+        _cycle.Start(_plan, 0);
+        JobFrame(23, 80);
+        JobFrame(23, 80);
+        Assert.Equal(DutyCycleState.Error, _cycle.State);
+        Assert.Equal((byte)23, _cycle.FailedLevelJob?.JobId);
+        Assert.Equal(DutyLevelJobIssue.NoGearset, _cycle.LevelJobIssues[23]);
+        Assert.Empty(_ports.RequestedJobs);
+        Assert.Empty(_ports.Events);
+    }
+
+    [Fact]
+    public void CompletedAndSkippedJobsDoNotRequireChangingBackToTheCurrentJob()
+    {
+        _plan.LevelJobs = [new(25, 80), new(22, 100), new(23, 100)];
+        _ports.JobLevels[25] = 80;
+        _ports.GearsetIssues[22] = DutyLevelJobIssue.MissingMainHand;
+        _ports.GearsetIssues[23] = DutyLevelJobIssue.NoGearset;
+        _cycle.Start(_plan, 0);
+        JobFrame(23, 80);
+        JobFrame(23, 80);
+        Assert.Equal(DutyCycleState.SelectingDuty, _cycle.State);
+        Assert.Equal((byte)23, _cycle.CurrentLevelJob?.JobId);
+        Assert.DoesNotContain((byte)23, _ports.CheckedJobs);
+        Assert.Empty(_ports.RequestedJobs);
+    }
+
+    [Fact]
+    public void UnknownEarlierGearsetDefersTheDecisionToCheckTheCurrentJob()
+    {
+        _plan.SkipUnavailableLevelJobs = false;
+        _plan.LevelJobs = [new(25, 100), new(23, 100)];
+        _ports.GearsetIssues[25] = DutyLevelJobIssue.Unavailable;
+        _ports.GearsetIssues[23] = DutyLevelJobIssue.NoGearset;
+        _cycle.Start(_plan, 0);
+        JobFrame(23, 80);
+        JobFrame(23, 80);
+        Assert.Equal(DutyCycleState.SwitchingJob, _cycle.State);
+        Assert.Empty(_cycle.LevelJobIssues);
+        _ports.GearsetIssues.Remove(25);
+        JobFrame(23, 80);
+        Assert.Equal(DutyCycleState.Error, _cycle.State);
+        Assert.Equal((byte)23, _cycle.FailedLevelJob?.JobId);
+        Assert.Empty(_ports.RequestedJobs);
+    }
+
+    [Fact]
     public void StrictQueueInspectsAllPendingJobsBeforeChangingGear()
     {
         _plan.SkipUnavailableLevelJobs = false;

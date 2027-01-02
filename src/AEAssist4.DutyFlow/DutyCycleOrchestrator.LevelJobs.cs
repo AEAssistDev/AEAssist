@@ -190,19 +190,26 @@ public sealed partial class DutyCycleOrchestrator
         var jobs = _levelJobs!;
         var firstIssue = -1;
         var ready = true;
+        var willSwitchAway = false;
         _levelJobIssues.Clear();
         for (var i = 0; i < jobs.Length; i++)
         {
             var job = jobs[i];
-            if (job.JobId == ctx.PlayerJobId) continue;
-            var level = _port.ReadJobLevel(job.JobId);
+            // 只有前面存在可执行的换职项，轮到当前职业时才需要靠套装切回。
+            var current = job.JobId == ctx.PlayerJobId;
+            if (current && !willSwitchAway) continue;
+            var level = current ? ctx.PlayerLevel : _port.ReadJobLevel(job.JobId);
             var issue = level.HasValue ? CheckLevelJob(job, level.Value, false) : DutyLevelJobIssue.Unavailable;
             if (issue == DutyLevelJobIssue.Unavailable)
             {
                 ready = false;
                 continue;
             }
-            if (issue == DutyLevelJobIssue.None) continue;
+            if (issue == DutyLevelJobIssue.None)
+            {
+                if (!current && level < job.TargetLevel) willSwitchAway = true;
+                continue;
+            }
             _levelJobIssues[job.JobId] = issue;
             if (firstIssue < 0) firstIssue = i;
         }

@@ -685,6 +685,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
         _wasRepairWindowInUse = false;
         _cycle.Stop();
+        _reportedLevelJobIssues.Clear();
         ReleaseExternalCombatControls();
         _world.TrackedPrimaryBossDataId = 0u;
         _lastBoundSelectedTerritoryId = 0u;
@@ -1083,7 +1084,12 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return false;
         }
 
-        if (!wasRunning) _loopOwner = _loopPlayer?.ContentId ?? 0;
+        if (!wasRunning)
+        {
+            _loopOwner = _loopPlayer?.ContentId ?? 0;
+            _reportedLevelJobIssues.Clear();
+        }
+
         _configuration.DutyFlow.Enabled = true;
         _running = true;
         LatestMacroRequest = MacroMovementRequest.None;
