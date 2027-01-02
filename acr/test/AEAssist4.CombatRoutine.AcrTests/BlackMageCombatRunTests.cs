@@ -1310,6 +1310,91 @@ public sealed class BlackMageCombatRunTests
     }
 
     [Fact]
+    public void Cleave2AndEdgeTargetTransposeToFreezeInsteadOfCastingBlizzardIII()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        static ActionStateSnapshot ManafontOnCooldown(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000, CooldownDurationMs = 100_000, CurrentCharges = 0 }
+                : state;
+        static ActionStateSnapshot TransposeAndManafontOnCooldown(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "transpose"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_600, CooldownDurationMs = 5_000, CurrentCharges = 0 }
+                : ManafontOnCooldown(state);
+
+        // 1. 2 目标顺劈火末空蓝（AF3, MP=0, AS=0）-> 星灵移位进 UI1 打玄冰，绝不读单体冰封。
+        var pack2 = BuildHostilePack(2, inCombat: true);
+        var afEmptyGauge = new BlackMageGauge(0, 0, 3, 0, 0, 20_000, false, false, true, true);
+        var gcdAf2 = BuildResolverFrame(frozen.ActionCatalog, afEmptyGauge, mp: 0, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, entities: pack2, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(gcdAf2, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdAf2, resolverCtx).Outcome);
+
+        var ogcdAf2 = BuildResolverFrame(frozen.ActionCatalog, afEmptyGauge, mp: 0, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, entities: pack2, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(ogcdAf2, lifecycleCtx);
+        var ogcdRes2 = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdAf2, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdRes2.Outcome);
+        Assert.Equal("transpose", ogcdRes2.Intent.ActionKey.Value);
+
+        // 2 目标 UI1 空蓝 -> 直接打玄冰（freeze），不掉进 SingleIce 读冰封/冰澈。
+        var ui1EmptyGauge = new BlackMageGauge(0, 1, 0, 0, 0, 20_000, false, true, false, true);
+        var ui1Frame2 = BuildResolverFrame(frozen.ActionCatalog, ui1EmptyGauge, mp: 0, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, entities: pack2, actionOverride: TransposeAndManafontOnCooldown);
+        frozen.Update?.Invoke(ui1Frame2, lifecycleCtx);
+        var freeze2 = frozen.ResolverHandlers["Gcd:blackmage-gcd"](ui1Frame2, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, freeze2.Outcome);
+        Assert.Equal("freeze", freeze2.Intent.ActionKey.Value);
+
+        // 2 目标 UI1 满心（MP=2500, UH=3）-> 星灵移位就绪时 GCD 让位，尾段 Always 立即插星灵回火打双核爆 + 耀星。
+        var ui1ReadyGauge = new BlackMageGauge(0, 1, 0, 3, 0, 20_000, false, true, false, true);
+        var ui1ReadyTail2 = BuildResolverFrame(frozen.ActionCatalog, ui1ReadyGauge, mp: 2_500, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, entities: pack2, actionOverride: ManafontOnCooldown);
+        ui1ReadyTail2 = ui1ReadyTail2 with
+        {
+            ExecutionWindow = ui1ReadyTail2.ExecutionWindow with
+            {
+                GcdRemainingMs = 350,
+                GcdQueueOpenMs = 500,
+                OgcdQueueOpen = true,
+                CanSubmitOgcd = false,
+                SubmittedReservations = 0
+            }
+        };
+        frozen.Update?.Invoke(ui1ReadyTail2, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](ui1ReadyTail2, resolverCtx).Outcome);
+        var exit2 = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](ui1ReadyTail2, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, exit2.Outcome);
+        Assert.Equal("transpose", exit2.Intent.ActionKey.Value);
+        Assert.True(exit2.Intent.AllowGcdTailOgcd);
+
+        // 2. 边缘目标（CircleHits == 1，但 10m 内另有两只扎堆的可达小怪）火末空蓝 -> 仍走星灵进冰，绝不落入 SingleFire 读冰封。
+        EntitySnapshot edge = new(
+            10, 1001, CombatEntityCategory.Hostile, new Vector3(10, 0, 0), 1.0f, 0f,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsTargetable: true, IsHostile: true, IsDead: false, InCombat: true,
+            CurrentHp: 100_000, MaxHp: 100_000, CurrentMp: 0, MaxMp: 0, CurrentTargetObjectId: 1, IsDummy: false)
+        { IsBoss = false, ObjectKind = EntityObjectKind.BattleNpc };
+        EntitySnapshot clusterA = edge with { ObjectId = 11, DataId = 1002, PositionYalms = new Vector3(18, 0, 0) };
+        EntitySnapshot clusterB = edge with { ObjectId = 12, DataId = 1003, PositionYalms = new Vector3(20, 0, 0) };
+        EntitySnapshot[] spreadPack = [edge, clusterA, clusterB];
+
+        var edgeGcd = BuildResolverFrame(frozen.ActionCatalog, afEmptyGauge, mp: 0, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, entities: spreadPack, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(edgeGcd, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](edgeGcd, resolverCtx).Outcome);
+
+        var edgeOgcd = BuildResolverFrame(frozen.ActionCatalog, afEmptyGauge, mp: 0, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, entities: spreadPack, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(edgeOgcd, lifecycleCtx);
+        var edgeTranspose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](edgeOgcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, edgeTranspose.Outcome);
+        Assert.Equal("transpose", edgeTranspose.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void AoeFreezeTransposesInsideGcdTailWindowInsteadOfWaitingForZeroGcd()
     {
         var frozen = LoadFrozenRotation();
@@ -2455,7 +2540,7 @@ public sealed class BlackMageCombatRunTests
         var ui = Assert.IsType<RotationUi>(frozen.Ui);
         Assert.Equal(3, ui.Hotkeys.Count);
         Assert.Equal("4.3.0", ui.Changelog[0].Version);
-        Assert.Equal(7, ui.Controls.Count);
+        Assert.Equal(8, ui.Controls.Count);
         // B15b 独立实验开关默认关闭：仅新增一个显式实验设置，不改变原预设与默认循环。
         var experimentSetting = Assert.Single(ui.Settings);
         Assert.Equal("experiment-double-ley-lines", experimentSetting.Key);
