@@ -188,14 +188,12 @@ internal sealed class DutyLoopMaintenance(IDutyLoopPort? port)
         }
         if (_step == Step.TurnIn)
         {
-            if (turnIn)
+            if (turnIn && !full)
             {
-                if (full)
-                    return DutyFlowPortResult.Failed("Company seals are full. Cannot turn in equipment.");
                 _sealsBeforeTurnIn = snapshot.Seals;
                 return Start(DutyLoopAction.TurnIn, Step.Exchange);
             }
-            // 预兑换后不再需要交装，不可重复消费。
+            // 军票仍满或已不需要交装，跳过本次交装与后置兑换，保留独立的背包复查。
             _step = Step.Inventory;
         }
         // 交装插件可能只腾出空格；没有实际增票时不得再次花费原余额。
