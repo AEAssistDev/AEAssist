@@ -199,6 +199,9 @@ public sealed class DutyCyclePlan
     /// <summary>本次启动时的职业顺序，null 表示只练当前职业。</summary>
     public DutyLevelJob[]? LevelJobs { get; set; }
 
+    /// <summary>队列中明确不可用的职业默认跳过，关闭时遇到异常立即停止。</summary>
+    public bool SkipUnavailableLevelJobs { get; set; } = true;
+
     internal DutyCyclePlan ForLevelJob(int target)
     {
         var copy = (DutyCyclePlan)MemberwiseClone();
@@ -294,6 +297,9 @@ public interface IDutyCyclePort
 {
     /// <summary>读取未同步的实际职业等级。未解锁返回 0，不可读返回 null。</summary>
     int? ReadJobLevel(byte jobId) => null;
+
+    /// <summary>只读检查已保存的职业套装，不提交换装请求。</summary>
+    DutyLevelJobIssue CheckLevelJobGearset(byte jobId) => DutyLevelJobIssue.None;
 
     /// <summary>只提交切换请求，成功后仍须通过新帧确认。</summary>
     DutyFlowPortResult EquipLevelJob(byte jobId) => DutyFlowPortResult.Failed("Gearsets unavailable");

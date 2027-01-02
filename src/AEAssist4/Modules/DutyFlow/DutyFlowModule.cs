@@ -476,9 +476,19 @@ internal sealed partial class DutyFlowModule : IModule
         if (_service.ErrorDetail.Length > 0)
         {
             UiLayout.Spacer();
-            if (_service.FailedLevelJob is { } failedJob)
-                UiBanner.Error(App.Loc("dutyflow.jobs.failure_hint", LevelJobName(failedJob))); // 换职未完成
-            UiBanner.Error(App.Loc("dutyflow.stopped_reason", _service.ErrorDetail)); // 停止原因：{0}
+            if (_service.FailedLevelJob is { } failedJob && _service.LevelJobIssues.ContainsKey(failedJob.JobId))
+            {
+                UiBanner.Error(_service.SkipUnavailableLevelJobs
+                    ? App.Loc("dutyflow.jobs.none_available_hint") // 上次运行已停止，没有可继续练级的职业。
+                    : App.Loc("dutyflow.jobs.last_stopped_hint")); // 上次运行因职业异常停止。
+                DrawLevelJobIssues();
+            }
+            else
+            {
+                if (_service.FailedLevelJob is { } job)
+                    UiBanner.Error(App.Loc("dutyflow.jobs.failure_hint", LevelJobName(job))); // 换职未完成
+                UiBanner.Error(App.Loc("dutyflow.stopped_reason", _service.ErrorDetail)); // 停止原因：{0}
+            }
         }
 
         if (!string.IsNullOrEmpty(_controlFeedback))
@@ -1366,6 +1376,8 @@ internal sealed partial class DutyFlowModule : IModule
         _cachedEntryModeLabel = App.Loc("dutyflow.entry_mode"); // 入口方式
         _modeTabLabels[0] = App.Loc("dutyflow.mode_auto_level"); // 自动升级模式
         _modeTabLabels[1] = App.Loc("dutyflow.mode_free"); // 自由模式
+        _levelJobIssueTabs[0] = App.Loc("dutyflow.jobs.skip"); // 跳过异常职业
+        _levelJobIssueTabs[1] = App.Loc("dutyflow.jobs.stop"); // 停止整个队列
         _cachedRuns1Label = App.Loc("dutyflow.run_count_once"); // 1次
         _cachedRuns3Label = App.Loc("dutyflow.run_count_3"); // 3次
         _cachedRuns5Label = App.Loc("dutyflow.run_count_5"); // 5次
