@@ -8,6 +8,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
 using AEAssist4.Jobs;
+using AEAssist4.Movement;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
@@ -479,8 +480,10 @@ public sealed class UpdateRequestBudgetTests : IDisposable
         }
     }
 
-    [Fact]
-    public void P5AttemptedRequest_ThenP10MacroSprintWaits_AndNextUpdateSprintFires()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void P5AttemptedRequest_ThenP10MacroSprintWaits_AndNextUpdateSprintFires(bool idleFloorHold)
     {
         Directory.CreateDirectory(Path.Combine(_rootDir, "flows"));
         File.WriteAllText(Path.Combine(_rootDir, "flows", "1208.flow.json"), """
@@ -543,6 +546,29 @@ public sealed class UpdateRequestBudgetTests : IDisposable
             sawSprintRequest = duty.LatestRequestSprint;
         }
         Assert.True(sawSprintRequest, "DutyFlow never requested sprint.");
+
+        if (idleFloorHold)
+        {
+            var arbiter = provider.GetRequiredService<MovementArbiter>();
+            var hold = MicroMovementRequest.None with
+            {
+                HoldPosition = true, FloorConstraint = MicroFloorConstraint.IdleFloorOnlyHold,
+                IntentKind = MicroIntentKind.IdleFloorHold
+            };
+            arbiter.Update(world.Player.PositionYalms, hold, duty.LatestMacroRequest, 1f);
+            Assert.Equal(MovementLockReason.MicroIdleFloor, arbiter.LastLockReason);
+            Assert.Equal(MovementMacroBlockKind.None, arbiter.MacroBlockKind);
+            world.Advance(100);
+            using (var held = FrameworkUpdateScope.EnterPipeline())
+            {
+                routine.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+                duty.OnFrameworkUpdate();
+                Assert.True(duty.LatestRequestSprint);
+                Assert.False(held.Scope!.ActionRequestAttempted);
+                Assert.Equal(0f, actions.GetCooldownMs(SharedCombatFacts.SprintActionId));
+            }
+            arbiter.ReleaseMicroOwnership();
+        }
 
         // 下一次 Update 中 P5 未尝试请求：P10 流程不阻塞，宏观疾跑正常提交。
         world.Advance(100);

@@ -991,7 +991,11 @@ public sealed class MovementAuditRegressionTests
             var decision = arbiter.Update(player, in micro, in macro, perception.NowSec);
             if (obstruction is not null)
             {
-                Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.GetMacroFeedback().BlockKind);
+                var external = obstruction == "combat";
+                Assert.Equal(external ? MovementMacroBlockKind.ExternalPreemption : MovementMacroBlockKind.None,
+                    arbiter.GetMacroFeedback().BlockKind);
+                Assert.Equal(external, MovementService.IsMacroMovementBlockedBy(arbiter, controller));
+                Assert.Equal(MovementOwner.MicroSolver, decision.Owner);
                 Assert.False(decision.LocalMovementActive);
                 Assert.Equal(0, nav.PlanCreateCount);
                 continue;
@@ -1062,6 +1066,99 @@ public sealed class MovementAuditRegressionTests
         var requiresVerified = micro.FloorConstraint == MicroFloorConstraint.RequireVerifiedPath;
         Assert.True(canYield == requiresVerified, $"tier={result.Tier}, next={result.NextWaypoint}, yield={requiresVerified}");
         Assert.Equal(!canYield, micro.HoldPosition);
+    }
+
+    [Theory]
+    [InlineData(0f, 0f, true)]
+    [InlineData(0.01f, 0f, false)]
+    [InlineData(0f, 12f, false)]
+    public void ZotVerifiedPathAcceptsOnlyRoundingErrorAtTheArrivalRadius(float extraZ, float extraY, bool valid)
+    {
+        // 佐特塔 wp_19a 的 Navex 实际末点。按单精度坐标回算的水平距离为 2.4000041 码。
+        var start = new Vector3(-8.8f, -469.7f, 91.2f);
+        var destination = new Vector3(-0.2f, -465.8f, 39.1f);
+        var endpoint = new Vector3(-0.44625807f, -465.8071f + extraY, 41.487335f + extraZ);
+        var nav = new TrackingAsyncNavStub();
+        var controller = new MacroNavexController(nav);
+        var plan = controller.FollowVerifiedWaypoints(start, destination, 2.4f, forceReplan: false, nowSec: 1f);
+        nav.CompletePlan(plan.ActivePlanId, [endpoint]);
+
+        var step = controller.FollowVerifiedWaypoints(start, destination, 2.4f, forceReplan: false, nowSec: 1.1f);
+        if (!valid)
+        {
+            Assert.Equal(MacroNavigationStatus.Failed, step.Status);
+            Assert.Null(step.NextWaypoint);
+            return;
+        }
+
+        Assert.Equal(MacroNavigationStatus.Moving, step.Status);
+        Assert.Equal(endpoint, step.NextWaypoint);
+        step = controller.FollowVerifiedWaypoints(start, destination, 2.4f, forceReplan: false, nowSec: 1.2f);
+        Assert.Equal(endpoint, step.NextWaypoint);
+        step = controller.FollowVerifiedWaypoints(endpoint, destination, 2.4f, forceReplan: false, nowSec: 9f);
+        Assert.Equal(MacroNavigationStatus.Arrived, step.Status);
+        Assert.Equal(1, nav.PlanCreateCount);
+    }
+
+    [Fact]
+    public void ZotNearCornerCannotSkipAnOccludedTurn()
+    {
+        var start = new Vector3(87.43f, -457.96f, -7.59f);
+        var corner = new Vector3(87.6f, -457.56f, -7.200001f);
+        var next = new Vector3(88f, -457.18f, -7.399998f);
+        var bend = new Vector3(92.4f, -454.94f, -11.8f);
+        var target = new Vector3(100.66f, -450.106f, -30.615f);
+        var nav = new TrackingAsyncNavStub { LineOfSight = (from, _) => from != start };
+        var controller = new MacroNavexController(nav);
+        var plan = controller.FollowVerifiedWaypoints(start, target, 2f, forceReplan: false, nowSec: 1f);
+        nav.CompletePlan(plan.ActivePlanId, [corner, next, bend, target]);
+
+        var step = controller.FollowVerifiedWaypoints(start, target, 2f, forceReplan: false, nowSec: 1.1f);
+        Assert.Equal(corner, step.NextWaypoint);
+        step = controller.FollowVerifiedWaypoints(corner, target, 2f, forceReplan: false, nowSec: 1.2f);
+        Assert.Equal(bend, step.NextWaypoint);
+        Assert.Equal(1, nav.PlanCreateCount);
+    }
+
+    [Fact]
+    public void LookaheadDoesNotBypassRetainedCornerWhenOnlyTheInterpolatedPointIsVisible()
+    {
+        var corner = new Vector3(0.5f, 0f, 0f);
+        var target = new Vector3(10f, 0f, 3f);
+        var nav = new TrackingAsyncNavStub { LineOfSight = (_, to) => to.X < 2f };
+        var controller = new MacroNavexController(nav);
+        var plan = controller.Follow(Vector3.Zero, target, 1f, forceReplan: false, nowSec: 1f);
+        nav.CompletePlan(plan.ActivePlanId, [corner, new Vector3(4f, 0f, 2f), target]);
+        var step = controller.Follow(Vector3.Zero, target, 1f, forceReplan: false, nowSec: 1.1f);
+        Assert.Equal(corner, step.NextWaypoint);
+    }
+
+    [Fact]
+    public void IdleFloorHoldStillFreezesWatchdogDuringCombatUncertaintyHazardsAndFacing()
+    {
+        var movement = new MockMemApiMovement(new SimulatedCombatWorld());
+        var nav = new TrackingAsyncNavStub();
+        var arbiter = new MovementArbiter(movement, nav, new MacroNavexController(nav));
+        var macro = new MacroMovementRequest(true, new Vector3(8f, 0f, 0f));
+        var idle = MicroMovementRequest.None with
+        {
+            HoldPosition = true, FloorConstraint = MicroFloorConstraint.IdleFloorOnlyHold,
+            IntentKind = MicroIntentKind.IdleFloorHold
+        };
+        arbiter.Update(Vector3.Zero, idle, CombatPositioningRequest.None, macro, 1f, inCombat: true);
+        Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.MacroBlockKind);
+        arbiter.Update(Vector3.Zero, idle, CombatPositioningRequest.None, macro, 2f, combatStateKnown: false);
+        Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.MacroBlockKind);
+        arbiter.Update(Vector3.Zero, idle with { LockedFacingRad = 1f }, macro, 3f);
+        Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.MacroBlockKind);
+        arbiter.Update(Vector3.Zero, idle with { HasActiveHazard = true }, macro, 4f);
+        Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.MacroBlockKind);
+        arbiter.Update(Vector3.Zero, idle, macro, 4.1f);
+        Assert.Equal(MovementMacroBlockKind.ExternalPreemption, arbiter.MacroBlockKind);
+        arbiter.Update(Vector3.Zero, idle, macro, 5f);
+        Assert.Equal(MovementMacroBlockKind.None, arbiter.MacroBlockKind);
+        Assert.False(movement.IsOverrideActive);
+        Assert.Equal(0, nav.PlanCreateCount);
     }
 
     [Fact]
@@ -1395,7 +1492,8 @@ public sealed class MovementAuditRegressionTests
         public bool QueryGroundContains(Vector3 point, float halfExtentY = 2.0f) => true;
         public Vector3? QueryGroundNearestPoint(Vector3 point, Vector3 halfExtents) => GroundNearestPoint?.Invoke(point);
         public bool QueryGroundIsConnected(Vector3 from, Vector3 to) => GroundConnected?.Invoke(from, to) ?? true;
-        public bool QueryGroundHasLineOfSight(Vector3 from, Vector3 to) => true;
+        public Func<Vector3, Vector3, bool>? LineOfSight { get; init; }
+        public bool QueryGroundHasLineOfSight(Vector3 from, Vector3 to) => LineOfSight?.Invoke(from, to) ?? true;
 
         public ulong PlanCreate(Vector3 from, Vector3 to, NavigationMoveMode mode = NavigationMoveMode.Ground, float tolerance = 0.25f)
         {

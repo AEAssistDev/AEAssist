@@ -41,7 +41,9 @@ public enum MovementLockReason : byte
     /// <summary>The game has suspended player movement.</summary>
     GameControl = 17,
     /// <summary>宏观移动采用副本内直接坐标传送（SetPos）方式推进。</summary>
-    MacroSetPos = 18
+    MacroSetPos = 18,
+    /// <summary>脱战寻路因地面存疑而停步，保留防卡计时。</summary>
+    MicroIdleFloor = 19
 }
 
 /// <summary>
@@ -544,6 +546,19 @@ public sealed class MovementArbiter
 
             if (effectiveHasActiveHazard)
                 _microHoldUntilSec = MathF.Max(_microHoldUntilSec, nowSec + holdAfterClearSec);
+
+            // 地面不足以放行时仍由微观层停步。只有这类纯地面等待计入寻路超时。
+            if (micro.FloorConstraint == MicroFloorConstraint.IdleFloorOnlyHold
+                && macro.IsActive
+                && macro.TravelMode is MacroTravelMode.NavexPath or MacroTravelMode.AutoSlopeDirect or MacroTravelMode.DirectWalkExplicit
+                && combatStateKnown && !inCombat && !hasCombatPositioning
+                && micro.HoldPosition && !micro.IsActive && !effectiveHasActiveHazard
+                && !wantsFacing && !hasValidExternalFacing && nowSec >= _microHoldUntilSec
+                && !isCastingOutsideSlidecast && !isChannelFreezeActive && !micro.NeedStopBeforeNextCast)
+            {
+                _movement.Stop();
+                return Record(new MovementArbiterDecision(_owner, false, true, 0f), MovementLockReason.MicroIdleFloor);
+            }
 
             return DriveMicroMovement(
                 playerPos3D,
@@ -1453,6 +1468,9 @@ public sealed class MovementArbiter
 
     private MovementMacroBlockKind ComputeMacroBlockKind()
     {
+        if (LastLockReason == MovementLockReason.MicroIdleFloor)
+            return MovementMacroBlockKind.None;
+
         if (IsStopFlushActive
             || _owner is MovementOwner.UserManualOverride
                 or MovementOwner.TransitLockout
