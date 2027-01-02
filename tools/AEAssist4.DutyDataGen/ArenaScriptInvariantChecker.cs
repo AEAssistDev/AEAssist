@@ -70,6 +70,7 @@ internal static class ArenaScriptInvariantChecker
         ArgumentNullException.ThrowIfNull(addError);
         ArgumentNullException.ThrowIfNull(addWarning);
 
+        var parsed = new List<(string RelativePath, SyntaxNode Root)>(sources.Length);
         for (var i = 0; i < sources.Length; i++)
         {
             var src = sources[i];
@@ -78,12 +79,16 @@ internal static class ArenaScriptInvariantChecker
 
             var tree = CSharpSyntaxTree.ParseText(src.SourceText, path: src.RelativePath);
             var root = tree.GetRoot();
+            parsed.Add((src.RelativePath, root));
             CheckConstantBoundsCalls(groupKey, src.RelativePath, root, addError);
             CheckSafeWallSyntax(groupKey, src.RelativePath, root, addError);
             CheckComplexPolygonSyntax(groupKey, src.RelativePath, root, addError);
             CheckPlatformIslandSyntax(groupKey, src.RelativePath, root, addError);
             CheckPersistentDynamicComponents(groupKey, root, addWarning);
         }
+
+        if (parsed.Count > 0)
+            CheckOocArenaResetConflict(groupKey, parsed, addError);
     }
 
     private static void CheckSafeWallSyntax(string groupKey, string relPath, SyntaxNode root, Action<string> addError)
@@ -660,6 +665,228 @@ internal static class ArenaScriptInvariantChecker
 
             addWarning($"[script:{groupKey}] Dynamic arena component '{className}' mutates SetCurrentBounds/SetArenaModifier without overriding Reset().");
         }
+    }
+
+    private static void CheckOocArenaResetConflict(
+        string groupKey,
+        List<(string RelativePath, SyntaxNode Root)> parsed,
+        Action<string> addError)
+    {
+        var moduleOverrides = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var moduleOrder = new List<string>();
+        for (var i = 0; i < parsed.Count; i++)
+        {
+            foreach (var cls in parsed[i].Root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                if (!InheritsEncounterModule(cls))
+                    continue;
+                var name = cls.Identifier.ValueText;
+                var hasOverride = OverridesAutoResetArenaBoundsOutOfCombat(cls);
+                if (moduleOverrides.TryGetValue(name, out var existing))
+                    moduleOverrides[name] = existing || hasOverride;
+                else
+                {
+                    moduleOverrides[name] = hasOverride;
+                    moduleOrder.Add(name);
+                }
+            }
+        }
+
+        var anyGroupModuleOverrides = moduleOverrides.Values.Any(static v => v);
+        var defaultModuleName = moduleOrder.Count > 0 ? moduleOrder[0] : groupKey;
+
+        for (var i = 0; i < parsed.Count; i++)
+        {
+            var (relPath, root) = parsed[i];
+            foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                var isComponent = InheritsEncounterComponent(cls);
+                var isModule = InheritsEncounterModule(cls);
+                if (!isComponent && !isModule)
+                    continue;
+
+                MethodDeclarationSyntax? updateMethod = null;
+                foreach (var m in cls.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (m.Identifier.ValueText == "Update" && HasOverrideModifier(m.Modifiers))
+                    {
+                        updateMethod = m;
+                        break;
+                    }
+                }
+                if (updateMethod is null)
+                    continue;
+
+                if (!UpdateUsesElevationAndReplaceOuter(cls, updateMethod, out var line))
+                    continue;
+
+                var enclosingModule = cls.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault(InheritsEncounterModule);
+                bool hasAutoResetOverride;
+                string moduleName;
+                if (isModule)
+                {
+                    moduleName = cls.Identifier.ValueText;
+                    hasAutoResetOverride = moduleOverrides.TryGetValue(moduleName, out var ov) && ov;
+                }
+                else if (enclosingModule is not null)
+                {
+                    moduleName = enclosingModule.Identifier.ValueText;
+                    hasAutoResetOverride = moduleOverrides.TryGetValue(moduleName, out var ov) && ov;
+                }
+                else
+                {
+                    moduleName = defaultModuleName;
+                    hasAutoResetOverride = anyGroupModuleOverrides;
+                }
+
+                if (hasAutoResetOverride)
+                    continue;
+
+                addError(
+                    $"[script:{groupKey}] {relPath}:{line} [DG_OOC_ARENA_RESET_CONFLICT] '{cls.Identifier.ValueText}' calls SetArenaModifier(..., ReplaceOuter, ...) based on PositionYalms.Y in Update while module '{moduleName}' does not override AutoResetArenaBoundsOutOfCombat; verify out-of-combat floor transitions cannot flicker.");
+            }
+        }
+    }
+
+    private static bool InheritsEncounterModule(ClassDeclarationSyntax cls)
+    {
+        if (cls.BaseList is null)
+            return false;
+
+        foreach (var bt in cls.BaseList.Types)
+        {
+            var baseName = GetSimpleTypeName(bt.Type);
+            if (baseName is "EncounterModule" or "EcsEncounterModule")
+                return true;
+        }
+        return false;
+    }
+
+    private static bool OverridesAutoResetArenaBoundsOutOfCombat(ClassDeclarationSyntax cls)
+    {
+        foreach (var prop in cls.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            if (prop.Identifier.ValueText == "AutoResetArenaBoundsOutOfCombat" && HasOverrideModifier(prop.Modifiers))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasOverrideModifier(SyntaxTokenList modifiers)
+    {
+        for (var i = 0; i < modifiers.Count; i++)
+        {
+            if (modifiers[i].IsKind(SyntaxKind.OverrideKeyword))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool UpdateUsesElevationAndReplaceOuter(
+        ClassDeclarationSyntax cls,
+        MethodDeclarationSyntax updateMethod,
+        out int reportLine)
+    {
+        reportLine = updateMethod.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        var helpersByName = new Dictionary<string, List<MethodDeclarationSyntax>>(StringComparer.Ordinal);
+        foreach (var m in cls.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (m == updateMethod)
+                continue;
+            var name = m.Identifier.ValueText;
+            if (!helpersByName.TryGetValue(name, out var list))
+            {
+                list = [];
+                helpersByName[name] = list;
+            }
+            list.Add(m);
+        }
+
+        var visited = new HashSet<MethodDeclarationSyntax> { updateMethod };
+        var queue = new Queue<(MethodDeclarationSyntax Method, int Depth)>();
+        queue.Enqueue((updateMethod, 0));
+
+        var usesPositionY = false;
+        var replaceOuterLine = 0;
+
+        while (queue.Count > 0)
+        {
+            var (method, depth) = queue.Dequeue();
+            SyntaxNode? body = (SyntaxNode?)method.Body ?? method.ExpressionBody;
+            if (body is null)
+                continue;
+
+            foreach (var node in body.DescendantNodesAndSelf(n => n is not TypeDeclarationSyntax))
+            {
+                if (!usesPositionY && IsPositionYalmsYAccess(node))
+                    usesPositionY = true;
+
+                if (node is InvocationExpressionSyntax inv)
+                {
+                    if (replaceOuterLine == 0 && IsSetArenaModifierReplaceOuterCall(inv))
+                        replaceOuterLine = inv.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+
+                    if (depth < 2)
+                    {
+                        var calledName = inv.Expression switch
+                        {
+                            IdentifierNameSyntax id => id.Identifier.ValueText,
+                            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma => ma.Name.Identifier.ValueText,
+                            _ => null
+                        };
+                        if (calledName is not null && helpersByName.TryGetValue(calledName, out var targets))
+                        {
+                            for (var t = 0; t < targets.Count; t++)
+                            {
+                                if (visited.Add(targets[t]))
+                                    queue.Enqueue((targets[t], depth + 1));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (usesPositionY && replaceOuterLine > 0)
+        {
+            reportLine = replaceOuterLine;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsPositionYalmsYAccess(SyntaxNode node)
+    {
+        if (node is not MemberAccessExpressionSyntax outer || outer.Name.Identifier.ValueText != "Y")
+            return false;
+        return outer.Expression switch
+        {
+            MemberAccessExpressionSyntax inner => inner.Name.Identifier.ValueText == "PositionYalms",
+            IdentifierNameSyntax id => id.Identifier.ValueText == "PositionYalms",
+            _ => false
+        };
+    }
+
+    private static bool IsSetArenaModifierReplaceOuterCall(InvocationExpressionSyntax inv)
+    {
+        var name = inv.Expression switch
+        {
+            MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText,
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            _ => null
+        };
+        if (name is not ("SetArenaModifier" or "SetArenaModifierSynced"))
+            return false;
+
+        foreach (var arg in inv.ArgumentList.Arguments)
+        {
+            foreach (var id in arg.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            {
+                if (id.Identifier.ValueText == "ReplaceOuter")
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static bool InheritsEncounterComponent(ClassDeclarationSyntax cls)

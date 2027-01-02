@@ -45,17 +45,17 @@ public sealed class HazardAndActionGuardrailsTests : IDisposable
                 public BadHazardFactoriesComponent(EncounterModule m) : base(m) { }
                 public override void Emit(in EncounterWorldView world, IMechanicSink sink)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, 0f, world.NowSec, world.NowSec + 1f, actionId: 1001u));
-                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, BadRadius, world.NowSec, world.NowSec + 1f, actionId: 1002u));
-                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, float.NaN, world.NowSec, world.NowSec + 1f, actionId: 1003u));
-                    sink.SubmitHazard(HazardSpec.Donut(Vector2.Zero, 10f, 10f, world.NowSec, world.NowSec + 1f, actionId: 1004u));
-                    sink.SubmitHazard(HazardSpec.Donut(Vector2.Zero, 12f, 8f, world.NowSec, world.NowSec + 1f, actionId: 1005u));
-                    sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 20f, 0f, world.NowSec, world.NowSec + 1f, actionId: 1006u));
-                    sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 20f, WideHalfAngle, world.NowSec, world.NowSec + 1f, actionId: 1007u));
-                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 0f, 4f, world.NowSec, world.NowSec + 1f, actionId: 1008u));
-                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 20f, -1f, world.NowSec, world.NowSec + 1f, actionId: 1009u));
-                    sink.SubmitHazard(HazardSpec.Cross(Vector2.Zero, 0f, -10f, 0f, world.NowSec, world.NowSec + 1f, actionId: 1010u));
-                    sink.SubmitHazard(HazardSpec.Polygon([Vector2.Zero, new Vector2(1f, 0f)], world.NowSec, world.NowSec + 1f, actionId: 1011u));
+                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, 0f, world.NowSec, world.NowSec + 5f, actionId: 1001u));
+                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, BadRadius, world.NowSec, world.NowSec + 5f, actionId: 1002u));
+                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, float.NaN, world.NowSec, world.NowSec + 5f, actionId: 1003u));
+                    sink.SubmitHazard(HazardSpec.Donut(Vector2.Zero, 10f, 10f, world.NowSec, world.NowSec + 5f, actionId: 1004u));
+                    sink.SubmitHazard(HazardSpec.Donut(Vector2.Zero, 12f, 8f, world.NowSec, world.NowSec + 5f, actionId: 1005u));
+                    sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 20f, 0f, world.NowSec, world.NowSec + 5f, actionId: 1006u));
+                    sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 20f, WideHalfAngle, world.NowSec, world.NowSec + 5f, actionId: 1007u));
+                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 0f, 4f, world.NowSec, world.NowSec + 5f, actionId: 1008u));
+                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 20f, -1f, world.NowSec, world.NowSec + 5f, actionId: 1009u));
+                    sink.SubmitHazard(HazardSpec.Cross(Vector2.Zero, 0f, -10f, 0f, world.NowSec, world.NowSec + 5f, actionId: 1010u));
+                    sink.SubmitHazard(HazardSpec.Polygon([Vector2.Zero, new Vector2(1f, 0f)], world.NowSec, world.NowSec + 5f, actionId: 1011u));
                     sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, 5f, 10.0f, 4.5f, actionId: 1012u));
                 }
             }
@@ -83,12 +83,12 @@ public sealed class HazardAndActionGuardrailsTests : IDisposable
                 public CleanHazardFactoriesComponent(EncounterModule m) : base(m) { }
                 public override void Emit(in EncounterWorldView world, IMechanicSink sink)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, 6f, world.NowSec, world.NowSec + 2f, actionId: 1001u));
+                    sink.SubmitHazard(HazardSpec.Circle(Vector2.Zero, 6f, world.NowSec, world.NowSec + 5f, actionId: 1001u));
                     sink.SubmitHazard(HazardSpec.Donut(Vector2.Zero, 5f, 20f, world.NowSec, float.PositiveInfinity, actionId: 1002u));
                     sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 30f, 180f * DegToRad, 2.0f, 5.0f, actionId: 1003u));
                     sink.SubmitHazard(HazardSpec.Cone(Vector2.Zero, 0f, 30f, MathF.PI, 2.0f, 2.0f, actionId: 1004u));
-                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 40f, 5f, world.NowSec, world.NowSec + 1f, backLengthYalms: 0f, actionId: 1005u));
-                    sink.SubmitHazard(HazardSpec.Polygon([Vector2.Zero, new Vector2(4f, 0f), new Vector2(0f, 4f)], world.NowSec, world.NowSec + 1f, actionId: 1006u));
+                    sink.SubmitHazard(HazardSpec.Rect(Vector2.Zero, 0f, 40f, 5f, world.NowSec, world.NowSec + 5f, backLengthYalms: 0f, actionId: 1005u));
+                    sink.SubmitHazard(HazardSpec.Polygon([Vector2.Zero, new Vector2(4f, 0f), new Vector2(0f, 4f)], world.NowSec, world.NowSec + 5f, actionId: 1006u));
                 }
             }
             """;

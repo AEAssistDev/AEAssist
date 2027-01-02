@@ -17,9 +17,15 @@ internal static class HazardAndActionGuardrailChecker
 {
     private const double ConeHalfAnglePiTolerance = 1e-4d;
     private const int MaxConstEvalDepth = 8;
+    private const double RollingShortEndSecMaxDelta = 2.5d;
 
     /// <summary>历史包存量豁免清单（按副本键/相对路径/规则码精确匹配，禁止扩写宽泛豁免）。</summary>
     internal static readonly HashSet<LegacyAllowlistEntry> LegacyBaselineAllowlist = [];
+
+    /// <summary>
+    /// 暂挂豁免清单（当前已随 Batch 2 修复清空，保持与 <see cref="LegacyBaselineAllowlist"/> 同为空）。
+    /// </summary>
+    internal static readonly HashSet<LegacyAllowlistEntry> PendingRemediationAllowlist = [];
 
     internal readonly record struct LegacyAllowlistEntry(string GroupKey, string RelativePath, string RuleCode);
 
@@ -31,7 +37,8 @@ internal static class HazardAndActionGuardrailChecker
         Action<string> addError,
         Action<string> addWarning)
     {
-        if (LegacyBaselineAllowlist.Contains(new LegacyAllowlistEntry(groupKey, relPath, ruleCode)))
+        var entry = new LegacyAllowlistEntry(groupKey, relPath, ruleCode);
+        if (LegacyBaselineAllowlist.Contains(entry) || PendingRemediationAllowlist.Contains(entry))
             addWarning(message);
         else
             addError(message);
@@ -62,10 +69,14 @@ internal static class HazardAndActionGuardrailChecker
             CheckHazardFactoryAndBuilderInvocations(groupKey, src.RelativePath, root, constTable, addError);
             CheckObjectCreations(groupKey, src.RelativePath, root, constTable, addError, addWarning);
             CheckOnUntetheredZeroTolerance(groupKey, src.RelativePath, root, constTable, addError, addWarning);
+            CheckZeroIdWipeLoops(groupKey, src.RelativePath, root, constTable, addError, addWarning);
             CheckComponentActionIdCrossChecks(groupKey, src.RelativePath, root, constTable, addError, addWarning);
             CheckComponentIconAndTetherCrossChecks(groupKey, src.RelativePath, root, constTable, addError, addWarning);
             CheckLoopConstantHazardIds(groupKey, src.RelativePath, root, constTable, addError, addWarning);
             CheckUnclampedEndSecWithMaxNow(groupKey, src.RelativePath, root, addError, addWarning);
+            CheckRollingShortPersistentEndSec(groupKey, src.RelativePath, root, constTable, addWarning);
+            CheckMultiSlotCastFinishWithoutCaster(groupKey, src.RelativePath, root, constTable, addWarning);
+            CheckMissingCastHazardActionId(groupKey, src.RelativePath, root, addError, addWarning);
         }
     }
 
@@ -1794,8 +1805,986 @@ internal static class HazardAndActionGuardrailChecker
                     $"[script:{groupKey}] {relPath}:{line} [DG_LOOP_CONST_HAZARD_ID] HazardSpec inside loop uses loop-invariant constant id ({idExpr} = {constId}u); MultiWaveLookahead may deduplicate distinct loop hazards.",
                     addError,
                     addWarning);
+                continue;
+            }
+
+            var resolvedIdExpr = ResolveSingleHopLocalInLoop(idExpr, enclosingLoop);
+            if (!ContainsInstanceIdInvocation(resolvedIdExpr))
+            {
+                var loopVars = CollectEnclosingLoopVariables(node);
+                if (loopVars.Count > 0 && UsesLoopVariableArithmetic(resolvedIdExpr, loopVars))
+                {
+                    var line = GetLine(node);
+                    EmitPromoted(
+                        groupKey,
+                        relPath,
+                        "DG_LOOP_INDEX_HAZARD_ID",
+                        $"[script:{groupKey}] {relPath}:{line} [DG_LOOP_INDEX_HAZARD_ID] HazardSpec inside loop computes id via loop index arithmetic ('{idExpr}'); prefer HazardSpec.InstanceId(...) for collision-free hazard IDs.",
+                        addError,
+                        addWarning);
+                }
             }
         }
+    }
+
+    private static ExpressionSyntax ResolveSingleHopLocalInLoop(ExpressionSyntax expr, SyntaxNode enclosingLoop)
+    {
+        while (expr is ParenthesizedExpressionSyntax p)
+            expr = p.Expression;
+        if (expr is not IdentifierNameSyntax id)
+            return expr;
+
+        var name = id.Identifier.ValueText;
+        foreach (var decl in enclosingLoop.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (decl.Identifier.ValueText == name && decl.Initializer is not null && decl.SpanStart < expr.SpanStart)
+                return decl.Initializer.Value;
+        }
+        return expr;
+    }
+
+    private static bool ContainsInstanceIdInvocation(ExpressionSyntax expr)
+    {
+        foreach (var inv in expr.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        {
+            var name = GetInvokedMethodName(inv);
+            if (name is not null && name.Contains("InstanceId", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static HashSet<string> CollectEnclosingLoopVariables(SyntaxNode node)
+    {
+        var vars = new HashSet<string>(StringComparer.Ordinal);
+        for (var cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is MethodDeclarationSyntax or LocalFunctionStatementSyntax or LambdaExpressionSyntax)
+                break;
+
+            if (cur is ForStatementSyntax forStmt)
+            {
+                if (forStmt.Declaration is not null)
+                {
+                    foreach (var v in forStmt.Declaration.Variables)
+                        vars.Add(v.Identifier.ValueText);
+                }
+                foreach (var init in forStmt.Initializers)
+                {
+                    if (init is AssignmentExpressionSyntax { Left: IdentifierNameSyntax lhs })
+                        vars.Add(lhs.Identifier.ValueText);
+                }
+            }
+            else if (cur is ForEachStatementSyntax forEachStmt)
+            {
+                vars.Add(forEachStmt.Identifier.ValueText);
+            }
+        }
+        return vars;
+    }
+
+    private static bool UsesLoopVariableArithmetic(ExpressionSyntax expr, HashSet<string> loopVars)
+    {
+        foreach (var bin in expr.DescendantNodesAndSelf().OfType<BinaryExpressionSyntax>())
+        {
+            var kind = bin.Kind();
+            if (kind is not (SyntaxKind.AddExpression
+                or SyntaxKind.SubtractExpression
+                or SyntaxKind.MultiplyExpression
+                or SyntaxKind.ExclusiveOrExpression
+                or SyntaxKind.BitwiseOrExpression
+                or SyntaxKind.LeftShiftExpression))
+            {
+                continue;
+            }
+
+            if (ReferencesAnyIdentifier(bin, loopVars))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ReferencesAnyIdentifier(SyntaxNode node, HashSet<string> names)
+    {
+        foreach (var id in node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        {
+            if (id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id)
+                continue;
+            if (id.Parent is NameColonSyntax)
+                continue;
+            if (names.Contains(id.Identifier.ValueText))
+                return true;
+        }
+        return false;
+    }
+
+    private static void CheckZeroIdWipeLoops(
+        string groupKey,
+        string relPath,
+        SyntaxNode root,
+        ConstSymbolTable constTable,
+        Action<string> addError,
+        Action<string> addWarning)
+    {
+        foreach (var ifStmt in root.DescendantNodes().OfType<IfStatementSyntax>())
+        {
+            var enclosingLoop = FindEnclosingAnyLoopInSameMethod(ifStmt);
+            if (enclosingLoop is null)
+                continue;
+
+            var enclosingMethod = ifStmt.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+            if (enclosingMethod is not null && enclosingMethod.Identifier.ValueText == "OnUntethered")
+                continue;
+
+            if (IsSkipOrExitBranch(ifStmt.Statement) || BranchUnconditionallyExitsLoop(ifStmt.Statement))
+                continue;
+
+            if (!BranchPerformsCollectionRemovalOrClear(ifStmt.Statement))
+                continue;
+
+            var disjuncts = new List<ExpressionSyntax>();
+            FlattenLogicalOr(ifStmt.Condition, disjuncts);
+            if (disjuncts.Count < 2)
+                continue;
+
+            ExpressionSyntax? zeroCheckedId = null;
+            for (var i = 0; i < disjuncts.Count; i++)
+            {
+                if (TryExtractZeroCheckedNonElementId(disjuncts[i], ifStmt, constTable, out var candidate))
+                {
+                    if (HasElementComparisonAgainst(disjuncts, i, candidate))
+                    {
+                        zeroCheckedId = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (zeroCheckedId is null)
+                continue;
+
+            var line = GetLine(ifStmt);
+            EmitPromoted(
+                groupKey,
+                relPath,
+                "DG_ZERO_ID_WIPE_GUARD",
+                $"[script:{groupKey}] {relPath}:{line} [DG_ZERO_ID_WIPE_GUARD] Removal loop tests '{zeroCheckedId} == 0UL || ...' before removing/clearing array elements; a zero ID event will wipe the entire tracking array.",
+                addError,
+                addWarning);
+        }
+    }
+
+    private static SyntaxNode? FindEnclosingAnyLoopInSameMethod(SyntaxNode node)
+    {
+        for (var cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is MethodDeclarationSyntax or LocalFunctionStatementSyntax or LambdaExpressionSyntax)
+                return null;
+            if (cur is ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax)
+                return cur;
+        }
+        return null;
+    }
+
+    private static void FlattenLogicalOr(ExpressionSyntax expr, List<ExpressionSyntax> dest)
+    {
+        while (expr is ParenthesizedExpressionSyntax p)
+            expr = p.Expression;
+
+        if (expr is BinaryExpressionSyntax bin && bin.IsKind(SyntaxKind.LogicalOrExpression))
+        {
+            FlattenLogicalOr(bin.Left, dest);
+            FlattenLogicalOr(bin.Right, dest);
+            return;
+        }
+
+        dest.Add(expr);
+    }
+
+    private static bool TryExtractZeroCheckedNonElementId(
+        ExpressionSyntax expr,
+        SyntaxNode contextNode,
+        ConstSymbolTable constTable,
+        out ExpressionSyntax idExpr)
+    {
+        idExpr = null!;
+        while (expr is ParenthesizedExpressionSyntax p)
+            expr = p.Expression;
+
+        if (expr is not BinaryExpressionSyntax bin || !bin.IsKind(SyntaxKind.EqualsExpression))
+            return false;
+
+        ExpressionSyntax? candidate = null;
+        if (constTable.TryEvaluateLong(bin.Right, contextNode, out var rv) && rv == 0L)
+            candidate = bin.Left;
+        else if (constTable.TryEvaluateLong(bin.Left, contextNode, out var lv) && lv == 0L)
+            candidate = bin.Right;
+
+        if (candidate is null)
+            return false;
+
+        while (candidate is ParenthesizedExpressionSyntax cp)
+            candidate = cp.Expression;
+
+        if (!IsNonElementInputIdExpression(candidate))
+            return false;
+
+        idExpr = candidate;
+        return true;
+    }
+
+    private static bool IsNonElementInputIdExpression(ExpressionSyntax expr)
+    {
+        if (expr is IdentifierNameSyntax id)
+            return !id.Identifier.ValueText.StartsWith('_');
+
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            // Disallow element accesses (e.g. _baits[i].SourceId) or instance fields (_field.Id).
+            ExpressionSyntax cur = ma.Expression;
+            while (cur is MemberAccessExpressionSyntax inner)
+                cur = inner.Expression;
+            return cur is IdentifierNameSyntax rootId && !rootId.Identifier.ValueText.StartsWith('_');
+        }
+
+        return false;
+    }
+
+    private static bool HasElementComparisonAgainst(
+        List<ExpressionSyntax> disjuncts,
+        int skipIndex,
+        ExpressionSyntax targetExpr)
+    {
+        for (var i = 0; i < disjuncts.Count; i++)
+        {
+            if (i == skipIndex)
+                continue;
+
+            var d = disjuncts[i];
+            while (d is ParenthesizedExpressionSyntax p)
+                d = p.Expression;
+
+            if (d is not BinaryExpressionSyntax bin || !bin.IsKind(SyntaxKind.EqualsExpression))
+                continue;
+
+            var left = UnwrapParens(bin.Left);
+            var right = UnwrapParens(bin.Right);
+            if (ContainsElementAccess(left) && SyntaxFactory.AreEquivalent(right, targetExpr, topLevel: false))
+                return true;
+            if (ContainsElementAccess(right) && SyntaxFactory.AreEquivalent(left, targetExpr, topLevel: false))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsElementAccess(SyntaxNode node) =>
+        node.DescendantNodesAndSelf().OfType<ElementAccessExpressionSyntax>().Any();
+
+    private static ExpressionSyntax UnwrapParens(ExpressionSyntax expr)
+    {
+        while (expr is ParenthesizedExpressionSyntax p)
+            expr = p.Expression;
+        return expr;
+    }
+
+    private static bool IsSkipOrExitBranch(StatementSyntax stmt) =>
+        stmt switch
+        {
+            ContinueStatementSyntax or ReturnStatementSyntax or BreakStatementSyntax => true,
+            BlockSyntax { Statements.Count: 1 } b => IsSkipOrExitBranch(b.Statements[0]),
+            _ => false
+        };
+
+    private static bool BranchUnconditionallyExitsLoop(StatementSyntax stmt) =>
+        stmt switch
+        {
+            ReturnStatementSyntax or BreakStatementSyntax => true,
+            BlockSyntax { Statements.Count: > 0 } b => b.Statements[^1] is ReturnStatementSyntax or BreakStatementSyntax,
+            _ => false
+        };
+
+    private static bool BranchPerformsCollectionRemovalOrClear(StatementSyntax stmt)
+    {
+        foreach (var node in stmt.DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax and not LambdaExpressionSyntax))
+        {
+            if (node is InvocationExpressionSyntax inv)
+            {
+                var name = GetInvokedMethodName(inv);
+                if (name is not null
+                    && (name.Contains("Remove", StringComparison.OrdinalIgnoreCase)
+                        || name.Contains("Clear", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+            else if (node is PrefixUnaryExpressionSyntax pre && pre.IsKind(SyntaxKind.PreDecrementExpression))
+            {
+                return true;
+            }
+            else if (node is PostfixUnaryExpressionSyntax post && post.IsKind(SyntaxKind.PostDecrementExpression))
+            {
+                return true;
+            }
+            else if (node is AssignmentExpressionSyntax assign)
+            {
+                if (assign.IsKind(SyntaxKind.SubtractAssignmentExpression))
+                    return true;
+                if (assign.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    && ContainsElementAccess(assign.Left)
+                    && IsZeroDefaultOrFalseLiteral(assign.Right))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool IsZeroDefaultOrFalseLiteral(ExpressionSyntax expr)
+    {
+        expr = UnwrapParens(expr);
+        if (expr is DefaultExpressionSyntax)
+            return true;
+        if (expr is LiteralExpressionSyntax lit)
+        {
+            if (lit.IsKind(SyntaxKind.DefaultLiteralExpression) || lit.IsKind(SyntaxKind.FalseLiteralExpression))
+                return true;
+            if (lit.IsKind(SyntaxKind.NumericLiteralExpression))
+            {
+                return lit.Token.Value switch
+                {
+                    int i => i == 0,
+                    uint u => u == 0u,
+                    long l => l == 0L,
+                    ulong ul => ul == 0UL,
+                    _ => false
+                };
+            }
+        }
+        return false;
+    }
+
+    private static void CheckRollingShortPersistentEndSec(
+        string groupKey,
+        string relPath,
+        SyntaxNode root,
+        ConstSymbolTable constTable,
+        Action<string> addWarning)
+    {
+        foreach (var emitMethod in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            if (emitMethod.Identifier.ValueText != "Emit")
+                continue;
+
+            SyntaxNode? body = (SyntaxNode?)emitMethod.Body ?? emitMethod.ExpressionBody;
+            if (body is null)
+                continue;
+
+            var nowAliases = CollectNowAliases(body);
+            var livePosLocals = CollectLiveActorPosLocals(body);
+
+            foreach (var node in body.DescendantNodes(n => n is not TypeDeclarationSyntax and not LambdaExpressionSyntax))
+            {
+                ExpressionSyntax? originExpr = null;
+                ExpressionSyntax? startExpr = null;
+                ExpressionSyntax? endExpr = null;
+                ExpressionSyntax? certaintyExpr = null;
+                ExpressionSyntax? isRotatingExpr = null;
+                ExpressionSyntax? angVelExpr = null;
+
+                if (node is InvocationExpressionSyntax inv
+                    && inv.Expression is MemberAccessExpressionSyntax ma
+                    && GetSimpleTypeName(ma.Expression) == "HazardSpec")
+                {
+                    var args = inv.ArgumentList.Arguments;
+                    var factory = ma.Name.Identifier.ValueText;
+                    switch (factory)
+                    {
+                        case "Circle":
+                            originExpr = FindArgument(args, 0, "originXZ")?.Expression;
+                            startExpr = FindArgument(args, 2, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 3, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 4, "certainty")?.Expression;
+                            break;
+                        case "Donut":
+                            originExpr = FindArgument(args, 0, "originXZ")?.Expression;
+                            startExpr = FindArgument(args, 3, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 4, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 5, "certainty")?.Expression;
+                            break;
+                        case "Cone":
+                            originExpr = FindArgument(args, 0, "originXZ")?.Expression;
+                            startExpr = FindArgument(args, 4, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 5, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 6, "certainty")?.Expression;
+                            isRotatingExpr = FindArgument(args, 10, "isRotating")?.Expression;
+                            angVelExpr = FindArgument(args, 11, "angularVelocityRadPerSec")?.Expression;
+                            break;
+                        case "Rect":
+                            originExpr = FindArgument(args, 0, "originXZ")?.Expression;
+                            startExpr = FindArgument(args, 4, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 5, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 7, "certainty")?.Expression;
+                            isRotatingExpr = FindArgument(args, 11, "isRotating")?.Expression;
+                            angVelExpr = FindArgument(args, 12, "angularVelocityRadPerSec")?.Expression;
+                            break;
+                        case "Cross":
+                            originExpr = FindArgument(args, 0, "originXZ")?.Expression;
+                            startExpr = FindArgument(args, 4, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 5, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 6, "certainty")?.Expression;
+                            break;
+                        case "Polygon":
+                            startExpr = FindArgument(args, 1, "startSec")?.Expression;
+                            endExpr = FindArgument(args, 2, "endSec")?.Expression;
+                            certaintyExpr = FindArgument(args, 3, "certainty")?.Expression;
+                            break;
+                        default:
+                            continue;
+                    }
+                }
+                else if (node is BaseObjectCreationExpressionSyntax { Initializer: { } init } creation
+                    && ResolveCreatedTypeName(creation) == "HazardSpec")
+                {
+                    foreach (var assign in init.Expressions.OfType<AssignmentExpressionSyntax>())
+                    {
+                        switch (GetSimpleTypeName(assign.Left))
+                        {
+                            case "OriginXZ": originExpr = assign.Right; break;
+                            case "StartSec": startExpr = assign.Right; break;
+                            case "EndSec": endExpr = assign.Right; break;
+                            case "Certainty": certaintyExpr = assign.Right; break;
+                            case "IsMovingOrRotating": isRotatingExpr = assign.Right; break;
+                            case "AngularVelocityRadPerSec": angVelExpr = assign.Right; break;
+                        }
+                    }
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (startExpr is null || endExpr is null)
+                    continue;
+
+                // Only flag DeterministicStatic (default when omitted). Exclude AllyOwnedDynamic/SelfOwnedDynamic/ProbableDynamic/dynamic vars.
+                if (certaintyExpr is not null && !IsExplicitDeterministicStaticCertainty(certaintyExpr))
+                    continue;
+
+                // Exclude rotating/sweeping hazards.
+                if (isRotatingExpr is not null && !(TryEvaluateConstantBool(isRotatingExpr, out var isRot) && !isRot))
+                    continue;
+                if (angVelExpr is not null && !(constTable.TryEvaluateDouble(angVelExpr, node, out var av) && Math.Abs(av) <= 1e-6d))
+                    continue;
+
+                // Exclude moving-entity origins driven by live actor.PosXZ.
+                if (originExpr is not null && IsLiveActorPosOrigin(originExpr, livePosLocals))
+                    continue;
+
+                if (!IsBareNowExpression(startExpr, nowAliases))
+                    continue;
+
+                if (!TryExtractNowPlusConstant(endExpr, nowAliases, node, constTable, out var deltaSec))
+                    continue;
+
+                if (!double.IsFinite(deltaSec) || deltaSec <= 0d || deltaSec > RollingShortEndSecMaxDelta)
+                    continue;
+
+                var line = GetLine(node);
+                addWarning(
+                    $"[script:{groupKey}] {relPath}:{line} [DG_ROLLING_SHORT_PERSISTENT_ENDSEC] DeterministicStatic HazardSpec in Emit uses rolling short window ({startExpr}, {endExpr} = +{deltaSec:G4}s <= 2.5s); if persistent/stationary, use a long horizon (e.g. now + 3600f) to avoid SIPP infinite Wait.");
+            }
+        }
+    }
+
+    private static HashSet<string> CollectNowAliases(SyntaxNode body)
+    {
+        var aliases = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var decl in body.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (decl.Initializer is null)
+                continue;
+            var init = UnwrapParens(decl.Initializer.Value);
+            if (init is MemberAccessExpressionSyntax ma && ma.Name.Identifier.ValueText == "NowSec")
+                aliases.Add(decl.Identifier.ValueText);
+        }
+        return aliases;
+    }
+
+    private static HashSet<string> CollectLiveActorPosLocals(SyntaxNode body)
+    {
+        var locals = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var decl in body.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (decl.Initializer is null)
+                continue;
+            if (IsDirectLiveActorPosAccess(decl.Initializer.Value))
+                locals.Add(decl.Identifier.ValueText);
+        }
+
+        foreach (var inv in body.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var name = GetInvokedMethodName(inv);
+            if (name is not ("TryFindActorPosition" or "TryGetPartyMemberPosition"))
+                continue;
+            foreach (var arg in inv.ArgumentList.Arguments)
+            {
+                if (arg.Expression is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax svd })
+                    locals.Add(svd.Identifier.ValueText);
+                else if (arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && arg.Expression is IdentifierNameSyntax outId)
+                    locals.Add(outId.Identifier.ValueText);
+            }
+        }
+
+        return locals;
+    }
+
+    private static bool IsDirectLiveActorPosAccess(ExpressionSyntax expr)
+    {
+        expr = UnwrapParens(expr);
+        if (expr is not MemberAccessExpressionSyntax ma)
+            return false;
+        if (ma.Name.Identifier.ValueText is not ("PosXZ" or "PositionXZ"))
+            return false;
+
+        // Distinguish live actor.PosXZ / world.PrimaryBoss.PosXZ from stored array/field snapshots (_zones[i].PosXZ).
+        var recv = UnwrapParens(ma.Expression);
+        if (recv is ElementAccessExpressionSyntax)
+            return false;
+        if (recv is IdentifierNameSyntax id)
+            return !id.Identifier.ValueText.StartsWith('_');
+        if (recv is MemberAccessExpressionSyntax inner)
+        {
+            var memberName = inner.Name.Identifier.ValueText;
+            return memberName is "Player" or "PrimaryBoss";
+        }
+        return false;
+    }
+
+    private static bool IsLiveActorPosOrigin(ExpressionSyntax originExpr, HashSet<string> livePosLocals)
+    {
+        originExpr = UnwrapParens(originExpr);
+        if (IsDirectLiveActorPosAccess(originExpr))
+            return true;
+        if (originExpr is IdentifierNameSyntax id && livePosLocals.Contains(id.Identifier.ValueText))
+            return true;
+        return false;
+    }
+
+    private static bool IsExplicitDeterministicStaticCertainty(ExpressionSyntax expr)
+    {
+        expr = UnwrapParens(expr);
+        return expr switch
+        {
+            MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText == "DeterministicStatic",
+            IdentifierNameSyntax id => id.Identifier.ValueText == "DeterministicStatic",
+            _ => false
+        };
+    }
+
+    private static bool IsBareNowExpression(ExpressionSyntax expr, HashSet<string> nowAliases)
+    {
+        expr = UnwrapParens(expr);
+        if (expr is MemberAccessExpressionSyntax ma && ma.Name.Identifier.ValueText == "NowSec")
+            return true;
+        if (expr is IdentifierNameSyntax id && nowAliases.Contains(id.Identifier.ValueText))
+            return true;
+        return false;
+    }
+
+    private static bool TryExtractNowPlusConstant(
+        ExpressionSyntax expr,
+        HashSet<string> nowAliases,
+        SyntaxNode contextNode,
+        ConstSymbolTable constTable,
+        out double deltaSec)
+    {
+        deltaSec = 0d;
+        expr = UnwrapParens(expr);
+        if (expr is not BinaryExpressionSyntax bin || !bin.IsKind(SyntaxKind.AddExpression))
+            return false;
+
+        if (IsBareNowExpression(bin.Left, nowAliases)
+            && constTable.TryEvaluateDouble(bin.Right, contextNode, out deltaSec))
+        {
+            return true;
+        }
+
+        if (IsBareNowExpression(bin.Right, nowAliases)
+            && constTable.TryEvaluateDouble(bin.Left, contextNode, out deltaSec))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void CheckMultiSlotCastFinishWithoutCaster(
+        string groupKey,
+        string relPath,
+        SyntaxNode root,
+        ConstSymbolTable constTable,
+        Action<string> addWarning)
+    {
+        foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            if (!DirectlyInheritsEncounterComponent(cls))
+                continue;
+
+            var arrayFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in cls.Members.OfType<FieldDeclarationSyntax>())
+            {
+                if (field.Modifiers.Any(static m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword)))
+                    continue;
+                if (field.Declaration.Type is not ArrayTypeSyntax)
+                    continue;
+                foreach (var v in field.Declaration.Variables)
+                    arrayFields.Add(v.Identifier.ValueText);
+            }
+
+            if (arrayFields.Count == 0)
+                continue;
+
+            MethodDeclarationSyntax? onCastStarted = null;
+            MethodDeclarationSyntax? onCastFinished = null;
+            var helpersByName = new Dictionary<string, List<MethodDeclarationSyntax>>(StringComparer.Ordinal);
+
+            foreach (var m in cls.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (HasOverrideModifier(m.Modifiers))
+                {
+                    if (m.Identifier.ValueText == "OnCastStarted")
+                        onCastStarted = m;
+                    else if (m.Identifier.ValueText == "OnCastFinished")
+                        onCastFinished = m;
+                }
+                else
+                {
+                    var name = m.Identifier.ValueText;
+                    if (!helpersByName.TryGetValue(name, out var list))
+                    {
+                        list = [];
+                        helpersByName[name] = list;
+                    }
+                    list.Add(m);
+                }
+            }
+
+            if (onCastStarted is null || onCastFinished is null)
+                continue;
+
+            if (!MethodOrHelpersWriteArrayFields(onCastStarted, arrayFields, helpersByName))
+                continue;
+
+            var casterParam = onCastFinished.ParameterList.Parameters.Count > 0
+                ? onCastFinished.ParameterList.Parameters[0].Identifier.ValueText
+                : "caster";
+
+            if (MethodOrHelpersReferenceCasterEntityId(onCastFinished, casterParam, helpersByName))
+                continue;
+
+            if (!MethodClearsWholeArray(onCastFinished, arrayFields, constTable))
+                continue;
+
+            var line = GetLine(onCastFinished);
+            addWarning(
+                $"[script:{groupKey}] {relPath}:{line} [DG_MULTISLOT_CAST_FINISH_NO_CASTER] Component '{cls.Identifier.ValueText}' writes array field(s) in OnCastStarted, but OnCastFinished clears the whole array without referencing '{casterParam}.EntityId'.");
+        }
+    }
+
+    private static bool MethodOrHelpersWriteArrayFields(
+        MethodDeclarationSyntax entry,
+        HashSet<string> arrayFields,
+        Dictionary<string, List<MethodDeclarationSyntax>> helpersByName)
+    {
+        var visited = new HashSet<MethodDeclarationSyntax> { entry };
+        var queue = new Queue<(MethodDeclarationSyntax Method, int Depth)>();
+        queue.Enqueue((entry, 0));
+
+        while (queue.Count > 0)
+        {
+            var (method, depth) = queue.Dequeue();
+            SyntaxNode? body = (SyntaxNode?)method.Body ?? method.ExpressionBody;
+            if (body is null)
+                continue;
+
+            foreach (var node in body.DescendantNodesAndSelf(n => n is not TypeDeclarationSyntax))
+            {
+                if (node is AssignmentExpressionSyntax assign && LeftTargetsArrayField(assign.Left, arrayFields))
+                    return true;
+
+                if (node is InvocationExpressionSyntax inv)
+                {
+                    if (inv.Expression is MemberAccessExpressionSyntax ma
+                        && GetSimpleTypeName(ma.Expression) == "Array"
+                        && ma.Name.Identifier.ValueText == "Copy"
+                        && inv.ArgumentList.Arguments.Any(a => a.Expression is IdentifierNameSyntax id && arrayFields.Contains(id.Identifier.ValueText)))
+                    {
+                        return true;
+                    }
+
+                    if (depth < 2)
+                    {
+                        var calledName = GetLocalHelperCallName(inv);
+                        if (calledName is not null && helpersByName.TryGetValue(calledName, out var targets))
+                        {
+                            for (var t = 0; t < targets.Count; t++)
+                            {
+                                if (visited.Add(targets[t]))
+                                    queue.Enqueue((targets[t], depth + 1));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool LeftTargetsArrayField(ExpressionSyntax left, HashSet<string> arrayFields)
+    {
+        foreach (var elem in left.DescendantNodesAndSelf().OfType<ElementAccessExpressionSyntax>())
+        {
+            var recv = UnwrapParens(elem.Expression);
+            var fieldName = recv switch
+            {
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma => ma.Name.Identifier.ValueText,
+                _ => null
+            };
+            if (fieldName is not null && arrayFields.Contains(fieldName))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool MethodOrHelpersReferenceCasterEntityId(
+        MethodDeclarationSyntax onCastFinished,
+        string casterParam,
+        Dictionary<string, List<MethodDeclarationSyntax>> helpersByName)
+    {
+        SyntaxNode? body = (SyntaxNode?)onCastFinished.Body ?? onCastFinished.ExpressionBody;
+        if (body is null)
+            return false;
+
+        foreach (var node in body.DescendantNodesAndSelf(n => n is not TypeDeclarationSyntax))
+        {
+            if (node is MemberAccessExpressionSyntax ma
+                && ma.Name.Identifier.ValueText == "EntityId"
+                && UnwrapParens(ma.Expression) is IdentifierNameSyntax recv
+                && recv.Identifier.ValueText == casterParam)
+            {
+                return true;
+            }
+
+            // If caster itself is passed to a helper method on the same class, check if that helper reads .EntityId.
+            if (node is InvocationExpressionSyntax inv)
+            {
+                var calledName = GetLocalHelperCallName(inv);
+                if (calledName is null || !helpersByName.TryGetValue(calledName, out var targets))
+                    continue;
+
+                var passesCaster = false;
+                foreach (var arg in inv.ArgumentList.Arguments)
+                {
+                    if (UnwrapParens(arg.Expression) is IdentifierNameSyntax argId && argId.Identifier.ValueText == casterParam)
+                    {
+                        passesCaster = true;
+                        break;
+                    }
+                }
+                if (!passesCaster)
+                    continue;
+
+                for (var t = 0; t < targets.Count; t++)
+                {
+                    SyntaxNode? helperBody = (SyntaxNode?)targets[t].Body ?? targets[t].ExpressionBody;
+                    if (helperBody is null)
+                        continue;
+                    foreach (var ma2 in helperBody.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+                    {
+                        if (ma2.Name.Identifier.ValueText == "EntityId")
+                            return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MethodClearsWholeArray(
+        MethodDeclarationSyntax onCastFinished,
+        HashSet<string> arrayFields,
+        ConstSymbolTable constTable)
+    {
+        SyntaxNode? body = (SyntaxNode?)onCastFinished.Body ?? onCastFinished.ExpressionBody;
+        if (body is null)
+            return false;
+
+        foreach (var node in body.DescendantNodesAndSelf(n => n is not TypeDeclarationSyntax))
+        {
+            if (node is InvocationExpressionSyntax inv)
+            {
+                var localName = GetLocalHelperCallName(inv);
+                if (localName == "Reset" && inv.ArgumentList.Arguments.Count == 0)
+                    return true;
+
+                if (inv.Expression is MemberAccessExpressionSyntax ma
+                    && GetSimpleTypeName(ma.Expression) == "Array"
+                    && ma.Name.Identifier.ValueText == "Clear"
+                    && inv.ArgumentList.Arguments.Count >= 1)
+                {
+                    var firstArg = UnwrapParens(inv.ArgumentList.Arguments[0].Expression);
+                    var arrName = firstArg switch
+                    {
+                        IdentifierNameSyntax id => id.Identifier.ValueText,
+                        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } tma => tma.Name.Identifier.ValueText,
+                        _ => null
+                    };
+                    if (arrName is not null && arrayFields.Contains(arrName))
+                        return true;
+                }
+            }
+            else if (node is AssignmentExpressionSyntax assign && assign.IsKind(SyntaxKind.SimpleAssignmentExpression))
+            {
+                var targetName = UnwrapParens(assign.Left) switch
+                {
+                    IdentifierNameSyntax id => id.Identifier.ValueText,
+                    MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } tma => tma.Name.Identifier.ValueText,
+                    _ => null
+                };
+                if (targetName is not null
+                    && targetName.StartsWith('_')
+                    && targetName.Contains("count", StringComparison.OrdinalIgnoreCase)
+                    && constTable.TryEvaluateLong(assign.Right, assign, out var val)
+                    && val == 0L)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string? GetLocalHelperCallName(InvocationExpressionSyntax inv) =>
+        inv.Expression switch
+        {
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma => ma.Name.Identifier.ValueText,
+            _ => null
+        };
+
+    private static void CheckMissingCastHazardActionId(
+        string groupKey,
+        string relPath,
+        SyntaxNode root,
+        Action<string> addError,
+        Action<string> addWarning)
+    {
+        foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            if (!DirectlyInheritsEncounterComponent(cls))
+                continue;
+
+            var hasCastOrEventCast = false;
+            var hasNonCastEventHandler = false;
+            foreach (var m in cls.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (!HasOverrideModifier(m.Modifiers))
+                    continue;
+                var mName = m.Identifier.ValueText;
+                if (mName is "OnCastStarted" or "OnEventCast")
+                    hasCastOrEventCast = true;
+                else if (mName is "OnCastFinished" or "OnCastCancelled")
+                    continue;
+                else if (mName.StartsWith("On", StringComparison.Ordinal)
+                    && mName is not ("OnActivated" or "OnDeactivated" or "OnPhaseChanged"))
+                {
+                    hasNonCastEventHandler = true;
+                }
+            }
+
+            if (!hasCastOrEventCast || hasNonCastEventHandler)
+                continue;
+
+            foreach (var node in cls.DescendantNodes(n => n == cls || n is not TypeDeclarationSyntax))
+            {
+                if (HasWithActionIdOverride(node))
+                    continue;
+
+                if (node is InvocationExpressionSyntax inv
+                    && inv.Expression is MemberAccessExpressionSyntax ma
+                    && GetSimpleTypeName(ma.Expression) == "HazardSpec")
+                {
+                    var factory = ma.Name.Identifier.ValueText;
+                    var actionIdPos = factory switch
+                    {
+                        "Circle" => 11,
+                        "Donut" => 10,
+                        "Cone" => 14,
+                        "Rect" => 15,
+                        "Cross" => 11,
+                        "Polygon" => 8,
+                        _ => -1
+                    };
+                    if (actionIdPos < 0)
+                        continue;
+
+                    if (FindArgument(inv.ArgumentList.Arguments, actionIdPos, "actionId") is null)
+                    {
+                        var line = GetLine(inv);
+                        EmitPromoted(
+                            groupKey,
+                            relPath,
+                            "DG_MISSING_HAZARD_ACTION_ID",
+                            $"[script:{groupKey}] {relPath}:{line} [DG_MISSING_HAZARD_ACTION_ID] Cast-driven HazardSpec.{factory} in component '{cls.Identifier.ValueText}' omits explicit 'actionId:'; pass actionId for combat-log attribution.",
+                            addError,
+                            addWarning);
+                    }
+                }
+                else if (node is BaseObjectCreationExpressionSyntax { Initializer: { } init } creation
+                    && ResolveCreatedTypeName(creation) == "HazardSpec")
+                {
+                    var hasActionId = false;
+                    foreach (var assign in init.Expressions.OfType<AssignmentExpressionSyntax>())
+                    {
+                        if (GetSimpleTypeName(assign.Left) == "ActionId")
+                        {
+                            hasActionId = true;
+                            break;
+                        }
+                    }
+
+                    if (!hasActionId)
+                    {
+                        var line = GetLine(creation);
+                        EmitPromoted(
+                            groupKey,
+                            relPath,
+                            "DG_MISSING_HAZARD_ACTION_ID",
+                            $"[script:{groupKey}] {relPath}:{line} [DG_MISSING_HAZARD_ACTION_ID] Cast-driven HazardSpec initializer in component '{cls.Identifier.ValueText}' omits explicit 'ActionId'; set ActionId for combat-log attribution.",
+                            addError,
+                            addWarning);
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool HasWithActionIdOverride(SyntaxNode node)
+    {
+        if (node.Parent is WithExpressionSyntax withExpr)
+        {
+            foreach (var assign in withExpr.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+            {
+                if (GetSimpleTypeName(assign.Left) == "ActionId")
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static SyntaxNode? FindEnclosingLoopInSameMethod(SyntaxNode node)
