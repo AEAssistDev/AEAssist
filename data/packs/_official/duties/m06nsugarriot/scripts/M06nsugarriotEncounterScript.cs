@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Mechanics;
@@ -7,14 +8,19 @@ namespace AEAssist4.DutyScripts.M06nsugarriot;
 /// <summary>
 /// AAC Cruiserweight M2 (Normal) - Sugar Riot (Territory 1258, CFC 1021).
 /// Zero-allocation ECS encounter script with exact 40x40y arena bounds, PaintedFloor terrain mechanics,
-/// multi-hit Pudding Party stack, dual Color Riot tankbusters, Taste of Fire/Thunder headmarkers,
-/// Mousse Touch-Up spread, and explicit Lumina cast timings for Lightning Bolt and Spray Pain.
+/// Single/Double Style tether-predicted graffiti hazards (Paint Bomb, Heaven Bomb, Bullseye-converging and
+/// straight Sweet Shot), multi-hit Pudding Party stack, dual Color Riot tankbusters, Taste of Fire/Thunder
+/// headmarkers, Mousse Touch-Up spread, and explicit Lumina cast timings for Lightning Bolt and Spray Pain.
 /// </summary>
 public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
 {
     public const string Key = "m06nsugarriot";
     public const uint MapTerritoryId = 1258u;
     public const uint OidBoss = 0x4799u;
+    public const uint OidPaintBomb = 0x479Au;
+    public const uint OidHeavenBomb = 0x479Bu;
+    public const uint OidBullseye = 0x479Cu;
+    public const uint OidSweetShot = 0x479Du;
 
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtentYalms = 20f;
@@ -22,6 +28,9 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
         ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms);
 
     // Action IDs (CN Lumina + FFLogs v2 Normal diff=100; strictly excluding M6S 42614..42690)
+    public const uint AidBurstPaint = 42581u;
+    public const uint AidBurstHeaven = 42583u;
+    public const uint AidRushSweetShot = 42585u;
     public const uint AidTasteOfFire = 42588u;
     public const uint AidTasteOfThunder = 42590u;
     public const uint AidLightningBolt = 42597u;
@@ -38,6 +47,11 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
     public const uint IconColorRiotTankBuster = 342u;
     public const uint IconTasteOfFire = 588u;
     public const uint IconTasteOfThunder = 589u;
+
+    // Tether IDs (Single/Double Style boss-to-graffiti preview links)
+    public const uint TetherDoubleStyle1 = 319u;
+    public const uint TetherDoubleStyle2 = 320u;
+    public const uint TetherSingleStyle = 324u;
 
     public override string DutyKey => Key;
     public override uint TerritoryId => MapTerritoryId;
@@ -65,6 +79,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
     private void RegisterComponents()
     {
         ActivatePersistentComponent(new PaintedFloor(this));
+        ActivatePersistentComponent(new SingleDoubleStyleComponent(this));
         ActivatePersistentComponent(new SpreadFromCastComponent(
             this, AidTasteOfThunder, 6f,
             suppressHeadmarkerId: IconTasteOfThunder,
@@ -261,6 +276,391 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
             var start = MathF.Max(now, end - 0.35f);
             for (var i = 0; i < zones.Length; i++)
                 sink.SubmitHazard(HazardSpec.Polygon(zones[i], start, end, id: HazardSpec.InstanceId(action + 1u, (ulong)i), actionId: action));
+        }
+    }
+
+    /// <summary>
+    /// Single/Double Style tether-predicted graffiti hazards (Paint Bomb, Heaven Bomb, Sweet Shot,
+    /// and Bullseye-converging Sweet Shot). Real casts only last 1.2s; predicting from Tether 319/320/324
+    /// gives 7-11s of lead time and resyncs exact geometry/end time on PlayActionTimeline and CastStarted.
+    /// </summary>
+    private sealed class SingleDoubleStyleComponent(EncounterModule module) : EncounterComponent(module)
+    {
+        private const ushort TimelineBombReady = 0x11D1;
+        private const ushort TimelineArrowReady = 0x11D4;
+        private const ushort TimelineBullseyeDespawn = 0x24F5;
+        private const float BombRadiusYalms = 15f;
+        private const float HeavenBombShiftYalms = 16f;
+        private const float ArrowStraightLengthYalms = 44f;
+        private const float ArrowHalfWidthYalms = 3.5f;
+        private const float BullseyeTimeoutSec = 28f;
+
+        private struct Entry
+        {
+            public ulong SourceEntityId;
+            public HazardShape Shape;
+            public Vector2 OriginXZ;
+            public float FacingRad;
+            public float Param1;
+            public float Param2;
+            public float EndSec;
+            public uint ActionId;
+            public bool CastStarted;
+            public bool UsedBullseye;
+        }
+
+        private readonly Entry[] _entries = new Entry[24];
+        private int _count;
+        private bool _hasBullseye;
+        private ulong _bullseyeEntityId;
+        private Vector2 _bullseyePosXZ;
+        private float _bullseyeExpiresAtSec;
+
+        public override void Reset()
+        {
+            Array.Clear(_entries, 0, _count);
+            _count = 0;
+            _hasBullseye = false;
+            _bullseyeEntityId = 0UL;
+            _bullseyePosXZ = Vector2.Zero;
+            _bullseyeExpiresAtSec = 0f;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidBurstPaint);
+            sink.RegisterOwnedActionId(AidBurstHeaven);
+            sink.RegisterOwnedActionId(AidRushSweetShot);
+            sink.RegisterOwnedTetherId(TetherSingleStyle);
+            sink.RegisterOwnedTetherId(TetherDoubleStyle1);
+            sink.RegisterOwnedTetherId(TetherDoubleStyle2);
+        }
+
+        public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+        {
+            if (tether.TetherId is not (TetherSingleStyle or TetherDoubleStyle1 or TetherDoubleStyle2))
+                return;
+
+            var isDouble = tether.TetherId is (TetherDoubleStyle1 or TetherDoubleStyle2);
+            switch (source.DataId)
+            {
+                case OidBullseye:
+                    _hasBullseye = true;
+                    _bullseyeEntityId = source.EntityId;
+                    _bullseyePosXZ = source.PosXZ;
+                    _bullseyeExpiresAtSec = nowSec + BullseyeTimeoutSec;
+                    RetargetBufferedArrowsToBullseye();
+                    break;
+
+                case OidPaintBomb:
+                    UpsertEntry(new Entry
+                    {
+                        SourceEntityId = source.EntityId,
+                        Shape = HazardShape.Circle,
+                        OriginXZ = source.PosXZ,
+                        Param1 = BombRadiusYalms,
+                        EndSec = nowSec + (isDouble ? 9.4f : 8.5f),
+                        ActionId = AidBurstPaint
+                    });
+                    break;
+
+                case OidHeavenBomb:
+                    UpsertEntry(new Entry
+                    {
+                        SourceEntityId = source.EntityId,
+                        Shape = HazardShape.Circle,
+                        OriginXZ = source.PosXZ + (HeavenBombShiftYalms * MechanicsMath.DirectionFromFacing(source.FacingRad)),
+                        Param1 = BombRadiusYalms,
+                        EndSec = nowSec + (isDouble ? 9.4f : 8.5f),
+                        ActionId = AidBurstHeaven
+                    });
+                    break;
+
+                case OidSweetShot:
+                {
+                    var origin = source.PosXZ;
+                    var facing = source.FacingRad;
+                    var length = ArrowStraightLengthYalms;
+                    var usedBullseye = false;
+                    if (_hasBullseye && nowSec <= _bullseyeExpiresAtSec)
+                    {
+                        var delta = _bullseyePosXZ - origin;
+                        var dist = delta.Length();
+                        if (dist > 0.5f)
+                        {
+                            facing = MechanicsMath.FacingFromDirection(delta);
+                            length = dist;
+                            usedBullseye = true;
+                        }
+                    }
+
+                    var duration = isDouble
+                        ? (usedBullseye ? 10.5f : 9.4f)
+                        : (usedBullseye ? 11.5f : 10.5f);
+                    UpsertEntry(new Entry
+                    {
+                        SourceEntityId = source.EntityId,
+                        Shape = HazardShape.Rect,
+                        OriginXZ = origin,
+                        FacingRad = facing,
+                        Param1 = length,
+                        Param2 = ArrowHalfWidthYalms,
+                        EndSec = nowSec + duration,
+                        ActionId = AidRushSweetShot,
+                        UsedBullseye = usedBullseye
+                    });
+                    break;
+                }
+            }
+        }
+
+        public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
+        {
+            if (timelineId == TimelineBullseyeDespawn
+                && (_bullseyeEntityId == actor.EntityId || actor.DataId == OidBullseye))
+            {
+                ClearBullseye();
+                return;
+            }
+
+            if (timelineId is not (TimelineBombReady or TimelineArrowReady))
+                return;
+
+            for (var i = 0; i < _count; i++)
+            {
+                if (_entries[i].SourceEntityId == actor.EntityId && !_entries[i].CastStarted)
+                {
+                    _entries[i].EndSec = nowSec + (_entries[i].UsedBullseye ? 4.4f : 3.4f);
+                    return;
+                }
+            }
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is not (AidBurstPaint or AidBurstHeaven or AidRushSweetShot))
+                return;
+
+            var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.2f;
+            if (cast.ActionId == AidRushSweetShot)
+            {
+                var origin = caster.PosXZ;
+                var hasResolvedCharge = false;
+                var facing = caster.FacingRad;
+                var length = ArrowStraightLengthYalms;
+                if (cast.HasLocation)
+                {
+                    var delta = cast.LocationXZ - origin;
+                    var dist = delta.Length();
+                    if (dist > 0.5f)
+                    {
+                        facing = MechanicsMath.FacingFromDirection(delta);
+                        length = dist;
+                        hasResolvedCharge = true;
+                    }
+                }
+
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_entries[i].SourceEntityId == caster.EntityId && _entries[i].ActionId == AidRushSweetShot)
+                    {
+                        _entries[i].OriginXZ = origin;
+                        if (hasResolvedCharge)
+                        {
+                            _entries[i].FacingRad = facing;
+                            _entries[i].Param1 = length;
+                        }
+                        _entries[i].Param2 = ArrowHalfWidthYalms;
+                        _entries[i].EndSec = castEnd;
+                        _entries[i].CastStarted = true;
+                        return;
+                    }
+                }
+
+                UpsertEntry(new Entry
+                {
+                    SourceEntityId = caster.EntityId,
+                    Shape = HazardShape.Rect,
+                    OriginXZ = origin,
+                    FacingRad = facing,
+                    Param1 = length,
+                    Param2 = ArrowHalfWidthYalms,
+                    EndSec = castEnd,
+                    ActionId = AidRushSweetShot,
+                    CastStarted = true
+                });
+                return;
+            }
+
+            var bombOrigin = cast.HasLocation
+                ? cast.LocationXZ
+                : (cast.ActionId == AidBurstHeaven
+                    ? caster.PosXZ + (HeavenBombShiftYalms * MechanicsMath.DirectionFromFacing(caster.FacingRad))
+                    : caster.PosXZ);
+
+            for (var i = 0; i < _count; i++)
+            {
+                if (_entries[i].SourceEntityId == caster.EntityId
+                    && (_entries[i].ActionId is (AidBurstPaint or AidBurstHeaven)))
+                {
+                    _entries[i].OriginXZ = bombOrigin;
+                    _entries[i].Param1 = BombRadiusYalms;
+                    _entries[i].EndSec = castEnd;
+                    _entries[i].ActionId = cast.ActionId;
+                    _entries[i].CastStarted = true;
+                    return;
+                }
+            }
+
+            UpsertEntry(new Entry
+            {
+                SourceEntityId = caster.EntityId,
+                Shape = HazardShape.Circle,
+                OriginXZ = bombOrigin,
+                Param1 = BombRadiusYalms,
+                EndSec = castEnd,
+                ActionId = cast.ActionId,
+                CastStarted = true
+            });
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec) =>
+            RemoveEntry(caster.EntityId, cast.ActionId, nowSec);
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec) =>
+            RemoveEntry(caster.EntityId, cast.ActionId, nowSec);
+
+        public override void OnCastCancelled(in EncounterActor caster, in ActorCastInfo cast, float nowSec) =>
+            RemoveEntry(caster.EntityId, cast.ActionId, nowSec);
+
+        public override void OnActorDestroyed(in EncounterActor actor, float nowSec)
+        {
+            if (_hasBullseye && actor.EntityId == _bullseyeEntityId)
+                ClearBullseye();
+        }
+
+        public override void OnActorDeath(in EncounterActor actor, float nowSec)
+        {
+            if (_hasBullseye && actor.EntityId == _bullseyeEntityId)
+                ClearBullseye();
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var now = world.NowSec;
+            if (_hasBullseye && now > _bullseyeExpiresAtSec)
+                ClearBullseye();
+
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (now > _entries[i].EndSec + 1.5f)
+                {
+                    _entries[i] = _entries[--_count];
+                    _entries[_count] = default;
+                }
+            }
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var now = world.NowSec;
+            for (var i = 0; i < _count; i++)
+            {
+                ref readonly var e = ref _entries[i];
+                var endSec = MathF.Max(e.EndSec, now + 0.25f);
+                var startSec = MathF.Max(now, endSec - 0.35f);
+                var id = HazardSpec.InstanceId(e.ActionId, e.SourceEntityId);
+                if (e.Shape == HazardShape.Circle)
+                {
+                    sink.SubmitHazard(HazardSpec.Circle(
+                        e.OriginXZ, e.Param1, startSec, endSec,
+                        id: id, dangerWeight: 2f, actionId: e.ActionId));
+                }
+                else
+                {
+                    sink.SubmitHazard(HazardSpec.Rect(
+                        e.OriginXZ, e.FacingRad, e.Param1, e.Param2, startSec, endSec,
+                        id: id, dangerWeight: 2f, actionId: e.ActionId));
+                }
+            }
+        }
+
+        private void RetargetBufferedArrowsToBullseye()
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_entries[i].ActionId != AidRushSweetShot || _entries[i].CastStarted)
+                    continue;
+                var delta = _bullseyePosXZ - _entries[i].OriginXZ;
+                var dist = delta.Length();
+                if (dist <= 0.5f)
+                    continue;
+                if (!_entries[i].UsedBullseye)
+                    _entries[i].EndSec += 1.1f;
+                _entries[i].FacingRad = MechanicsMath.FacingFromDirection(delta);
+                _entries[i].Param1 = dist;
+                _entries[i].UsedBullseye = true;
+            }
+        }
+
+        private void RemoveEntry(ulong casterEntityId, uint actionId, float nowSec)
+        {
+            if (actionId is not (AidBurstPaint or AidBurstHeaven or AidRushSweetShot))
+                return;
+
+            var removedBullseyeArrow = false;
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_entries[i].SourceEntityId == casterEntityId && MatchesAction(_entries[i].ActionId, actionId))
+                {
+                    removedBullseyeArrow |= _entries[i].UsedBullseye;
+                    _entries[i] = _entries[--_count];
+                    _entries[_count] = default;
+                }
+            }
+
+            if (removedBullseyeArrow && _hasBullseye)
+            {
+                var anyRemaining = false;
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_entries[i].UsedBullseye)
+                    {
+                        anyRemaining = true;
+                        break;
+                    }
+                }
+
+                if (!anyRemaining)
+                    _bullseyeExpiresAtSec = MathF.Min(_bullseyeExpiresAtSec, nowSec + 1.5f);
+            }
+        }
+
+        private static bool MatchesAction(uint entryActionId, uint eventActionId) =>
+            entryActionId == eventActionId
+            || ((entryActionId is AidBurstPaint or AidBurstHeaven) && (eventActionId is AidBurstPaint or AidBurstHeaven));
+
+        private void UpsertEntry(in Entry entry)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_entries[i].SourceEntityId == entry.SourceEntityId && MatchesAction(_entries[i].ActionId, entry.ActionId))
+                {
+                    _entries[i] = entry;
+                    return;
+                }
+            }
+
+            if (_count < _entries.Length)
+                _entries[_count++] = entry;
+        }
+
+        private void ClearBullseye()
+        {
+            _hasBullseye = false;
+            _bullseyeEntityId = 0UL;
+            _bullseyePosXZ = Vector2.Zero;
+            _bullseyeExpiresAtSec = 0f;
         }
     }
 }

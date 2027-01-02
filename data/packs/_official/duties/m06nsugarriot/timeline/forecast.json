@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "dutyKey": "m06nsugarriot",
   "encounterId": "ecs-m06nsugarriot",
-  "encounterHash": "1c2b8ee936a8bd3f",
-  "liveCasts": {"contentHash":"1c2b8ee936a8bd3fbd1b0bb04c74756d6ba68bf0f863584596bd732a170bf4dc","cast":[],"area":[42588,42590,42597,42603,42606,42609,42610,42613],"damage":[42607],"knockback":[]},
+  "encounterHash": "cf5eb3c6584a461d",
+  "liveCasts": {"contentHash":"cf5eb3c6584a461dac3da450bb346229c6b4c1bfc1190a5d6be272020280bcf7","cast":[42581,42583,42585],"area":[42588,42590,42597,42603,42606,42609,42610,42613],"damage":[42607],"knockback":[]},
   "coverage": [],
   "windows": []
 }

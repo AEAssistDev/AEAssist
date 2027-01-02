@@ -996,8 +996,25 @@ public sealed class M6sEncounterScript : EcsEncounterModule
             {
                 if (_entries[i].SourceEntityId == caster.EntityId && MatchesCastAction(_entries[i].ActionId, cast.ActionId))
                 {
-                    if (cast.HasLocation)
+                    if (cast.ActionId == AidRush)
+                    {
+                        _entries[i].OriginXZ = caster.PosXZ;
+                        if (cast.HasLocation)
+                        {
+                            var delta = cast.LocationXZ - caster.PosXZ;
+                            var dist = delta.Length();
+                            if (dist > 0.5f)
+                            {
+                                _entries[i].FacingRad = MechanicsMath.FacingFromDirection(delta);
+                                _entries[i].Param1 = dist;
+                            }
+                        }
+                    }
+                    else if (cast.HasLocation)
+                    {
                         _entries[i].OriginXZ = cast.LocationXZ;
+                    }
+
                     _entries[i].EndSec = castEnd;
                     _entries[i].ActionId = cast.ActionId;
                     return;
