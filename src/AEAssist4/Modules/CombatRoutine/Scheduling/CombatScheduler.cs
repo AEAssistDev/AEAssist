@@ -1780,6 +1780,9 @@ public sealed class CombatScheduler
             _deferredCombatEndCast = interrupted ? null : hostState.PendingCastEffect;
             _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs, _deferredCombatEndCast);
             _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
+            // 同图脱战、阵亡或转场也是一场战斗的边界：清掉自动化层战斗内状态（辅助技就绪计时、重试计时），
+            // 否则新月岛连续 FATE 会残留上一战的就绪时刻，截短甚至跳过下一战起手的爆发对齐等待。
+            _dutyActions?.Reset();
         }
         _attempts.Expire(nowMs, _onAttemptTransition);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);

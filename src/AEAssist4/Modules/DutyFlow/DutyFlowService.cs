@@ -7,6 +7,7 @@ using AEAssist4.DutyFlow.Repository;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
+using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
@@ -76,6 +77,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     private DutyCycleState _lastObservedCycleState = DutyCycleState.Stopped;
     private DutyFoodIssue _loggedFoodIssue;
     private DutyRunPlan? _runningPlan;
+    private readonly Dictionary<byte, (DutyLevelJobIssue Issue, uint[] Items)> _reportedLevelJobIssues = [];
     private float _nextCutsceneSkipSec;
     private float _nextRepairCloseSec;
     private bool _wasRepairWindowInUse;
@@ -257,6 +259,11 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
     public int CompletedRuns => _cycle.CompletedRuns;
 
     internal DutyLevelJob? FailedLevelJob => _cycle.State == DutyCycleState.Error ? _cycle.FailedLevelJob : null;
+    internal IReadOnlyDictionary<byte, DutyLevelJobIssue> LevelJobIssues => _cycle.LevelJobIssues;
+    internal bool SkipUnavailableLevelJobs => _cycle.Plan.SkipUnavailableLevelJobs;
+    internal IReadOnlyList<uint> MissingLevelGear(byte jobId) =>
+        LevelJobIssues.TryGetValue(jobId, out var issue) && _reportedLevelJobIssues.TryGetValue(jobId, out var result)
+            && result.Issue == issue ? result.Items : [];
     internal int LevelJobIndex => _running && _cycle.CurrentLevelJob.HasValue ? _cycle.LevelJobIndex : -1;
 
     internal int CurrentLevelTarget(DutyRunPlan plan)
@@ -503,6 +510,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         _sawMacroTeleportSinceLastTick = false;
         _missedFrameCount = 0;
         _loopOwner = _loopPlayer?.ContentId ?? 0;
+        _reportedLevelJobIssues.Clear();
         _cycle.Start(BuildCyclePlan(runPlan), _clock.ElapsedMs / 1000f);
         if (runPlan.SelectionMode == DutySelectionMode.SpecificDuty && runPlan.TargetTerritoryId != 0u)
             TryPrewarmEncounter(runPlan.TargetTerritoryId);
@@ -591,6 +599,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
 
         _wasRepairWindowInUse = false;
         _cycle.Stop();
+        _reportedLevelJobIssues.Clear();
         ReleaseExternalCombatControls();
         _world.TrackedPrimaryBossDataId = 0u;
         _catalogCoordinator.ResetOnStop(clearScriptHost: true);
@@ -850,7 +859,12 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             return false;
         }
 
-        if (!wasRunning) _loopOwner = _loopPlayer?.ContentId ?? 0;
+        if (!wasRunning)
+        {
+            _loopOwner = _loopPlayer?.ContentId ?? 0;
+            _reportedLevelJobIssues.Clear();
+        }
+
         _configuration.DutyFlow.Enabled = true;
         _running = true;
         LatestMacroRequest = MacroMovementRequest.None;
@@ -1194,6 +1208,8 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
         });
 
         SyncSelectedSourceExecutionBinding();
+        if (_lastObservedCycleState == DutyCycleState.SwitchingJob && LevelJobIssues.Count != 0)
+            ReportLevelJobIssues();
         if (_cycle.LoopPhase != DutyLoopPhase.None &&
             (previousPhase != _cycle.LoopPhase || previousStep != _cycle.MaintenanceStep))
             CoreLogger.Info($"[DutyFlow] Maintenance {_cycle.LoopPhase} · {_cycle.MaintenanceStep?.ToString() ?? "Inventory"}");
@@ -1485,6 +1501,26 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
                         PlaySound = options.PlaySoundOnFinish
                     });
             }
+        }
+    }
+
+    private void ReportLevelJobIssues()
+    {
+        // 换职回包可能跨多帧，只在首次发现或原因变化时提示。
+        foreach (var (jobId, issue) in LevelJobIssues)
+        {
+            if (_reportedLevelJobIssues.TryGetValue(jobId, out var previous) && previous.Issue == issue) continue;
+            var items = issue is DutyLevelJobIssue.MissingMainHand or DutyLevelJobIssue.MissingGear
+                ? _dutyControl.ReadMissingLevelGear(jobId) : [];
+            _reportedLevelJobIssues[jobId] = (issue, items);
+            var skip = SkipUnavailableLevelJobs;
+            var message = $"LevelJob job={jobId} issue={issue} policy={(skip ? "skip" : "stop")}";
+            if (items.Length != 0) message += $" missingItems={string.Join(',', items)}";
+            PushTrace(DutyFlowTraceEventKind.State, message);
+            CoreLogger.Warning($"[DutyFlow] {message}");
+            if (_loopToast != null && App.GetService<ILocalization>() != null)
+                _loopToast.ShowNormal(DutyLevelJobNotice.Format(jobId, issue, skip, items,
+                    id => App.GetService<IMemApiData>()?.GetItemName(id)));
         }
     }
 
@@ -1816,6 +1852,7 @@ public sealed partial class DutyFlowService : IFrameworkUpdate, IMacroMovementSo
             TargetDutyKey = runPlan.TargetDutyKey,
             TargetSourceId = runPlan.TargetSourceId,
             AutoLevelTargetLevel = DutyCycleOrchestrator.ResolveEffectiveAutoLevelCap(runPlan.AutoLevelTargetLevel),
+            SkipUnavailableLevelJobs = runPlan.SkipUnavailableLevelJobs,
             LevelJobs = isAutoLevel && runPlan.LevelJobQueueEnabled
                 ? runPlan.LevelJobs.ConvertAll(job => job with { TargetLevel = job.ResolveTarget(runPlan.AutoLevelTargetLevel) }).ToArray()
                 : null,
