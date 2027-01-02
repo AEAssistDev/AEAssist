@@ -1525,14 +1525,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m06nsugarriot/scripts",
-      "sha256": "7ed099e348d8bfe2efd6088822c4685e2289b7957fd2ac07e4a4e1154e1130fc",
+      "sha256": "f4a5aad5fb8577498a0652437a222b24c76992e29ff458b9d74e099c11b3aa6f",
       "sourceId": "_official",
       "territoryId": 1258,
       "scriptDirectory": "duties/m06nsugarriot/scripts",
       "files": [
         {
           "path": "duties/m06nsugarriot/scripts/M06nsugarriotEncounterScript.cs",
-          "sha256": "26f0c3de40ee8dd6f9acd2e8e4a50e62d579454a33cb0f5d2e27da8c2ea2620b"
+          "sha256": "835bc73a7bd9b60f31df533f3eaa33e432258706f43606c97d7e3f8d4fc9262b"
         }
       ]
     },
@@ -1542,11 +1542,11 @@
       "variant": "ecs-m06nsugarriot",
       "root": "bundle",
       "path": "duties/m06nsugarriot/timeline/forecast.json",
-      "sha256": "7a237894b5638b1f406b3bff2115f323e9e7047713313c26c5ba101123f12620",
+      "sha256": "96bb1e10af1467009e5aa2241418560764d7fad0ed29095cb6288b1e021493d6",
       "sourceId": "_official",
       "territoryId": 1258,
       "encounterId": "ecs-m06nsugarriot",
-      "encounterHash": "1c2b8ee936a8bd3f"
+      "encounterHash": "cf5eb3c6584a461d"
     },
     {
       "dutyKey": "m07nbruteabombinator",
@@ -2188,14 +2188,14 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/m6s/scripts",
-      "sha256": "bede5393bf572380d3eaf9b4ab3badc3a2ac6f25f9c13c32a3a62263b2c1bdac",
+      "sha256": "1bf8405d7837acda3cf32bc6df542e6edfc1c8250a4a11a2dc2a2cfde4423bab",
       "sourceId": "_official",
       "territoryId": 1259,
       "scriptDirectory": "duties/m6s/scripts",
       "files": [
         {
           "path": "duties/m6s/scripts/M6sEncounterScript.cs",
-          "sha256": "3dc3bb56e81b6fdf69c2d64411c8e62266ca01b4217fc2fdbb5e077a54d4289b"
+          "sha256": "800c2e697694ce7e4d760f7f0a0b19715c7ea225989e943ffe112e7451646f9b"
         }
       ]
     },

@@ -422,6 +422,30 @@ public sealed class M6sMechanicsTests
             module.DispatchTethered(in succ, new ActorTetherEvent { TetherId = TetherDoubleStyle1, TargetEntityId = 500UL }, 10.0f);
             module.DispatchTethered(in bomb, new ActorTetherEvent { TetherId = TetherDoubleStyle1, TargetEntityId = 500UL }, 10.0f);
 
+            // Rush CastStarted carries charge destination (122, 100); origin must remain at caster (85, 100) with length 37y.
+            module.DispatchCastStarted(in sweet, new ActorCastInfo { ActionId = AidRush, HasLocation = true, LocationXZ = new Vector2(122f, 100f), EndSec = 17.2f }, 16.0f);
+            var rushFrame = new CombatFrame
+            {
+                Header = new CombatFrameHeader(16_100L, TerritoryM6s, 1UL),
+                Player = new PlayerSnapshot(1UL, JobId.Bard, 100, new Vector3(100f, 0f, 100f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true, IsDead: false)
+            };
+            var wRush = tracker.ProcessFrame(in rushFrame, module);
+            var sRush = new EncounterMechanicSink();
+            sRush.BeginFrame(wRush.NowSec);
+            module.Update(in wRush);
+            module.Emit(in wRush, sRush);
+            var verifiedRush = false;
+            for (var i = 0; i < sRush.Hazards.Length; i++)
+            {
+                if (sRush.Hazards[i].ActionId != AidRush)
+                    continue;
+                verifiedRush = true;
+                Assert.Equal(85f, sRush.Hazards[i].Origin.X, precision: 1);
+                Assert.Equal(37f, sRush.Hazards[i].Param1, precision: 1);
+                Assert.True(sRush.Hazards[i].SignedDistance(new Vector2(100f, 100f)) < 0f);
+            }
+            Assert.True(verifiedRush, "Rush hazard must be present after CastStarted.");
+
             // 7.2s Rush 先完成：仅清除 SweetShot，Succubus (DarkMist) 与 PaintBomb (15y Burst1) 必须保留！
             module.DispatchCastFinished(in sweet, new ActorCastInfo { ActionId = AidRush }, 17.2f);
 

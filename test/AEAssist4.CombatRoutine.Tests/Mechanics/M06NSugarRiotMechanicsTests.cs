@@ -17,6 +17,10 @@ public sealed class M06NSugarRiotMechanicsTests
 {
     private const uint TerritoryM06N = 1258u;
     private const uint OidBoss = 0x4799u;
+    private const uint OidPaintBomb = 0x479Au;
+    private const uint OidHeavenBomb = 0x479Bu;
+    private const uint OidBullseye = 0x479Cu;
+    private const uint OidSweetShot = 0x479Du;
     private const uint OidHelper = 0x479Du;
 
     private const uint AidBurstPaint = 42581u;
@@ -42,6 +46,10 @@ public sealed class M06NSugarRiotMechanicsTests
     private const uint TetherDoubleStyle2 = 320u;
     private const uint TetherSingleStyle = 324u;
     private const uint TetherSugarscape = 337u;
+
+    private const ushort TimelineBombReady = 0x11D1;
+    private const ushort TimelineArrowReady = 0x11D4;
+    private const ushort TimelineBullseyeDespawn = 0x24F5;
 
     private const ulong SelfPlayerId = 0x1000_0001UL;
     private const ulong AllyPlayerId = 0x1000_0002UL;
@@ -222,6 +230,7 @@ public sealed class M06NSugarRiotMechanicsTests
 
             foreach (var aid in new[]
                      {
+                         AidBurstPaint, AidBurstHeaven, AidRushSweetShot,
                          AidTasteOfFire, AidTasteOfThunder, AidLightningBolt, AidSprayPain,
                          AidPuddingParty, AidMousseMural, AidWarmBomb, AidCoolBomb, AidMousseTouchUp
                      })
@@ -238,14 +247,10 @@ public sealed class M06NSugarRiotMechanicsTests
                 Assert.True(ContainsId(sink.EngineOwnedHeadmarkerIds, icon), $"Missing owned iconId {icon}");
             }
 
-            // Auto-sensed AoEs with valid Omen stay out of owned buckets.
-            Assert.False(ContainsId(sink.EngineOwnedActionIds, AidBurstPaint));
-            Assert.False(ContainsId(sink.EngineOwnedActionIds, AidBurstHeaven));
-            Assert.False(ContainsId(sink.EngineOwnedActionIds, AidRushSweetShot));
-
-            // Visual NPC-to-boss tethers stay out of owned tether buckets.
-            foreach (var tid in new[] { TetherDoubleStyle1, TetherDoubleStyle2, TetherSingleStyle, TetherSugarscape })
-                Assert.False(ContainsId(sink.EngineOwnedTetherIds, tid), $"Unexpected owned tetherId {tid}");
+            // Single/Double Style graffiti tethers are owned for 7-11s early prediction; Sugarscape visual tether stays unowned.
+            foreach (var tid in new[] { TetherDoubleStyle1, TetherDoubleStyle2, TetherSingleStyle })
+                Assert.True(ContainsId(sink.EngineOwnedTetherIds, tid), $"Missing owned tetherId {tid}");
+            Assert.False(ContainsId(sink.EngineOwnedTetherIds, TetherSugarscape), "Unexpected owned Sugarscape tetherId 337");
 
             // Strict M6S Savage isolation: zero IDs in 42614..42690.
             var ownedActions = sink.EngineOwnedActionIds;
@@ -505,6 +510,314 @@ public sealed class M06NSugarRiotMechanicsTests
                 ]);
             Assert.Equal(0, sink.Hazards.Length);
             Assert.False(sink.HasGoal);
+        }
+        finally
+        {
+            loaded.Dispose();
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void SingleStyle_PaintAndHeavenBombs_PredictEarlyAndSolveLiveHitCoordinates()
+    {
+        var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var solver = new HybridAvoidanceSolver();
+            var ws = new SolverWorkspace();
+            ulong frameIdx = 1UL;
+            ushort seq = 1;
+            ulong evId = 1UL;
+
+            var boss = MakeEntity(BossEntityId, OidBoss, new Vector2(100f, 95f), castTargetId: AllyPlayerId);
+            var ally = MakeEntity(AllyPlayerId, 0u, new Vector2(91f, 96f), category: CombatEntityCategory.PartyMember, isHostile: false);
+            var playerPos = new Vector2(99.51f, 99.23f);
+
+            // 1. Replay live log W1 (00:26.782): 3 Paint Bombs (18330) tethered at (108, 117/100/83), facing -PI/2.
+            var bombIds = new[] { 0x4000_2B4CUL, 0x4000_2B4DUL, 0x4000_2B4EUL };
+            var bombZ = new[] { 117f, 100f, 83f };
+            var entities = new List<EntitySnapshot> { boss, ally };
+            var tetherEvents = new List<CombatEvent>();
+            for (var i = 0; i < 3; i++)
+            {
+                entities.Add(MakeEntity(bombIds[i], OidPaintBomb, new Vector2(108f, bombZ[i]), isTargetable: false, facingRad: -MathF.PI * 0.5f));
+                tetherEvents.Add(new CombatEvent(CombatEventKind.Tether, bombIds[i], TetherSingleStyle, 26_782L, seq++, evId++, TargetObjectId: BossEntityId));
+            }
+
+            var tTether = Step(module, tracker, sink, 26_782L, ref frameIdx, playerPos, new Vector2(91f, 96f), entities.ToArray(), tetherEvents.ToArray());
+            Assert.Equal(3, sink.Hazards.Length);
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(AidBurstPaint, sink.Hazards[i].ActionId);
+                Assert.Equal(HazardKind.Circle, sink.Hazards[i].Kind);
+                Assert.Equal(15f, sink.Hazards[i].Param1, precision: 2);
+                Assert.True(sink.Hazards[i].StartSec > tTether + 7f, "Delayed snapshot StartSec must keep caster calm.");
+            }
+
+            // Within the 6s solver lookahead (still 4.7s before the 1.2s cast starts!), solver must move cleanly to West safe zone (x < 93).
+            var tLookahead = Step(module, tracker, sink, 29_282L, ref frameIdx, playerPos, new Vector2(91f, 96f), entities.ToArray(), Array.Empty<CombatEvent>());
+            Assert.Equal(3, sink.Hazards.Length);
+            var domain = WalkableDomain.FromArena(sink.ArenaBounds);
+            var playerState = new SolverPlayerState
+            {
+                Position = playerPos,
+                MoveSpeedYalmsPerSec = 6.0f,
+                EffectiveGcdSec = 2.5f
+            };
+            var solveCfg = SolverConfig.Default;
+            var res = solver.Solve(ws, in domain, sink.Hazards, sink.Goal, in playerState, tLookahead, in solveCfg);
+            Assert.True(res.NeedsMove, "Player at (99.51, 99.23) inside r=15 bomb at (108, 100) must move well before the 1.2s cast starts.");
+            Assert.NotEqual(SolveTier.Unavoidable, res.Tier);
+            Assert.True(res.TargetPoint.X < 93.0f, $"Expected West safe target X < 93, got {res.TargetPoint}");
+            for (var i = 0; i < sink.Hazards.Length; i++)
+                Assert.True(sink.Hazards[i].SignedDistance(res.TargetPoint) > 0f, $"Target {res.TargetPoint} fell inside bomb {i}");
+
+            // PlayActionTimeline 0x11D1 tightens EndSec; CastStarted 42581 resyncs to exact cast end; CastFinished clears.
+            var tPat = Step(module, tracker, sink, 31_876L, ref frameIdx, res.TargetPoint, new Vector2(91f, 96f), entities.ToArray(),
+            [
+                new CombatEvent(CombatEventKind.PlayActionTimeline, bombIds[0], TimelineBombReady, 31_876L, seq++, evId++),
+                new CombatEvent(CombatEventKind.PlayActionTimeline, bombIds[1], TimelineBombReady, 31_876L, seq++, evId++),
+                new CombatEvent(CombatEventKind.PlayActionTimeline, bombIds[2], TimelineBombReady, 31_876L, seq++, evId++)
+            ]);
+            Assert.Equal(3, sink.Hazards.Length);
+            Assert.True(sink.Hazards[0].EndSec <= tPat + 3.45f, "PlayActionTimeline 0x11D1 must tighten EndSec.");
+
+            var tCast = Step(module, tracker, sink, 33_996L, ref frameIdx, res.TargetPoint, new Vector2(91f, 96f),
+                [
+                    boss, ally,
+                    MakeEntity(bombIds[0], OidPaintBomb, new Vector2(108f, 117f), isTargetable: false, isCasting: true, castActionId: AidBurstPaint, castRemainingMs: 1_200L, castTotalMs: 1_200L, castLocation: new Vector3(107.988f, 0f, 116.991f)),
+                    MakeEntity(bombIds[1], OidPaintBomb, new Vector2(108f, 100f), isTargetable: false, isCasting: true, castActionId: AidBurstPaint, castRemainingMs: 1_200L, castTotalMs: 1_200L, castLocation: new Vector3(107.988f, 0f, 99.992f)),
+                    MakeEntity(bombIds[2], OidPaintBomb, new Vector2(108f, 83f), isTargetable: false, isCasting: true, castActionId: AidBurstPaint, castRemainingMs: 1_200L, castTotalMs: 1_200L, castLocation: new Vector3(107.988f, 0f, 82.994f))
+                ],
+                [
+                    new CombatEvent(CombatEventKind.CastStarted, bombIds[0], AidBurstPaint, 33_996L, seq++, evId++) { EffectPositionYalms = new Vector3(107.988f, 0f, 116.991f) },
+                    new CombatEvent(CombatEventKind.CastStarted, bombIds[1], AidBurstPaint, 33_996L, seq++, evId++) { EffectPositionYalms = new Vector3(107.988f, 0f, 99.992f) },
+                    new CombatEvent(CombatEventKind.CastStarted, bombIds[2], AidBurstPaint, 33_996L, seq++, evId++) { EffectPositionYalms = new Vector3(107.988f, 0f, 82.994f) }
+                ]);
+            Assert.Equal(3, sink.Hazards.Length);
+            Assert.Equal(tCast + 1.2f, sink.Hazards[0].EndSec, precision: 1);
+
+            Step(module, tracker, sink, 35_455L, ref frameIdx, res.TargetPoint, new Vector2(91f, 96f), entities.ToArray(),
+            [
+                new CombatEvent(CombatEventKind.ActionEffect, bombIds[0], AidBurstPaint, 35_455L, seq++, evId++),
+                new CombatEvent(CombatEventKind.ActionEffect, bombIds[1], AidBurstPaint, 35_455L, seq++, evId++),
+                new CombatEvent(CombatEventKind.ActionEffect, bombIds[2], AidBurstPaint, 35_455L, seq++, evId++)
+            ]);
+            Assert.Equal(0, sink.Hazards.Length);
+
+            // 2. Replay live log W2 (00:44.000): 3 Heaven Bombs (18331) at (108, 117/100/83) facing West (-PI/2) shift 16y West to x=92.
+            var wingIds = new[] { 0x4000_2B48UL, 0x4000_2B49UL, 0x4000_2B4AUL };
+            var wingEntities = new List<EntitySnapshot> { boss, ally };
+            var wingEvents = new List<CombatEvent>();
+            for (var i = 0; i < 3; i++)
+            {
+                wingEntities.Add(MakeEntity(wingIds[i], OidHeavenBomb, new Vector2(108f, bombZ[i]), isTargetable: false, facingRad: -MathF.PI * 0.5f));
+                wingEvents.Add(new CombatEvent(CombatEventKind.Tether, wingIds[i], TetherSingleStyle, 44_000L, seq++, evId++, TargetObjectId: BossEntityId));
+            }
+
+            Step(module, tracker, sink, 44_000L, ref frameIdx, new Vector2(95f, 100f), new Vector2(109f, 98f), wingEntities.ToArray(), wingEvents.ToArray());
+            Assert.Equal(3, sink.Hazards.Length);
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(AidBurstHeaven, sink.Hazards[i].ActionId);
+                Assert.Equal(92f, sink.Hazards[i].Origin.X, precision: 1);
+                Assert.Equal(15f, sink.Hazards[i].Param1, precision: 2);
+            }
+        }
+        finally
+        {
+            loaded.Dispose();
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void DoubleStyle_PaintBombsAndSweetShot_ReplaysLiveHitCoordinatesAndPreservesChargeOriginOnCastStarted()
+    {
+        var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var solver = new HybridAvoidanceSolver();
+            var ws = new SolverWorkspace();
+            ulong frameIdx = 1UL;
+            ushort seq = 1;
+            ulong evId = 1UL;
+
+            var boss = MakeEntity(BossEntityId, OidBoss, new Vector2(100f, 95f), castTargetId: AllyPlayerId);
+            var ally = MakeEntity(AllyPlayerId, 0u, new Vector2(114f, 103.4f), category: CombatEntityCategory.PartyMember, isHostile: false);
+            var playerPos = new Vector2(90.74f, 85.02f);
+
+            // Replay live log W5 (04:19.455): 3 Paint Bombs (18330) on West (92, 83/100/117) + 4 Sweet Shots (18333) on East (122, 89.5/96.5/110.5/117.5) facing West.
+            var bombIds = new[] { 0x4000_2BCDUL, 0x4000_2BCCUL, 0x4000_2BCBUL };
+            var bombZ = new[] { 83f, 100f, 117f };
+            var arrowIds = new[] { 0x4000_2BC5UL, 0x4000_2BC4UL, 0x4000_2BC3UL, 0x4000_2BC2UL };
+            var arrowZ = new[] { 89.5f, 96.5f, 110.5f, 117.5f };
+
+            var entities = new List<EntitySnapshot> { boss, ally };
+            var events = new List<CombatEvent>();
+            for (var i = 0; i < 3; i++)
+            {
+                entities.Add(MakeEntity(bombIds[i], OidPaintBomb, new Vector2(92f, bombZ[i]), isTargetable: false, facingRad: MathF.PI * 0.5f));
+                events.Add(new CombatEvent(CombatEventKind.Tether, bombIds[i], TetherDoubleStyle1, 259_455L, seq++, evId++, TargetObjectId: BossEntityId));
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                entities.Add(MakeEntity(arrowIds[i], OidSweetShot, new Vector2(122f, arrowZ[i]), isTargetable: false, facingRad: -MathF.PI * 0.5f));
+                events.Add(new CombatEvent(CombatEventKind.Tether, arrowIds[i], TetherDoubleStyle2, 259_455L, seq++, evId++, TargetObjectId: BossEntityId));
+            }
+
+            var tTether = Step(module, tracker, sink, 259_455L, ref frameIdx, playerPos, new Vector2(114f, 103.4f), entities.ToArray(), events.ToArray());
+            Assert.Equal(7, sink.Hazards.Length);
+
+            // With 9.4s lead time from tether, player at (90.74, 85.02) easily reaches East safe lane (x > 107) without Unavoidable panic.
+            var domain = WalkableDomain.FromArena(sink.ArenaBounds);
+            var playerState = new SolverPlayerState
+            {
+                Position = playerPos,
+                MoveSpeedYalmsPerSec = 6.0f,
+                EffectiveGcdSec = 2.5f
+            };
+            var solveCfg = SolverConfig.Default;
+            var res = solver.Solve(ws, in domain, sink.Hazards, sink.Goal, in playerState, tTether, in solveCfg);
+            Assert.True(res.NeedsMove);
+            Assert.NotEqual(SolveTier.Unavoidable, res.Tier);
+            Assert.True(res.TargetPoint.X > 107.0f, $"Expected East safe lane X > 107, got {res.TargetPoint}");
+            for (var i = 0; i < sink.Hazards.Length; i++)
+                Assert.True(sink.Hazards[i].SignedDistance(res.TargetPoint) > 0f, $"Target {res.TargetPoint} fell inside hazard {i} (aid={sink.Hazards[i].ActionId})");
+
+            // CastStarted 42585 carries destination CastLocation (78, z); origin must remain at caster (122, z) facing West with length 44y.
+            var castEntities = new List<EntitySnapshot> { boss, ally };
+            var castEvents = new List<CombatEvent>();
+            for (var i = 0; i < 3; i++)
+            {
+                castEntities.Add(MakeEntity(bombIds[i], OidPaintBomb, new Vector2(92f, bombZ[i]), isTargetable: false, isCasting: true, castActionId: AidBurstPaint, castRemainingMs: 1_200L, castTotalMs: 1_200L, castLocation: new Vector3(92f, 0f, bombZ[i])));
+                castEvents.Add(new CombatEvent(CombatEventKind.CastStarted, bombIds[i], AidBurstPaint, 267_647L, seq++, evId++) { EffectPositionYalms = new Vector3(92f, 0f, bombZ[i]) });
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                castEntities.Add(MakeEntity(arrowIds[i], OidSweetShot, new Vector2(122f, arrowZ[i]), isTargetable: false, isCasting: true, castActionId: AidRushSweetShot, castRemainingMs: 1_200L, castTotalMs: 1_200L, castLocation: new Vector3(78f, 0f, arrowZ[i]), facingRad: -MathF.PI * 0.5f));
+                castEvents.Add(new CombatEvent(CombatEventKind.CastStarted, arrowIds[i], AidRushSweetShot, 267_647L, seq++, evId++) { EffectPositionYalms = new Vector3(78f, 0f, arrowZ[i]) });
+            }
+
+            Step(module, tracker, sink, 267_647L, ref frameIdx, res.TargetPoint, new Vector2(114f, 103.4f), castEntities.ToArray(), castEvents.ToArray());
+            Assert.Equal(7, sink.Hazards.Length);
+            var arrowCount = 0;
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                if (sink.Hazards[i].ActionId != AidRushSweetShot)
+                    continue;
+                arrowCount++;
+                Assert.Equal(122f, sink.Hazards[i].Origin.X, precision: 1);
+                Assert.Equal(44f, sink.Hazards[i].Param1, precision: 1);
+                Assert.True(sink.Hazards[i].SignedDistance(new Vector2(100f, sink.Hazards[i].Origin.Y)) < 0f, "Arena midpoint along arrow lane must remain inside charge rect.");
+            }
+            Assert.Equal(4, arrowCount);
+        }
+        finally
+        {
+            loaded.Dispose();
+            TryDeleteTempDir(tempDir);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BullseyeAndTwelveSweetShots_ConvergeOnCenterRegardlessOfTetherOrder_AndClearAfterDespawn(bool bullseyeFirst)
+    {
+        var loaded = LoadScript(out var tempDir);
+        try
+        {
+            var module = Assert.IsAssignableFrom<EncounterModule>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            ulong frameIdx = 1UL;
+            ushort seq = 1;
+            ulong evId = 1UL;
+
+            var boss = MakeEntity(BossEntityId, OidBoss, new Vector2(100f, 95f), castTargetId: AllyPlayerId);
+            var ally = MakeEntity(AllyPlayerId, 0u, new Vector2(114f, 98f), category: CombatEntityCategory.PartyMember, isHostile: false);
+            const ulong bullseyeId = 0x4000_2BB9UL;
+            var bullseye = MakeEntity(bullseyeId, OidBullseye, new Vector2(100f, 100f), isTargetable: false);
+
+            var entities = new List<EntitySnapshot> { boss, ally, bullseye };
+            var events = new List<CombatEvent>();
+            var arrowXs = new[] { 82.5f, 89.5f, 96.5f, 103.5f, 110.5f, 117.5f };
+
+            if (bullseyeFirst)
+                events.Add(new CombatEvent(CombatEventKind.Tether, bullseyeId, TetherDoubleStyle1, 274_610L, seq++, evId++, TargetObjectId: BossEntityId));
+
+            var arrowIds = new ulong[12];
+            for (var i = 0; i < 6; i++)
+            {
+                var northId = 0x4000_2BC0UL + (ulong)i;
+                var southId = 0x4000_2BB0UL + (ulong)i;
+                arrowIds[i] = northId;
+                arrowIds[i + 6] = southId;
+                entities.Add(MakeEntity(northId, OidSweetShot, new Vector2(arrowXs[i], 78f), isTargetable: false, facingRad: 0f));
+                entities.Add(MakeEntity(southId, OidSweetShot, new Vector2(arrowXs[i], 122f), isTargetable: false, facingRad: -MathF.PI));
+                events.Add(new CombatEvent(CombatEventKind.Tether, northId, TetherDoubleStyle2, 274_610L, seq++, evId++, TargetObjectId: BossEntityId));
+                events.Add(new CombatEvent(CombatEventKind.Tether, southId, TetherDoubleStyle2, 274_610L, seq++, evId++, TargetObjectId: BossEntityId));
+            }
+
+            if (!bullseyeFirst)
+                events.Add(new CombatEvent(CombatEventKind.Tether, bullseyeId, TetherDoubleStyle1, 274_610L, seq++, evId++, TargetObjectId: BossEntityId));
+
+            Step(module, tracker, sink, 274_610L, ref frameIdx, new Vector2(100f, 88f), new Vector2(114f, 98f), entities.ToArray(), events.ToArray());
+            Assert.Equal(12, sink.Hazards.Length);
+
+            // East (115, 100) and West (85, 100) cardinals must be completely safe while North (100, 88) and South (100, 112) are inside converging lanes.
+            var eastSafe = true;
+            var westSafe = true;
+            var northHit = false;
+            var southHit = false;
+            for (var i = 0; i < sink.Hazards.Length; i++)
+            {
+                Assert.Equal(AidRushSweetShot, sink.Hazards[i].ActionId);
+                if (sink.Hazards[i].SignedDistance(new Vector2(115f, 100f)) <= 0f) eastSafe = false;
+                if (sink.Hazards[i].SignedDistance(new Vector2(85f, 100f)) <= 0f) westSafe = false;
+                if (sink.Hazards[i].SignedDistance(new Vector2(100f, 88f)) < 0f) northHit = true;
+                if (sink.Hazards[i].SignedDistance(new Vector2(100f, 112f)) < 0f) southHit = true;
+            }
+            Assert.True(eastSafe, "East cardinal (115, 100) must be safe when 12 arrows converge on center bullseye.");
+            Assert.True(westSafe, "West cardinal (85, 100) must be safe when 12 arrows converge on center bullseye.");
+            Assert.True(northHit, "North center (100, 88) must be inside converging arrow lanes.");
+            Assert.True(southHit, "South center (100, 112) must be inside converging arrow lanes.");
+
+            // PlayActionTimeline 0x11D4 on bullseye-converging arrows must tighten to ~4.4s (not 3.4s) to match live 4.35s delay.
+            var patEvents = new List<CombatEvent>(arrowIds.Length);
+            for (var i = 0; i < arrowIds.Length; i++)
+                patEvents.Add(new CombatEvent(CombatEventKind.PlayActionTimeline, arrowIds[i], TimelineArrowReady, 280_695L, seq++, evId++));
+            var tPat = Step(module, tracker, sink, 280_695L, ref frameIdx, new Vector2(115f, 100f), new Vector2(114f, 98f), entities.ToArray(), patEvents.ToArray());
+            Assert.Equal(12, sink.Hazards.Length);
+            Assert.True(sink.Hazards[0].EndSec >= tPat + 4.3f && sink.Hazards[0].EndSec <= tPat + 4.5f,
+                $"Expected converging arrow PAT EndSec around tPat+4.4s, got +{sink.Hazards[0].EndSec - tPat:F2}s.");
+
+            // Despawning bullseye via PlayActionTimeline 0x24F5 restores straight-line arrows on subsequent waves.
+            var clearEvents = new List<CombatEvent>
+            {
+                new(CombatEventKind.PlayActionTimeline, bullseyeId, TimelineBullseyeDespawn, 285_798L, seq++, evId++)
+            };
+            for (var i = 0; i < arrowIds.Length; i++)
+                clearEvents.Add(new CombatEvent(CombatEventKind.CastFinished, arrowIds[i], AidRushSweetShot, 285_322L, seq++, evId++));
+            Step(module, tracker, sink, 285_800L, ref frameIdx, new Vector2(115f, 100f), new Vector2(114f, 98f), [boss, ally], clearEvents.ToArray());
+            Assert.Equal(0, sink.Hazards.Length);
+
+            const ulong straightArrowId = 0x4000_2C01UL;
+            var straightArrow = MakeEntity(straightArrowId, OidSweetShot, new Vector2(82.5f, 78f), isTargetable: false, facingRad: 0f);
+            Step(module, tracker, sink, 290_000L, ref frameIdx, new Vector2(115f, 100f), new Vector2(114f, 98f),
+                [boss, ally, straightArrow],
+                [new CombatEvent(CombatEventKind.Tether, straightArrowId, TetherSingleStyle, 290_000L, seq++, evId++, TargetObjectId: BossEntityId)]);
+            Assert.Equal(1, sink.Hazards.Length);
+            Assert.Equal(44f, sink.Hazards[0].Param1, precision: 1);
+            Assert.True(sink.Hazards[0].SignedDistance(new Vector2(82.5f, 118f)) < 0f, "After bullseye despawn, arrow must fire straight across full 44y.");
         }
         finally
         {
