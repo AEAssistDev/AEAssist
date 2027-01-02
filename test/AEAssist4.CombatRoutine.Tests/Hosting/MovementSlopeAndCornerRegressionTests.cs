@@ -693,6 +693,7 @@ public sealed class MovementSlopeAndCornerRegressionTests
     [InlineData(DutyFlowNavigationMode.Auto, false)]
     [InlineData(DutyFlowNavigationMode.DirectWalk, false)]
     [InlineData(DutyFlowNavigationMode.Auto, false, true)]
+    [InlineData(DutyFlowNavigationMode.DirectWalk, false, true)]
     public void SlopeFloorHoldKeepsDutyWatchdogRunningWithoutUnverifiedMovement(
         DutyFlowNavigationMode mode, bool hasVerifiedRoute, bool idleFloorHold = false)
     {

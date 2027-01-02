@@ -991,7 +991,7 @@ public sealed class MovementAuditRegressionTests
             var decision = arbiter.Update(player, in micro, in macro, perception.NowSec);
             if (obstruction is not null)
             {
-                var external = obstruction == "combat" || macro.TravelMode == MacroTravelMode.DirectWalkExplicit;
+                var external = obstruction == "combat";
                 Assert.Equal(external ? MovementMacroBlockKind.ExternalPreemption : MovementMacroBlockKind.None,
                     arbiter.GetMacroFeedback().BlockKind);
                 Assert.Equal(external, MovementService.IsMacroMovementBlockedBy(arbiter, controller));

@@ -549,7 +549,8 @@ public sealed class MovementArbiter
 
             // 地面不足以放行时仍由微观层停步。只有这类纯地面等待计入寻路超时。
             if (micro.FloorConstraint == MicroFloorConstraint.IdleFloorOnlyHold
-                && macro.IsActive && macro.TravelMode is MacroTravelMode.NavexPath or MacroTravelMode.AutoSlopeDirect
+                && macro.IsActive
+                && macro.TravelMode is MacroTravelMode.NavexPath or MacroTravelMode.AutoSlopeDirect or MacroTravelMode.DirectWalkExplicit
                 && combatStateKnown && !inCombat && !hasCombatPositioning
                 && micro.HoldPosition && !micro.IsActive && !effectiveHasActiveHazard
                 && !wantsFacing && !hasValidExternalFacing && nowSec >= _microHoldUntilSec
